@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ChevronLeft,
-  ChevronRight,
+  Package,
   Settings,
   ChartNoAxesCombined,
 } from 'lucide-react';
@@ -24,9 +24,11 @@ const format = (x: number | null) =>
 function Today({
   finance,
   showPilot,
+  settings,
 }: {
   finance: boolean;
   showPilot: () => void;
+  settings: () => void;
 }) {
   const [day, setDay] = useState<Day | null>(null);
   const [failed, fail] = useState(false);
@@ -68,50 +70,63 @@ function Today({
       document.removeEventListener('visibilitychange', update);
     };
   }, [date, retry]);
+  const primary = !day
+    ? '—'
+    : finance
+      ? format(day.payments_xof)
+      : String(day.receptions_count);
+  const secondary = !day
+    ? '—'
+    : finance
+      ? format(day.sales_xof)
+      : day.sales_count;
   return (
-    <section className="today-summary">
-      <div className="today-between">
-        <span>
-          {new Date(date + 'T12:00Z').toLocaleDateString('fr-FR', {
-            weekday: 'long',
-            day: 'numeric',
-            month: 'long',
-            timeZone: 'Africa/Dakar',
-          })}
-        </span>
-        {finance && (
-          <button onClick={showPilot}>
-            <ChartNoAxesCombined size={16} />
-            Pilotage
-            <ChevronRight size={15} />
-          </button>
-        )}
-      </div>
-      {failed ? (
-        <button onClick={() => refresh(retry + 1)}>
-          Chiffres indisponibles · Réessayer
-        </button>
-      ) : (
-        <div className="today-values">
+    <>
+      <header className="today-between">
+        <div className="today-brand">
+          <Package size={29} strokeWidth={1.9} aria-hidden="true" />
           <div>
-            {finance ? 'Encaissé' : 'Réceptions'}
-            <strong>
-              {!day
-                ? '—'
-                : finance
-                  ? format(day.payments_xof)
-                  : day.receptions_count}
-            </strong>
-          </div>
-          <div>
-            {finance ? 'Ventes' : 'Factures de vente'}
-            <strong>
-              {!day ? '—' : finance ? format(day.sales_xof) : day.sales_count}
-            </strong>
+            <h1>Depotek</h1>
+            <time dateTime={date}>
+              {new Date(date + 'T12:00Z').toLocaleDateString('fr-FR', {
+                weekday: 'long',
+                day: 'numeric',
+                month: 'long',
+                timeZone: 'Africa/Dakar',
+              })}
+            </time>
           </div>
         </div>
-      )}
-    </section>
+        {finance && (
+          <button className="today-pilot" onClick={showPilot}>
+            <ChartNoAxesCombined size={17} />
+            Pilotage
+          </button>
+        )}
+        <button aria-label="Réglages" onClick={settings}>
+          <Settings size={22} strokeWidth={1.8} />
+        </button>
+      </header>
+      <section className="today-summary">
+        {failed ? (
+          <button onClick={() => refresh(retry + 1)}>
+            Chiffres indisponibles · Réessayer
+          </button>
+        ) : (
+          <div className="today-values">
+            <span>
+              {finance ? 'Encaissé aujourd’hui' : 'Réceptions du jour'}
+            </span>
+            <strong className={primary.length > 13 ? 'long-amount' : ''}>
+              {primary}
+            </strong>
+            <div>
+              {finance ? 'Ventes' : 'Factures de vente'} <b>{secondary}</b>
+            </div>
+          </div>
+        )}
+      </section>
+    </>
   );
 }
 
@@ -139,14 +154,12 @@ export function Home({
   return (
     <div className="h-full flex flex-col">
       <div hidden={!home} className="today h-full overflow-y-auto">
-        <header className="today-between">
-          <h1>Aujourd’hui</h1>
-          <button aria-label="Réglages" onClick={onOpenSettings}>
-            <Settings size={21} />
-          </button>
-        </header>
         {active && home && (
-          <Today finance={finance} showPilot={() => set('pilot')} />
+          <Today
+            finance={finance}
+            showPilot={() => set('pilot')}
+            settings={onOpenSettings}
+          />
         )}
         <Inbox
           profile={profile}

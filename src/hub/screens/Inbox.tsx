@@ -20,6 +20,7 @@ import {
 } from '../supabase';
 import { Badge, Empty, ErrorNote, useDocPicker } from '../ui';
 import { cx } from '../cx';
+import { taskSummary, showPrioritySale } from './taskSummary';
 import { canOpenOp } from './Operations';
 import { useNav, type OpForm } from '../nav';
 
@@ -111,7 +112,7 @@ function shortcut(t: Task): {
       .trim();
     return { label: 'Encaisser', form: 'encaissement', preset: { client } };
   }
-  if (t.kind === 'fefo')
+  if (showPrioritySale(t))
     return { label: 'Vendre en priorité', form: 'vente', preset: {} };
   return null;
 }
@@ -310,6 +311,7 @@ export function Inbox({
       <div className="today-list">
         {open.map((t) => {
           const active = expanded === t.id;
+          const summary = taskSummary(t);
           const sc = !t.action && shortcut(t);
           const Icon =
             t.kind === 'creance'
@@ -329,28 +331,38 @@ export function Inbox({
                 onClick={() => expand(active ? null : t.id)}
               >
                 <span className="task-icon">
-                  <Icon size={19} />
+                  <Icon size={20} strokeWidth={1.8} />
                 </span>
                 <span className="task-body">
-                  <span className="task-caption">
-                    {t.severity === 'critical' && (
-                      <span className="urgent">Urgent · </span>
-                    )}
-                    {KIND_LABEL[t.kind] ?? t.kind} · {ago(t.created_at)}
-                  </span>
-                  <b>{t.title}</b>
+                  <b>{summary?.title || t.title}</b>
                   <span
-                    className={active ? 'whitespace-pre-wrap' : 'line-clamp-2'}
+                    className={cx(
+                      'task-caption',
+                      t.severity === 'critical' && 'urgent',
+                    )}
                   >
-                    {t.body}
+                    {t.severity === 'critical' && 'Urgent · '}
+                    {summary ? summary.detail : (KIND_LABEL[t.kind] ?? t.kind)}
                   </span>
                 </span>
+                {summary?.value && (
+                  <span className="task-value">{summary.value}</span>
+                )}
                 {active ? (
-                  <ChevronDown size={17} />
+                  <ChevronDown size={16} />
                 ) : (
-                  <ChevronRight size={17} />
+                  <ChevronRight size={16} />
                 )}
               </button>
+              {active && (
+                <div className="task-details">
+                  <span>
+                    {KIND_LABEL[t.kind] ?? t.kind} · {ago(t.created_at)}
+                  </span>
+                  {summary && summary.title !== t.title && <b>{t.title}</b>}
+                  <p>{t.body}</p>
+                </div>
+              )}
               {active && (
                 <div className="task-buttons">
                   {quick && (

@@ -26,60 +26,55 @@
   min-height: 44px;
   justify-content: center;
 }
+
 .today {
-  padding: max(16px, env(safe-area-inset-top)) 17px
+  padding: max(16px, env(safe-area-inset-top)) 20px
     calc(96px + env(safe-area-inset-bottom));
+  background: var(--color-surface-card);
   font-size: 15px;
+  font-variant-numeric: tabular-nums;
 }
 .today-between,
 .today-fast,
-.today-values,
 .task-open,
 .today-back,
-.today-summary button,
 .queue-title button,
-.today-back button {
+.today-back button,
+.today-brand,
+.today header button {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 .today header {
-  margin: 0 2px 17px;
+  gap: 8px;
+}
+.today-brand {
+  gap: 9px;
+  margin-right: auto;
+  line-height: 1.15;
 }
 .today h1 {
-  font-size: 32px;
-  letter-spacing: -1.2px;
+  font-size: 21px;
+  letter-spacing: -0.85px;
   font-weight: 720;
 }
-.today header button,
-.today-fast span,
-.task-icon {
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  width: 44px;
-  height: 44px;
-  background: white;
+.today time {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
 }
-.today-summary,
-.today-list {
-  background: white;
-  border-radius: 22px;
-  box-shadow: 0 2px 9px #00000004;
-}
-.today-summary {
-  padding: 0 17px 18px;
-}
-.today-summary .today-between {
-  border-bottom: 1px solid var(--color-border-default);
-  font-size: 14px;
-  font-weight: 550;
-  min-height: 48px;
-  margin-bottom: 15px;
-}
-.today-summary .today-between span::first-letter {
+.today time::first-letter {
   text-transform: uppercase;
 }
+.today header button {
+  min-height: 44px;
+  min-width: 44px;
+  justify-content: center;
+  gap: 6px;
+}
+.today-pilot,
 .today-summary button,
 .queue-title button,
 .today-back button,
@@ -90,52 +85,77 @@
   font-size: 14px;
   font-weight: 550;
 }
-.today-values {
-  gap: 10px;
-  flex-wrap: wrap;
+.today header button:last-child {
+  margin-right: -8px;
 }
-.today-values div {
-  flex: auto;
-  font-size: 14px;
+.today-summary {
+  text-align: center;
+  margin: 38px 0 30px;
+  min-height: 110px;
+  display: grid;
+  place-items: center;
+}
+.today-values {
   color: var(--color-text-secondary);
+  font-weight: 500;
 }
 .today-values strong {
   display: block;
   color: var(--color-text-primary);
-  font-size: clamp(18px, 5.1vw, 23px);
-  letter-spacing: -0.7px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.35;
+  letter-spacing: -0.055em;
+  font-size: clamp(32px, 10.8vw, 49px);
+  font-weight: 680;
+  line-height: 1.2;
+  margin: 6px auto 8px;
+  overflow-wrap: anywhere;
+}
+.today-values .long-amount {
+  font-size: clamp(22px, 7.6vw, 36px);
+}
+.today-values div {
+  font-size: 14px;
+}
+.today-values b {
+  font-weight: 600;
+  color: var(--color-text-primary);
+  margin-left: 4px;
 }
 .today-fast {
-  padding: 21px 0 12px;
+  margin: 0 -7px 30px;
   gap: 3px;
 }
 .today-fast button {
   display: grid;
   justify-items: center;
-  gap: 7px;
+  gap: 8px;
   flex: 1;
   font-size: 13px;
   font-weight: 550;
   letter-spacing: -0.15px;
 }
-.today-fast span {
-  width: 51px;
-  height: 51px;
-  color: var(--color-brand);
+.today-fast span,
+.task-icon {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 54px;
+  height: 54px;
+  background: var(--color-surface-page);
+}
+.today-fast button:first-child span {
+  background: var(--color-brand);
+  color: var(--color-surface-card);
 }
 .today button:active,
 .hub-shell nav button:active {
   opacity: 0.6;
 }
 .today .queue-title {
-  margin: 0 2px 9px;
-  min-height: 42px;
+  margin: 0 0 2px;
+  min-height: 44px;
 }
 .queue-title h2 {
-  font-size: 21px;
+  font-size: 22px;
   font-weight: 680;
   letter-spacing: -0.65px;
 }
@@ -145,9 +165,6 @@
   margin-left: 4px;
   font-size: 18px;
 }
-.today-list {
-  padding-inline: 15px;
-}
 .today-row + .today-row,
 .more-tasks {
   border-top: 1px solid var(--color-border-default);
@@ -156,37 +173,60 @@
   text-align: left;
   width: 100%;
   gap: 10px;
-  padding: 16px 0;
-  color: var(--color-text-secondary);
+  padding: 18px 0;
+}
+.task-open > svg {
+  color: var(--color-text-muted);
+  flex-shrink: 0;
 }
 .task-icon {
-  width: 35px;
-  height: 35px;
-  background: var(--color-surface-page);
-  color: var(--color-text-primary);
-  align-self: flex-start;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
 }
 .task-body {
   flex: 1;
   min-width: 0;
-  font-size: 14px;
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
 .task-caption {
-  font-size: 12px;
+  font-size: 13px;
+  color: var(--color-text-secondary);
 }
 .task-body b {
   font-size: 16px;
   font-weight: 610;
   letter-spacing: -0.3px;
-  color: var(--color-text-primary);
   display: block;
-  margin: 3px 0;
+  margin-bottom: 3px;
+}
+.task-value {
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: -0.3px;
+  text-align: right;
+  max-width: 40%;
+  overflow-wrap: anywhere;
 }
 .urgent {
   color: var(--color-status-danger);
-  font-weight: 600;
+  font-weight: 530;
+}
+.task-details {
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  padding: 0 0 14px;
+}
+.task-details span {
+  display: block;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  margin-bottom: 4px;
+}
+.task-details p {
+  white-space: pre-wrap;
 }
 .task-buttons {
   display: flex;
@@ -231,15 +271,20 @@
   .today {
     padding-inline: 12px;
   }
-  .today-values strong {
-    font-size: 16px;
+  .today-brand {
+    gap: 5px;
+  }
+  .task-value {
+    font-size: 14px;
+  }
+  .task-icon {
+    width: 32px;
+    height: 32px;
   }
   .today-fast button {
     font-size: 12px;
   }
-  .today-list {
-    padding-inline: 12px;
-  }
+
   .task-open {
     gap: 7px;
   }
@@ -248,5 +293,17 @@
   }
   .hub-shell nav button span:last-child {
     font-size: 11px;
+  }
+}
+@media (max-height: 730px) {
+  .today-summary {
+    margin: 20px 0 18px;
+    min-height: 96px;
+  }
+  .today-fast {
+    margin-bottom: 16px;
+  }
+  .task-open {
+    padding-block: 14px;
   }
 }
