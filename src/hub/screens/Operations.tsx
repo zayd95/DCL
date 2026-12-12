@@ -24,27 +24,27 @@ interface Day {
 
 type Form = OpForm;
 
-const ACTIONS: { key: Form; label: string; icon: LucideIcon; roles: Role[]; color?: string }[] = [
+const ACTIONS: { key: Form; label: string; icon: LucideIcon; roles: Role[] }[] = [
   { key: 'vente', label: 'Facturer', icon: ArrowUpFromLine, roles: ['magasinier', 'manager', 'cfo', 'admin'] },
   { key: 'reception', label: 'Réception', icon: ArrowDownToLine, roles: ['magasinier', 'manager', 'admin'] },
-  { key: 'encaissement', label: 'Encaisser', icon: Banknote, roles: ['manager', 'cfo', 'admin'], color: '#34C759' },
-  { key: 'transfert', label: 'Transfert', icon: ArrowLeftRight, roles: ['magasinier', 'manager', 'admin'], color: '#007AFF' },
-  { key: 'deplacer', label: 'Changer de chambre', icon: MoveRight, roles: ['magasinier', 'manager', 'admin'], color: '#30B0C7' },
-  { key: 'inventaire', label: 'Inventaire / perte', icon: ClipboardCheck, roles: ['manager', 'admin'], color: '#FF9500' },
-  { key: 'client', label: 'Nouveau client', icon: UserPlus, roles: ['manager', 'cfo', 'admin'], color: '#AF52DE' },
-  { key: 'location', label: 'Louer une chambre', icon: KeyRound, roles: ['manager', 'cfo', 'admin'], color: '#1a237e' },
-  { key: 'fin_location', label: 'Fin de location', icon: DoorOpen, roles: ['manager', 'cfo', 'admin'], color: '#FF3B30' },
-  { key: 'completer', label: 'Compléter un lot (DLC, coût)', icon: FilePen, roles: ['manager', 'cfo', 'admin'], color: '#5856D6' },
+  { key: 'encaissement', label: 'Encaisser', icon: Banknote, roles: ['manager', 'cfo', 'admin'] },
+  { key: 'transfert', label: 'Transfert', icon: ArrowLeftRight, roles: ['magasinier', 'manager', 'admin'] },
+  { key: 'deplacer', label: 'Changer de chambre', icon: MoveRight, roles: ['magasinier', 'manager', 'admin'] },
+  { key: 'inventaire', label: 'Inventaire / perte', icon: ClipboardCheck, roles: ['manager', 'admin'] },
+  { key: 'client', label: 'Nouveau client', icon: UserPlus, roles: ['manager', 'cfo', 'admin'] },
+  { key: 'location', label: 'Louer une chambre', icon: KeyRound, roles: ['manager', 'cfo', 'admin'] },
+  { key: 'fin_location', label: 'Fin de location', icon: DoorOpen, roles: ['manager', 'cfo', 'admin'] },
+  { key: 'completer', label: 'Compléter un lot (DLC, coût)', icon: FilePen, roles: ['manager', 'cfo', 'admin'] },
 ];
 
-const KIND: Record<string, { icon: LucideIcon; color: string }> = {
-  vente: { icon: ArrowUpFromLine, color: '#1a237e' },
-  reception: { icon: ArrowDownToLine, color: '#1a237e' },
-  encaissement: { icon: Banknote, color: '#34C759' },
-  transfert: { icon: ArrowLeftRight, color: '#007AFF' },
-  location: { icon: KeyRound, color: '#1a237e' },
-  perte: { icon: AlertTriangle, color: '#FF3B30' },
-  ajustement: { icon: ClipboardCheck, color: '#FF9500' },
+const KIND: Record<string, { icon: LucideIcon }> = {
+  vente: { icon: ArrowUpFromLine },
+  reception: { icon: ArrowDownToLine },
+  encaissement: { icon: Banknote },
+  transfert: { icon: ArrowLeftRight },
+  location: { icon: KeyRound },
+  perte: { icon: AlertTriangle },
+  ajustement: { icon: ClipboardCheck },
 };
 
 const PAY = [
@@ -57,6 +57,9 @@ const isoDay = (offset: number) => {
   return d.toLocaleDateString('fr-CA', { timeZone: 'Africa/Dakar' });
 };
 const hhmm = (s: string) => new Date(s).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Dakar' });
+
+export const canOpenOp = (role: Role, form: OpForm) =>
+  ACTIONS.some(action => action.key === form && action.roles.includes(role));
 
 export function Operations({ profile, pending }: { profile: Profile; pending?: PendingOp | null }) {
   const finance = canSeeFinance(profile.role);
@@ -118,7 +121,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
 
   // Opération ouverte depuis un autre écran (ex. « Réception ici » sur une chambre)
   useEffect(() => {
-    if (!pending) return;
+    if (!pending || !canOpenOp(profile.role, pending.form)) return;
     setForm(pending.form); setV(pending.preset); setError(null); setDone(null);
   }, [pending?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -318,10 +321,10 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
       {secondary.length > 0 && <>
         <p className="text-caption text-text-secondary px-4 pt-3">Autres opérations</p>
         <div className="bg-surface-card rounded-2xl overflow-hidden">
-          {secondary.map(({ key, label, icon: Icon, color }, i) => (
+          {secondary.map(({ key, label, icon: Icon }, i) => (
             <button key={key} onClick={() => openForm(key)}
               className="w-full flex items-center gap-3 pl-4 active:bg-surface-subtle transition">
-              <span className="w-7 h-7 rounded-lg text-white flex items-center justify-center shrink-0" style={{ background: color }}><Icon size={15} /></span>
+              <span className="w-7 h-7 rounded-lg text-brand bg-surface-subtle flex items-center justify-center shrink-0"><Icon size={15} /></span>
               <span className={cx('flex-1 flex items-center justify-between py-3 pr-4 text-left', i > 0 && 'border-t border-border-default')}>
                 <span className="text-body text-text-primary">{label}</span>
                 <ChevronRight size={18} className="text-text-muted" />
@@ -343,7 +346,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
               const k = KIND[j.kind] ?? KIND.ajustement;
               return (
                 <div key={i} className="flex gap-3 pl-4">
-                  <span className="w-7 h-7 mt-3 rounded-full flex items-center justify-center shrink-0 text-white" style={{ background: k.color }}><k.icon size={14} /></span>
+                  <span className="w-7 h-7 mt-3 rounded-full flex items-center justify-center shrink-0 bg-surface-subtle text-brand"><k.icon size={14} /></span>
                   <div className={cx('min-w-0 flex-1 py-3 pr-4', i > 0 && 'border-t border-border-default')}>
                     <div className="flex justify-between gap-3">
                       <p className="text-body text-text-primary truncate">{j.title}</p>

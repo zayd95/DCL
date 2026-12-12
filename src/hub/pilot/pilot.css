@@ -1,0 +1,334 @@
+.dp {
+  font:
+    14px/1.45 system-ui,
+    sans-serif;
+  color: #1c1c1f;
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: 13px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 2px 0 18px;
+}
+.dp * {
+  box-sizing: border-box;
+}
+.dp :is(h2, h3, p) {
+  margin: 0;
+}
+.dp h2 {
+  font-size: 24px;
+  letter-spacing: -0.8px;
+  font-weight: 780;
+}
+.dp h3 {
+  font-size: 17px;
+  letter-spacing: -0.35px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 720;
+}
+.dp button,
+.dp summary {
+  cursor: pointer;
+  font: inherit;
+  color: var(--color-brand, #175cca);
+  font-weight: 650;
+  background: transparent;
+  padding: 6px 0;
+  border: 0;
+}
+.dp button:disabled {
+  opacity: 0.6;
+}
+.dp .pbar,
+.dp .line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.dp div.pbar,
+.dp .line {
+  justify-content: space-between;
+}
+.dp div.pbar button {
+  padding: 7px;
+}
+.dp .pills,
+.dp .tags {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dp .pills button,
+.dp .tags span {
+  font-size: 12px;
+  background: #ebebee;
+  color: #484851;
+  border-radius: 30px;
+  padding: 8px 11px;
+}
+.dp .pills [aria-pressed='true'] {
+  background: #222226;
+  color: white;
+}
+.dp .ledger {
+  background: white;
+  padding: 18px;
+  border-radius: 21px;
+  font-size: 14px;
+}
+.dp .company {
+  position: relative;
+  max-width: 65%;
+}
+.dp .company select {
+  appearance: none;
+  max-width: 100%;
+  padding: 10px 25px 10px 0;
+  font-size: 18px;
+  letter-spacing: -0.45px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+}
+.dp .company svg {
+  position: absolute;
+  right: 0;
+  top: 14px;
+  pointer-events: none;
+}
+.dp .lot-summary {
+  font-size: 13px;
+  color: var(--color-text-secondary, #666);
+}
+.dp .lot-summary b {
+  font-size: 14px;
+  font-weight: 600;
+}
+.dp .note summary {
+  font-weight: 500;
+  color: inherit;
+}
+.dp .pbar button {
+  min-height: 44px;
+  min-width: 44px;
+  display: grid;
+  place-items: center;
+}
+.dp small {
+  font-size: 11px;
+  letter-spacing: 0.65px;
+  font-weight: 700;
+}
+.dp strong {
+  font-size: clamp(24px, 7.4vw, 32px);
+  display: block;
+  margin: 6px 0;
+  font-weight: 700;
+  letter-spacing: -1px;
+}
+.dp .meter,
+.dp .meter i {
+  height: 7px;
+  background: #ededf0;
+  border-radius: 9px;
+  display: block;
+  margin: 10px 0;
+}
+.dp .meter i {
+  background: var(--color-brand, #175cca);
+}
+.dp .twins {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  margin-top: 13px;
+  padding-top: 11px;
+  border-top: 1px solid #889abb44;
+}
+.dp b {
+  display: block;
+  font-size: 15px;
+  letter-spacing: -0.25px;
+  font-variant-numeric: tabular-nums;
+}
+.dp .note {
+  font-size: 12px;
+  color: #63636c;
+  font-weight: 450;
+}
+.dp .call,
+.dp button.primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border-radius: 16px;
+  background: var(--color-brand, #175cca);
+  color: white;
+  padding: 13px;
+  font-weight: 650;
+}
+.dp .call {
+  background: #fff0dc;
+  color: #873806;
+  text-align: left;
+  font-size: 12px;
+}
+.dp .call span {
+  flex: 1;
+}
+.dp .look,
+.dp input,
+.dp textarea {
+  display: block;
+  width: 100%;
+  padding: 11px;
+  background: white;
+  border: 1px solid #d6deee;
+  border-radius: 13px;
+  font-size: 16px;
+  color: #17234b;
+}
+.dp .look {
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  color: #66799d;
+}
+.dp .look input {
+  border: 0;
+}
+.dp .pcard {
+  background: white;
+  border: 1px solid transparent;
+  padding: 16px;
+  border-radius: 19px;
+  box-shadow: 0 2px 8px #00000004;
+  text-align: left;
+  color: #1c1c1f;
+  font-weight: 450;
+}
+.dp .pcard > * + *,
+.dp form > * + * {
+  margin-top: 10px;
+}
+.dp .entry h3 {
+  margin-top: 5px;
+}
+.dp .tags span,
+.dp .warn,
+.dp .ok {
+  color: #752c16;
+  background: #f5f5f7;
+  font-size: 12px;
+  padding: 6px 10px;
+}
+.dp .warn,
+.dp .ok {
+  border-radius: 12px;
+  padding: 11px;
+  font-size: 14px;
+}
+.dp .ok {
+  background: #f1f4f9;
+  color: #193668;
+}
+.dp .ok b,
+.dp .warn b {
+  font-size: 22px;
+}
+.dp .sale {
+  padding-top: 12px;
+  border-top: 1px solid #e7ecf4;
+}
+.dp label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+.dp .sale button {
+  font-size: 13px;
+  background: #ecf0ff;
+  border-radius: 9px;
+}
+.dp .primary {
+  width: 100%;
+}
+.dp .daily .pills {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.dp .actions {
+  max-height: 230px;
+  overflow: auto;
+}
+.dp .actions button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  font-size: 12px;
+  color: #556687;
+  padding: 11px 0;
+  border-top: 1px solid #e5ebf3;
+}
+.dp .actions span {
+  flex: 1;
+}
+.dp .actions b {
+  font-size: 14px;
+  color: #202023;
+}
+
+.dp .daily .pills {
+  grid-template-columns: repeat(4, 1fr);
+  background: #f0f0f3;
+  padding: 3px;
+  border-radius: 13px;
+  gap: 1px;
+}
+.dp .daily .pills button {
+  background: none;
+  padding: 9px 2px;
+  border-radius: 10px;
+  letter-spacing: -0.15px;
+}
+.dp .daily .pills button[aria-pressed='true'] {
+  color: #1c1c1f;
+  background: white;
+  box-shadow: 0 1px 4px #0002;
+}
+.dp .daily .actions button {
+  min-height: 48px;
+}
+.dp .actions b {
+  font-weight: 620;
+}
+.dp .sale button {
+  background: #f3f4f7;
+}
+.dp .pills button {
+  padding: 9px;
+}
+.dp .pbar,
+.dp .line {
+  gap: 7px;
+}
+@media (max-width: 360px) {
+  .dp .pcard {
+    padding: 11px;
+  }
+  .dp .pills button {
+    padding: 8px 6px;
+    font-size: 11px;
+  }
+  .dp .daily .pills button {
+    font-size: 11px;
+  }
+  .dp .twins b {
+    font-size: 13px;
+  }
+}

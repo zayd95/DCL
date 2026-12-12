@@ -17,7 +17,7 @@ export function Screen({ title, subtitle, right, children }: {
     <div className="h-full overflow-y-auto pb-28">
       <header className="sticky top-0 z-10 bg-surface-page/90 backdrop-blur px-5 pt-6 pb-3 flex items-end justify-between">
         <div>
-          <h1 className="text-title font-black text-brand-ink uppercase tracking-tight">{title}</h1>
+          <h1 className="text-display font-bold text-brand-ink tracking-tight">{title}</h1>
           {subtitle && <p className="text-caption text-text-secondary mt-0.5">{subtitle}</p>}
         </div>
         {right}

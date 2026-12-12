@@ -79,7 +79,7 @@ const InventaireHubBlock = ({ stock, canSeeFinancials, daysToExpiry }: { stock: 
     }
     if (!canSeeFinancials) return "🔒 Valeur restreinte";
     const val = stock.totalValue || stock.cost_basis;
-    return `${Number(val || 0).toLocaleString()} ${stock.costCurrency || stock.currency || 'XOF'}`;
+    return `${Number(val || 0).toLocaleString()} ${stock.costCurrency || ('currency' in stock ? stock.currency : null) || 'XOF'}`;
   };
 
   const displayExpiration = () => {

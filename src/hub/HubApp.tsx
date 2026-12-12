@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { Bell, Box, Wallet, ArrowLeftRight, ChevronLeft, X, Play } from 'lucide-react';
+import { House, Box, Wallet, ArrowLeftRight, ChevronLeft, X, Play } from 'lucide-react';
 import { DEMO_STEPS } from './demo';
 import { NavContext, type OpForm, type PendingOp, type SettingsPanel } from './nav';
 import { Avatar } from './ui';
@@ -19,6 +19,7 @@ export default function HubApp() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [tab, setTab] = useState<Tab>('accueil');
+  const [homeTap, tapHome] = useState(0);
   const [openTasks, setOpenTasks] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsPanel, setSettingsPanel] = useState<{ p?: SettingsPanel; n: number }>({ n: 0 });
@@ -108,7 +109,7 @@ export default function HubApp() {
 
   const finance = canSeeFinance(profile.role);
   const tabs: { id: Tab; label: string; icon: React.ReactNode; show: boolean }[] = [
-    { id: 'accueil', label: 'DEPOTEK', icon: <Bell size={22} />, show: true },
+    { id: 'accueil', label: 'Accueil', icon: <House size={22} />, show: true },
     { id: 'stock', label: 'Stock', icon: <Box size={22} />, show: true },
     { id: 'operations', label: 'Opérations', icon: <ArrowLeftRight size={22} />, show: true },
     { id: 'creances', label: 'Créances', icon: <Wallet size={22} />, show: finance },
@@ -116,11 +117,11 @@ export default function HubApp() {
 
   return (
     <NavContext.Provider value={{ openOp, openSettings }}>
-    <div className="fixed inset-0 bg-surface-page flex justify-center">
+    <div className="hub-shell fixed inset-0 bg-surface-page flex justify-center">
       <div className="relative w-full max-w-[480px] h-full overflow-hidden">
         <div className={cn('h-full', tab !== 'accueil' && 'hidden')}>
           <Home profile={profile} count={openTasks} onCount={setOpenTasks}
-            initial="inbox" onOpenSettings={() => openSettings()} />
+            key={profile.id} active={tab === 'accueil'} homeTap={homeTap} onOpenSettings={() => openSettings()} />
         </div>
         {tab === 'stock' && <Stock profile={profile} />}
         {tab === 'creances' && finance && <Receivables profile={profile} />}
@@ -158,15 +159,15 @@ export default function HubApp() {
 
         <nav className="absolute bottom-0 inset-x-0 h-20 bg-surface-card/90 backdrop-blur-xl border-t border-border-default flex justify-around items-center px-2 pb-4 z-[180]">
           {tabs.filter((t) => t.show).map((t) => (
-            <button key={t.id} onClick={() => { setTab(t.id); setSettingsOpen(false); }}
-              className={cn('relative flex flex-col items-center gap-1 px-2', tab === t.id ? 'text-brand' : 'text-text-muted')}>
+            <button key={t.id} aria-current={tab===t.id ? 'page' : undefined} onClick={() => { if (t.id === 'accueil') tapHome(n => n+1); setPendingOp(null); setTab(t.id); setSettingsOpen(false); }}
+              className={cn('relative flex flex-col items-center gap-1 px-1 min-w-0 flex-1', tab === t.id ? 'text-brand' : 'text-text-secondary')}>
               {t.icon}
               {t.id === 'accueil' && openTasks > 0 && (
-                <span className="absolute -top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-status-danger text-white text-micro font-black flex items-center justify-center">
+                <span className="absolute -top-1 left-[54%] min-w-4 h-4 px-1 rounded-full bg-brand text-white text-label font-black flex items-center justify-center">
                   {openTasks > 99 ? '99+' : openTasks}
                 </span>
               )}
-              <span className="text-micro font-black uppercase tracking-widest">{t.label}</span>
+              <span className="text-caption font-semibold">{t.label}</span>
             </button>
           ))}
         </nav>
