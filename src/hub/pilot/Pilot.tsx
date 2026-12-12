@@ -1,3 +1,4 @@
+import { Agents } from './Agents';
 import { Direction } from './Direction';
 import React, { useEffect, useState, useRef } from 'react';
 import { rpc, type Profile } from '../supabase';
@@ -53,6 +54,7 @@ export function Pilot({ profile }: { profile: Profile }) {
       {profile.direction && (
         <Direction key={profile.id} role={profile.direction} />
       )}
+      {profile.direction && <Agents key={profile.id} />}
       <Board
         lots={lots}
         reload={reload}

@@ -2,7 +2,7 @@
 create table public.direction_pair(
  singleton boolean primary key default true check(singleton),
  owner_id uuid unique not null references public.profiles(id),
- ceo_id uuid unique not null references public.profiles(id),
+ ceo_id uuid unique references public.profiles(id),
  check(owner_id<>ceo_id)
 );
 alter table public.direction_pair enable row level security;
@@ -13,9 +13,9 @@ language plpgsql security definer set search_path=public,pg_temp as $$
 begin
  lock table public.profiles in share row exclusive mode;
  if not exists(select from profiles where id=new.owner_id and active and role='admin')
- or not exists(select from profiles where id=new.ceo_id and active and role='manager')
- or exists(select from profiles where active and id not in (new.owner_id,new.ceo_id))
- then raise exception 'Deux profils actifs requis, admin et manager uniquement'; end if;
+ or (new.ceo_id is not null and not exists(select from profiles where id=new.ceo_id and active and role='manager'))
+ or exists(select from profiles where active and id<>new.owner_id and id is distinct from new.ceo_id)
+ then raise exception 'Profils actifs incompatibles avec la direction'; end if;
  return new;
 end $$;
 create trigger direction_setup before insert or update on public.direction_pair
@@ -34,7 +34,7 @@ begin
  end if;
  if (new.id=pair.owner_id and (not new.active or new.role<>'admin'))
  or (new.id=pair.ceo_id and new.role<>'manager')
- or (new.id not in (pair.owner_id,pair.ceo_id) and new.active)
+ or (new.id<>pair.owner_id and new.id is distinct from pair.ceo_id and new.active)
  then raise exception 'Accès réservé au binôme de direction'; end if;
  return new;
 end $$;

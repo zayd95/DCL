@@ -182,13 +182,36 @@ set role authenticated`);
     insert into auth.users values ('${ceo}'),('${staff}');
     insert into profiles(id,role,active) values ('${ceo}','manager',true),('${staff}','cfo',true);`);
   const assign = `insert into direction_pair(owner_id,ceo_id) values(auth.uid(),'${ceo}')`;
-  await assert.rejects(run(assign), /Deux profils/);
+  await assert.rejects(run(assign), /Profils actifs/);
   await run(
     `update profiles set active=false where id='${staff}'; set role authenticated`,
   );
   await assert.rejects(journal(), /refusé/);
   await assert.rejects(run(assign));
-  await run('reset role;' + assign + '; set role authenticated');
+  const solo = 'insert into direction_pair(owner_id) values(auth.uid())';
+  await run('reset role');
+  await assert.rejects(run(solo), /Profils actifs/);
+  await run(
+    `update profiles set active=false where id='${ceo}'; ` +
+      solo +
+      '; set role authenticated',
+  );
+  assert.equal(await access(), 'Super Admin');
+  assert.equal((await journal()).length, 4);
+  await run('reset role');
+  await assert.rejects(
+    run(`update profiles set active=true where id='${staff}'`),
+    /binôme/,
+  );
+  await assert.rejects(
+    run("update profiles set role='manager' where id=auth.uid()"),
+    /binôme/,
+  );
+  await run(
+    `delete from direction_pair; update profiles set active=true where id='${ceo}';` +
+      assign +
+      '; set role authenticated',
+  );
   assert.equal(await access(), 'Super Admin');
   assert.equal((await journal()).length, 4);
   await assert.rejects(

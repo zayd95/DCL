@@ -55,3 +55,9 @@ Après les migrations 19 à 22, le mode Direction reste désactivé tant que la 
 - Dans Pilotage, choisir une période de 93 jours au maximum et un moyen de paiement. Coller les crédits indépendants, éventuellement aussi le relevé du bureau. Utiliser trois colonnes sans en-tête séparées par tabulations ou points-virgules, comme 2026-12-02;VIR-01;250000.
 - Le rapprochement porte sur tout le hub. Le calcul local ne transmet au serveur que les deux dates. Une référence répétée, même pour un paiement ventilé entre factures, appelle un contrôle manuel. Les doublons, montants différents et références absentes ne sont jamais validés automatiquement. Une date différente peut correspondre à la date de valeur bancaire.
 - Ce contrôle compare les lignes fournies. Il ne certifie ni la compensation bancaire, ni l’exhaustivité du relevé. Il ne corrige aucune écriture. Les chèques restent comptés comme paiements dès saisie dans le journal actuel, en attendant le circuit de compensation.
+
+## Ordre de mise en service
+
+1. Super Admin seul. La migration 22 accepte désormais un propriétaire actif sans CEO. Laisser ceo_id vide jusqu’à vérification du second compte. Le script privé initial pour deux comptes ne doit pas servir au démarrage en solo.
+2. Pilotage → Lancer les contrôles de direction. Vérifier les chèques inscrits et les références manquantes ou répétées sur les 30 derniers jours, puis les soldes, retards, plafonds et invendus actuels. Traitement à la demande, sans envoi ni validation bancaire automatique.
+3. Prochain lot à réaliser — cycle de compensation des chèques personnels et tiers. Ensuite, évaluation sur des scénarios anonymisés, prévisions de trésorerie et suivi des fournisseurs. Aucun accès Gmail dans l’application.
