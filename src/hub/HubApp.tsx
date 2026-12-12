@@ -62,11 +62,15 @@ export default function HubApp() {
   useEffect(() => {
     if (!session) { setProfile(null); return; }
     setLoadError(null);
+    let cancelled=false;
     supabase.from('profiles').select('*').eq('id', session.user.id).single()
-      .then(({ data, error }) => {
+      .then(async ({ data, error }) => {
+        const direction = data?.active ? await rpc<Profile['direction']>('direction_mode', {}).catch(()=>null) : null;
+        if(cancelled) return;
         if (error || !data) setLoadError(error?.message || 'Profil introuvable');
-        else { setProfile(data as Profile); if ((data as Profile).active) rpc('touch_last_seen', {}).catch(() => undefined); }
+        else { setProfile({...data, direction} as Profile); if ((data as Profile).active) rpc('touch_last_seen', {}).catch(() => undefined); }
       });
+    return ()=>{cancelled=true};
   }, [session, retry]);
 
   const reloadProfile = () => setRetry((n) => n + 1);
@@ -86,7 +90,7 @@ export default function HubApp() {
       </div>
     );
   }
-  if (session === undefined || (session && !profile)) {
+  if (session === undefined || (session && profile?.id !== session.user.id)) {
     return <div className="hub-shell hub-gate min-h-screen flex items-center justify-center text-text-muted text-body">Chargement…</div>;
   }
   if (!session || !profile) return <Login />;

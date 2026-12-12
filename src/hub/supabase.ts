@@ -15,6 +15,7 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
 export type Role = 'magasinier' | 'manager' | 'cfo' | 'admin';
 
 export interface Profile {
+  direction?: 'CEO' | 'Super Admin' | null;
   id: string;
   full_name: string;
   role: Role;

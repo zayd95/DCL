@@ -46,3 +46,12 @@ Dans Créances → Commerciaux, créer un compte par personne. Un plafond nul si
 - Le périmètre couvre les cartons propres du hub ODS, sans séparation juridique entre sociétés. Aucun envoi de message dédié, aucune intégration mail. Les automatismes existants sur les mouvements de stock restent applicables.
 
 Avant production, vérifier notamment les restitutions comptables, la procédure de correction des pièces, les invendus endommagés et les performances sur historique long. Le journal est en ajout seul, sans annulation dans cette version.
+
+## Direction et contrôle des encaissements
+
+Après les migrations 19 à 22, le mode Direction reste désactivé tant que la table direction_pair est vide. L’activation privée se fait côté base, après vérification des deux identités dans Auth. Ne jamais publier leurs adresses dans le dépôt. Si un troisième profil est actif, interrompre l’activation pour examen sans désactiver qui que ce soit.
+
+- Super Admin reprend les pouvoirs du profil admin et gère l’accès du CEO. Le CEO reprend les opérations du manager, y compris les ventes, les dérogations et le suivi commercial. Il dispose du contrôle des encaissements, sans gestion des utilisateurs. Les restrictions portent sur les comptes applicatifs, pas sur les opérateurs de la base.
+- Dans Pilotage, choisir une période de 93 jours au maximum et un moyen de paiement. Coller les crédits indépendants, éventuellement aussi le relevé du bureau. Utiliser trois colonnes sans en-tête séparées par tabulations ou points-virgules, comme 2026-12-02;VIR-01;250000.
+- Le rapprochement porte sur tout le hub. Le calcul local ne transmet au serveur que les deux dates. Une référence répétée, même pour un paiement ventilé entre factures, appelle un contrôle manuel. Les doublons, montants différents et références absentes ne sont jamais validés automatiquement. Une date différente peut correspondre à la date de valeur bancaire.
+- Ce contrôle compare les lignes fournies. Il ne certifie ni la compensation bancaire, ni l’exhaustivité du relevé. Il ne corrige aucune écriture. Les chèques restent comptés comme paiements dès saisie dans le journal actuel, en attendant le circuit de compensation.

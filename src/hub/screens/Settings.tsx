@@ -79,6 +79,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
 }) {
   const manage = canManage(profile.role);
   const finance = canSeeFinance(profile.role);
+  const label = (role: string) => profile.direction && role === 'admin' ? 'Super Admin' : profile.direction && role === 'manager' ? 'CEO' : ROLE_LABEL[role];
   const admin = profile.role === 'admin';
   const [panel, setPanel] = useState<Panel>(null);
   const [edit, setEdit] = useState<Edit>(null);
@@ -209,7 +210,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
-  const pending = team.filter((t) => !t.active);
+  const pending = team.filter((t) => !t.active && (!profile.direction || t.role === 'manager'));
   const leads = team.filter((t) => t.active && (t.role === 'admin' || t.role === 'manager'));
   const mine = team.find((t) => t.id === profile.id);
   const current = edit?.id ? (edit.kind === 'depot' ? depots : edit.kind === 'product' ? products : clients).find((x) => x.id === edit.id) : undefined;
@@ -227,7 +228,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
   ];
 
   return (
-    <Screen title="Réglages" subtitle={`${profile.full_name || 'Utilisateur'} · ${ROLE_LABEL[profile.role]}`}>
+    <Screen title="Réglages" subtitle={`${profile.full_name || 'Utilisateur'} · ${label(profile.role)}`}>
       {done && <p className="rounded-2xl bg-surface-card text-caption px-4 py-3" onClick={() => setDone(null)}>
         <span className="text-status-success font-semibold">Fait · </span>{done}</p>}
       {activeDepots.length === 0 && manage && (
@@ -241,14 +242,14 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
         <span className="flex-1 min-w-0">
           <span className="block text-body font-semibold text-text-primary truncate">{profile.full_name || profile.email}</span>
           <span className="block text-caption text-text-secondary truncate">{profile.email}</span>
-          <span className="block text-caption text-brand font-semibold">{ROLE_LABEL[profile.role]}{mine?.depot ? ` · ${mine.depot}` : ''}</span>
+          <span className="block text-caption text-brand font-semibold">{label(profile.role)}{mine?.depot ? ` · ${mine.depot}` : ''}</span>
         </span>
         <ChevronRight size={18} className="text-text-muted" />
       </button>
       {leads.length > 0 && (
         <div className="flex items-center gap-2 px-1">
           <div className="flex -space-x-2">{leads.slice(0, 4).map((l) => <span key={l.id} className="ring-2 ring-surface-page rounded-full"><Avatar name={l.full_name} url={l.avatar_url} size={24} /></span>)}</div>
-          <p className="text-caption text-text-secondary">Responsables : {leads.map((l) => `${l.full_name.split(' ')[0]} (${ROLE_LABEL[l.role]})`).join(', ')}</p>
+          <p className="text-caption text-text-secondary">Responsables : {leads.map((l) => `${l.full_name.split(' ')[0]} (${label(l.role)})`).join(', ')}</p>
         </div>
       )}
       <Group>
@@ -385,7 +386,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
         <Field label="Téléphone"><Input inputMode="tel" value={me.phone} onChange={(e) => setMe({ ...me, phone: e.target.value })} placeholder="77 000 00 00" /></Field>
         <div className="rounded-2xl bg-surface-subtle p-4 space-y-1 text-caption text-text-secondary">
           <p>Email : <b className="text-text-primary">{profile.email}</b></p>
-          <p>Rôle : <b className="text-text-primary">{ROLE_LABEL[profile.role]}</b> — {ROLE_HELP[profile.role]}</p>
+          <p>Rôle : <b className="text-text-primary">{label(profile.role)}</b> — {ROLE_HELP[profile.role]}</p>
           {mine?.depot && <p>Entrepôt : <b className="text-text-primary">{mine.depot}</b></p>}
           <p>Dernière connexion : {ago(mine?.last_sign_in_at)}</p>
           <p className="pt-1">Le rôle est attribué par un administrateur.</p>
@@ -398,7 +399,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
       {/* ── Équipe ── */}
       <Sheet open={panel === 'team'} title="Équipe et accès" onClose={() => setPanel(null)}>
         <p className="flex gap-2 text-caption text-text-secondary"><Access size={16} className="text-brand shrink-0" />
-          Tout nouveau compte (email ou Google) est bloqué tant qu’un administrateur ne l’a pas validé. Un compte désactivé perd l’accès immédiatement.</p>
+          {profile.direction ? 'Accès limité au Super Admin et au CEO. Seul le Super Admin gère les accès.' : 'Les nouveaux comptes doivent être validés par un administrateur.'}</p>
         {admin && pending.length > 0 && <>
           <p className="text-caption text-text-secondary px-1">À valider</p>
           {pending.map((u) => (
@@ -409,9 +410,9 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
                   <p className="text-caption text-text-muted truncate">{u.email} · {u.provider === 'google' ? 'Google' : 'email'} · demandé {ago(u.created_at)}</p></div>
               </div>
               <div className="flex gap-2">
-                {(['magasinier', 'manager', 'cfo'] as const).map((r) => (
+                {(profile.direction ? ['manager'] : ['magasinier', 'manager', 'cfo']).map((r) => (
                   <button key={r} disabled={busy} onClick={() => setMember(u.id, { role: r, active: true })}
-                    className="flex-1 rounded-xl bg-brand text-white py-2 text-caption font-semibold">{ROLE_LABEL[r]}</button>
+                    className="flex-1 rounded-xl bg-brand text-white py-2 text-caption font-semibold">{profile.direction ? "Réactiver le CEO" : ROLE_LABEL[r]}</button>
                 ))}
               </div>
             </div>
@@ -425,16 +426,16 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
                 <Avatar name={u.full_name} url={u.avatar_url} size={40} />
                 <div className="flex-1 min-w-0">
                   <p className="text-body truncate">{u.full_name || '—'} {u.id === profile.id && <Badge tone="info">Vous</Badge>}</p>
-                  <p className="text-caption text-text-muted truncate">{ROLE_LABEL[u.role]}{u.depot ? ` · ${u.depot}` : ''}{admin && u.email ? ` · ${u.email}` : ''}</p>
+                  <p className="text-caption text-text-muted truncate">{label(u.role)}{u.depot ? ` · ${u.depot}` : ''}{admin && u.email ? ` · ${u.email}` : ''}</p>
                   {admin && <p className="text-micro text-text-muted">Vu {ago(u.last_seen_at ?? u.last_sign_in_at)}{u.provider ? ` · ${u.provider === 'google' ? 'Google' : 'email'}` : ''}</p>}
                 </div>
               </div>
               {admin && u.id !== profile.id && (
                 <div className="flex gap-2">
-                  <select value={u.role} disabled={busy} onChange={(e) => setMember(u.id, { role: e.target.value })}
+                  {!profile.direction && <select value={u.role} disabled={busy} onChange={(e) => setMember(u.id, { role: e.target.value })}
                     className="flex-1 rounded-xl border border-border-strong px-2 py-2 text-caption bg-surface-card">
                     {Object.entries(ROLE_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                  </select>
+                  </select>}
                   <select value="" disabled={busy} onChange={(e) => e.target.value && setMember(u.id, { depot: e.target.value })}
                     className="flex-1 rounded-xl border border-border-strong px-2 py-2 text-caption bg-surface-card">
                     <option value="">{u.depot ?? 'Entrepôt…'}</option>

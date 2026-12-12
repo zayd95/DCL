@@ -166,6 +166,57 @@ set role authenticated`);
     "reset role;update profiles set role='admin',active=false;set role authenticated",
   );
   await assert.rejects(snap(), /refusé/);
+  await run('reset role');
+  await run(migration('22_direction'));
+  const access = async () =>
+    (await db.query('select direction_mode() as mode')).rows[0].mode;
+  const journal = async () =>
+    (
+      await db.query(
+        'select direction_receipts(current_date,current_date) as list',
+      )
+    ).rows[0].list;
+  const ceo = '00000000-0000-0000-0000-000000000002';
+  const staff = '00000000-0000-0000-0000-000000000003';
+  await run(`update profiles set active=true;
+    insert into auth.users values ('${ceo}'),('${staff}');
+    insert into profiles(id,role,active) values ('${ceo}','manager',true),('${staff}','cfo',true);`);
+  const assign = `insert into direction_pair(owner_id,ceo_id) values(auth.uid(),'${ceo}')`;
+  await assert.rejects(run(assign), /Deux profils/);
+  await run(
+    `update profiles set active=false where id='${staff}'; set role authenticated`,
+  );
+  await assert.rejects(journal(), /refusé/);
+  await assert.rejects(run(assign));
+  await run('reset role;' + assign + '; set role authenticated');
+  assert.equal(await access(), 'Super Admin');
+  assert.equal((await journal()).length, 4);
+  await assert.rejects(
+    run('select direction_receipts(current_date-93,current_date)'),
+    /Période/,
+  );
+  await run('reset role');
+  await assert.rejects(
+    run('update profiles set active=false where id=auth.uid()'),
+    /binôme/,
+  );
+  await assert.rejects(
+    run(`update profiles set active=true where id='${staff}'`),
+    /binôme/,
+  );
+  await run(`update profiles set active=false where id='${ceo}'; update profiles set active=true where id='${ceo}';
+    create or replace function auth.uid() returns uuid language sql as $$select '${ceo}'::uuid$$; set role authenticated`);
+  assert.equal(await access(), 'CEO');
+  assert.equal((await journal()).length, 4);
+  await run('reset role');
+  await assert.rejects(
+    run("update profiles set role='admin' where id=auth.uid()"),
+    /Super Admin/,
+  );
+  await assert.rejects(
+    run("update profiles set active=false where role='admin'"),
+    /Super Admin/,
+  );
   console.log('SQL OK');
 } catch (e) {
   console.error(e.message, e.position);
