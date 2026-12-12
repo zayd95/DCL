@@ -121,13 +121,13 @@ export default function HubApp() {
       <div className="relative w-full max-w-[480px] h-full overflow-hidden">
         <div className={cn('h-full', tab !== 'accueil' && 'hidden')}>
           <Home profile={profile} count={openTasks} onCount={setOpenTasks}
-            key={profile.id} active={tab === 'accueil'} homeTap={homeTap} onOpenSettings={() => openSettings()} />
+            key={profile.id} active={tab === 'accueil'} homeTap={homeTap} openJournal={() => { setPendingOp(null); setTab('operations'); }} onOpenSettings={() => openSettings()} />
         </div>
         {tab === 'stock' && <Stock profile={profile} />}
         {tab === 'creances' && finance && <Receivables profile={profile} />}
         {tab === 'operations' && <Operations profile={profile} pending={pendingOp} />}
 
-        {/* Réglages : ouverts depuis l'engrenage de l'accueil, par-dessus les onglets */}
+        {/* Réglages : ouverts depuis le profil de l'accueil, par-dessus les onglets */}
         {settingsOpen && (
           <div className="absolute inset-0 z-[300] bg-surface-page flex flex-col">
             <button onClick={() => setSettingsOpen(false)}
@@ -157,13 +157,13 @@ export default function HubApp() {
           </div>
         )}
 
-        <nav className="absolute bottom-0 inset-x-0 h-20 bg-surface-card/90 backdrop-blur-xl border-t border-border-default flex justify-around items-center px-2 pb-4 z-[180]">
+        <nav aria-label="Navigation principale" className="hub-dock absolute flex items-center z-[180]">
           {tabs.filter((t) => t.show).map((t) => (
             <button key={t.id} aria-current={tab===t.id ? 'page' : undefined} onClick={() => { if (t.id === 'accueil') tapHome(n => n+1); setPendingOp(null); setTab(t.id); setSettingsOpen(false); }}
               className={cn('relative flex flex-col items-center gap-1 px-1 min-w-0 flex-1', tab === t.id ? 'text-brand' : 'text-text-secondary')}>
               {t.icon}
               {t.id === 'accueil' && openTasks > 0 && (
-                <span className="absolute -top-1 left-[54%] min-w-4 h-4 px-1 rounded-full bg-brand text-white text-label font-black flex items-center justify-center">
+                <span className="absolute top-0 left-[54%] min-w-4 h-4 px-1 rounded-full bg-brand text-white text-label font-black flex items-center justify-center">
                   {openTasks > 99 ? '99+' : openTasks}
                 </span>
               )}

@@ -356,7 +356,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
         </div>
       )}
       <form onSubmit={(e) => { e.preventDefault(); send(input); }}
-        className="px-3 pt-2 pb-24 bg-surface-page">
+        className="px-3 pt-2 pb-[max(96px,calc(76px+env(safe-area-inset-bottom)))] bg-surface-page">
         {(pending.length > 0 || preparing > 0) && (
           <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2">
             {pending.map((f, k) => (

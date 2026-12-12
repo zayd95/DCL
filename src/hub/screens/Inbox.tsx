@@ -9,7 +9,6 @@ import {
   FileText,
   CircleAlert,
   ChevronDown,
-  ChevronRight,
 } from 'lucide-react';
 import {
   supabase,
@@ -122,7 +121,9 @@ export function Inbox({
   profile,
   onCount,
   assistant,
+  search,
 }: {
+  search: string;
   assistant: () => void;
   profile: Profile;
   onCount: (n: number) => void;
@@ -141,40 +142,78 @@ export function Inbox({
   const [scanMsg, setScanMsg] = useState<string | null>(null);
   const { openOp, openSettings } = useNav();
 
+  const [loadedSearch, setLoadedSearch] = useState('');
+  useEffect(() => {
+    setLimit(4);
+    expand(null);
+    setShowDone(false);
+    fail(false);
+  }, [search]);
   const load = useCallback(async () => {
     const request = ++sequence.current;
+    let pending = supabase
+      .from('tasks')
+      .select('*', { count: 'exact' })
+      .eq('status', 'ouverte');
+    // Keep user punctuation out of the PostgREST filter expression.
+    const words = search.normalize('NFC').match(/[\p{L}\p{N}]+/gu) ?? [];
+    if (search && !words.length) {
+      setOpen([]);
+      setTotal(0);
+      setReady(true);
+      setLoadedSearch(search);
+      return;
+    }
+    if (words.length) {
+      const pattern = '%' + words.join('%') + '%';
+      const kinds = Object.keys(KIND_LABEL).filter((key) =>
+        KIND_LABEL[key].toLowerCase().includes(search.toLowerCase()),
+      );
+      pending = pending.or(
+        [
+          'title.ilike.' + pattern,
+          'body.ilike.' + pattern,
+          'kind.ilike.' + pattern,
+          ...kinds.map((key) => 'kind.eq.' + key),
+        ].join(','),
+      );
+    }
     const [o, d] = await Promise.all([
-      supabase
-        .from('tasks')
-        .select('*', { count: 'exact' })
-        .eq('status', 'ouverte')
+      pending
         .order('severity', { ascending: false })
         .order('created_at', { ascending: false })
         .order('id')
         .limit(limit),
-      supabase
-        .from('tasks')
-        .select('*')
-        .neq('status', 'ouverte')
-        .order('decided_at', { ascending: false })
-        .limit(15),
+      search
+        ? null
+        : supabase
+            .from('tasks')
+            .select('*')
+            .neq('status', 'ouverte')
+            .order('decided_at', { ascending: false })
+            .limit(15),
     ]);
     if (request !== sequence.current) return;
-    fail(!!o.error || !!d.error);
-    if (o.error || d.error) return;
+    fail(!!o.error || !!d?.error);
+    if (o.error || d?.error) return;
     setReady(true);
     const count = o.count ?? o.data?.length ?? 0;
     setOpen((o.data ?? []) as Task[]);
     setTotal(count);
-    setDone((d.data ?? []) as Task[]);
-    onCount(count);
-  }, [onCount, limit]);
+    setLoadedSearch(search);
+    if (!search) {
+      setDone((d?.data ?? []) as Task[]);
+      onCount(count);
+    }
+  }, [onCount, limit, search]);
 
   const reload = useRef(load);
   useEffect(() => {
     reload.current = load;
-    load();
+    const timer = search ? window.setTimeout(load, 220) : undefined;
+    if (!search) load();
     return () => {
+      clearTimeout(timer);
       sequence.current++;
     };
   }, [load]);
@@ -242,180 +281,194 @@ export function Inbox({
     { icon: AudioLines, label: 'Assistant', run: assistant },
   ];
 
+  const current = loadedSearch === search && ready;
   return (
-    <div className="space-y-3">
+    <div className="today-inbox">
       {picker.element}
 
-      <div className="today-fast">
-        {actions.map(({ icon: Icon, label, run }) => (
-          <button key={label} onClick={run}>
-            <span>
-              <Icon size={23} strokeWidth={1.8} />
-            </span>
-            {label}
-          </button>
-        ))}
-      </div>
-      {scanMsg && (
-        <p role="status" className="text-body">
-          {scanMsg}
-        </p>
+      {!search && (
+        <div className="today-fast">
+          {actions.map(({ icon: Icon, label, run }) => (
+            <button key={label} onClick={run}>
+              <span>
+                <Icon size={23} strokeWidth={2.4} />
+              </span>
+              {label}
+            </button>
+          ))}
+        </div>
       )}
-      <ErrorNote error={error} />
-      <div className="today-between queue-title">
-        <h2>À traiter {ready && open.length > 0 && <span>{total}</span>}</h2>
-        {done.length > 0 && (
-          <button
-            aria-expanded={showDone}
-            onClick={() => setShowDone(!showDone)}
-          >
-            Historique{' '}
-            <ChevronDown size={14} className={cx(showDone && 'rotate-180')} />
-          </button>
+      <section className="activity-card">
+        {scanMsg && (
+          <p role="status" className="text-body">
+            {scanMsg}
+          </p>
         )}
-      </div>
-      {showDone &&
-        done.map((t) => (
-          <div
-            key={t.id}
-            className="flex items-start justify-between gap-3 px-1 py-2 border-b border-border-default"
-          >
-            <div className="min-w-0">
-              <p className="text-body text-text-secondary truncate">
-                {t.title}
-              </p>
-              {t.status === 'echec' && (
-                <p className="text-caption text-status-danger">
-                  {t.result?.error}
-                </p>
-              )}
-            </div>
-            <Badge
-              tone={
-                t.status === 'validee' || t.status === 'resolue'
-                  ? 'ok'
-                  : t.status === 'echec'
-                    ? 'danger'
-                    : 'muted'
-              }
+        <ErrorNote error={error} />
+        <div className="today-between queue-title">
+          <h2>
+            {search ? 'Alertes trouvées' : 'À traiter'}{' '}
+            {current && open.length > 0 && <span>{total}</span>}
+          </h2>
+          {!search && done.length > 0 && (
+            <button
+              aria-expanded={showDone}
+              onClick={() => setShowDone(!showDone)}
             >
-              {STATUS_LABEL[t.status] ?? t.status}
-            </Badge>
-          </div>
-        ))}
-      {failed && (
-        <button onClick={load}>Actualisation impossible · Réessayer</button>
-      )}
-      {!ready && !failed && <p role="status">Chargement…</p>}
-      {ready && !failed && !open.length && <Empty>Tout est à jour.</Empty>}
-      <div className="today-list">
-        {open.map((t) => {
-          const active = expanded === t.id;
-          const summary = taskSummary(t);
-          const sc = !t.action && shortcut(t);
-          const Icon =
-            t.kind === 'creance'
-              ? Banknote
-              : t.kind === 'fefo'
-                ? Clock3
-                : t.kind === 'document'
-                  ? FileText
-                  : CircleAlert;
-          const quick =
-            sc && (sc.form === 'team' || canOpenOp(profile.role, sc.form));
-          return (
-            <div key={t.id} className="today-row">
-              <button
-                className="task-open"
-                aria-expanded={active}
-                onClick={() => expand(active ? null : t.id)}
+              Historique{' '}
+              <ChevronDown size={14} className={cx(showDone && 'rotate-180')} />
+            </button>
+          )}
+        </div>
+        {!search &&
+          showDone &&
+          done.map((t) => (
+            <div
+              key={t.id}
+              className="flex items-start justify-between gap-3 px-1 py-2 border-b border-border-default"
+            >
+              <div className="min-w-0">
+                <p className="text-body text-text-secondary truncate">
+                  {t.title}
+                </p>
+                {t.status === 'echec' && (
+                  <p className="text-caption text-status-danger">
+                    {t.result?.error}
+                  </p>
+                )}
+              </div>
+              <Badge
+                tone={
+                  t.status === 'validee' || t.status === 'resolue'
+                    ? 'ok'
+                    : t.status === 'echec'
+                      ? 'danger'
+                      : 'muted'
+                }
               >
-                <span className="task-icon">
-                  <Icon size={20} strokeWidth={1.8} />
-                </span>
-                <span className="task-body">
-                  <b>{summary?.title || t.title}</b>
-                  <span
-                    className={cx(
-                      'task-caption',
-                      t.severity === 'critical' && 'urgent',
-                    )}
-                  >
-                    {t.severity === 'critical' && 'Urgent · '}
-                    {summary ? summary.detail : (KIND_LABEL[t.kind] ?? t.kind)}
-                  </span>
-                </span>
-                {summary?.value && (
-                  <span className="task-value">{summary.value}</span>
-                )}
-                {active ? (
-                  <ChevronDown size={16} />
-                ) : (
-                  <ChevronRight size={16} />
-                )}
-              </button>
-              {active && (
-                <div className="task-details">
-                  <span>
-                    {KIND_LABEL[t.kind] ?? t.kind} · {ago(t.created_at)}
-                  </span>
-                  {summary && summary.title !== t.title && <b>{t.title}</b>}
-                  <p>{t.body}</p>
-                </div>
-              )}
-              {active && (
-                <div className="task-buttons">
-                  {quick && (
-                    <button
-                      onClick={() =>
-                        sc.form === 'team'
-                          ? openSettings('team')
-                          : openOp(sc.form, sc.preset)
-                      }
-                    >
-                      {sc.label}
-                    </button>
-                  )}
-                  {t.link && (
-                    <a href={t.link} target="_blank" rel="noreferrer">
-                      WhatsApp
-                    </a>
-                  )}
-                  <button
-                    disabled={busy !== null}
-                    onClick={() => decide(t, 'valider')}
-                  >
-                    {t.action ? 'Valider' : 'Noté'}
-                  </button>
-                  <button
-                    disabled={busy !== null}
-                    onClick={() => decide(t, 'refuser')}
-                  >
-                    {t.action ? 'Refuser' : 'Écarter'}
-                  </button>
-                </div>
-              )}
+                {STATUS_LABEL[t.status] ?? t.status}
+              </Badge>
             </div>
-          );
-        })}
-        {open.length < total && (
-          <button
-            className="more-tasks"
-            onClick={() => setLimit(open.length + 20)}
-          >
-            {total - open.length > 20
-              ? 'Afficher 20 de plus'
-              : total - open.length === 1
-                ? 'Voir la dernière'
-                : 'Voir les ' + (total - open.length) + ' autres'}
-          </button>
+          ))}
+        {failed && (
+          <button onClick={load}>Actualisation impossible · Réessayer</button>
         )}
-        {open.length > 4 && (
-          <button className="more-tasks" onClick={() => setLimit(4)}>
-            Réduire
-          </button>
+        {!current && !failed && <p role="status">Chargement…</p>}
+        {current && !failed && !open.length && (
+          <Empty>
+            {search
+              ? 'Aucune alerte en cours ne correspond.'
+              : 'Tout est à jour.'}
+          </Empty>
         )}
-      </div>
+        {current && (
+          <div className="today-list">
+            {open.map((t) => {
+              const active = expanded === t.id;
+              const summary = taskSummary(t);
+              const sc = !t.action && shortcut(t);
+              const Icon =
+                t.kind === 'creance'
+                  ? Banknote
+                  : t.kind === 'fefo'
+                    ? Clock3
+                    : t.kind === 'document'
+                      ? FileText
+                      : CircleAlert;
+              const quick =
+                sc && (sc.form === 'team' || canOpenOp(profile.role, sc.form));
+              return (
+                <div key={t.id} className="today-row">
+                  <button
+                    className="task-open"
+                    aria-expanded={active}
+                    onClick={() => expand(active ? null : t.id)}
+                  >
+                    <span className="task-icon" data-kind={t.kind}>
+                      <Icon size={21} strokeWidth={2} />
+                    </span>
+                    <span className="task-body">
+                      <b>{summary?.title || t.title}</b>
+                      <span
+                        className={cx(
+                          'task-caption',
+                          t.severity === 'critical' && 'urgent',
+                        )}
+                      >
+                        {t.severity === 'critical' && 'Urgent · '}
+                        {summary
+                          ? summary.detail
+                          : (KIND_LABEL[t.kind] ?? t.kind)}
+                      </span>
+                    </span>
+                    {summary?.value && (
+                      <span className="task-value">{summary.value}</span>
+                    )}
+                  </button>
+                  {active && (
+                    <div className="task-details">
+                      <span>
+                        {KIND_LABEL[t.kind] ?? t.kind} · {ago(t.created_at)}
+                      </span>
+                      {summary && summary.title !== t.title && <b>{t.title}</b>}
+                      <p>{t.body}</p>
+                    </div>
+                  )}
+                  {active && (
+                    <div className="task-buttons">
+                      {quick && (
+                        <button
+                          onClick={() =>
+                            sc.form === 'team'
+                              ? openSettings('team')
+                              : openOp(sc.form, sc.preset)
+                          }
+                        >
+                          {sc.label}
+                        </button>
+                      )}
+                      {t.link && (
+                        <a href={t.link} target="_blank" rel="noreferrer">
+                          WhatsApp
+                        </a>
+                      )}
+                      <button
+                        disabled={busy !== null}
+                        onClick={() => decide(t, 'valider')}
+                      >
+                        {t.action ? 'Valider' : 'Noté'}
+                      </button>
+                      <button
+                        disabled={busy !== null}
+                        onClick={() => decide(t, 'refuser')}
+                      >
+                        {t.action ? 'Refuser' : 'Écarter'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {open.length < total && (
+              <button
+                className="more-tasks"
+                onClick={() => setLimit(open.length + 20)}
+              >
+                {total - open.length > 20
+                  ? 'Afficher 20 de plus'
+                  : total - open.length === 1
+                    ? 'Voir la dernière'
+                    : 'Voir les ' + (total - open.length) + ' autres'}
+              </button>
+            )}
+            {open.length > 4 && (
+              <button className="more-tasks" onClick={() => setLimit(4)}>
+                Réduire
+              </button>
+            )}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

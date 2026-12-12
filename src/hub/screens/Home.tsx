@@ -1,10 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import {
   ChevronLeft,
-  Package,
-  Settings,
-  ChartNoAxesCombined,
+  Search,
+  ChartNoAxesColumn,
+  Coins,
+  ReceiptText,
+  PackageOpen,
+  Banknote,
+  X,
 } from 'lucide-react';
+import { Avatar } from '../ui';
 import { Pilot } from '../pilot/Pilot';
 import { canSeeFinance, rpc, type Profile } from '../supabase';
 import { Inbox } from './Inbox';
@@ -23,13 +28,13 @@ const format = (x: number | null) =>
 
 function Today({
   finance,
-  showPilot,
-  settings,
+  openJournal,
 }: {
   finance: boolean;
-  showPilot: () => void;
-  settings: () => void;
+  openJournal: () => void;
 }) {
+  const track = React.useRef<HTMLDivElement>(null);
+  const [page, setPage] = useState(0);
   const [day, setDay] = useState<Day | null>(null);
   const [failed, fail] = useState(false);
   const [date, setDate] = useState(dateKey);
@@ -56,6 +61,7 @@ function Today({
         }
       } catch {
         if (sequence === current) {
+          setPage(0);
           fail(true);
           setDay(null);
         }
@@ -70,63 +76,111 @@ function Today({
       document.removeEventListener('visibilitychange', update);
     };
   }, [date, retry]);
-  const primary = !day
-    ? '—'
-    : finance
-      ? format(day.payments_xof)
-      : String(day.receptions_count);
-  const secondary = !day
-    ? '—'
-    : finance
-      ? format(day.sales_xof)
-      : day.sales_count;
+  const metrics = [
+    ...(finance
+      ? [
+          {
+            label: 'Encaissé',
+            value: format(day?.payments_xof ?? null),
+            icon: Coins,
+          },
+          {
+            label: 'Ventes',
+            value: format(day?.sales_xof ?? null),
+            icon: Banknote,
+          },
+        ]
+      : []),
+    {
+      label: 'Réceptions',
+      value: String(day?.receptions_count ?? '—'),
+      icon: PackageOpen,
+    },
+    {
+      label: 'Factures de vente',
+      value: String(day?.sales_count ?? '—'),
+      icon: ReceiptText,
+    },
+  ];
+  function go(index: number) {
+    const el = track.current;
+    if (!el) return;
+    el.scrollTo({
+      left: index * el.clientWidth,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 'instant'
+        : 'smooth',
+    });
+  }
   return (
-    <>
-      <header className="today-between">
-        <div className="today-brand">
-          <Package size={29} strokeWidth={1.9} aria-hidden="true" />
-          <div>
-            <h1>Depotek</h1>
-            <time dateTime={date}>
-              {new Date(date + 'T12:00Z').toLocaleDateString('fr-FR', {
-                weekday: 'long',
-                day: 'numeric',
-                month: 'long',
-                timeZone: 'Africa/Dakar',
-              })}
-            </time>
-          </div>
-        </div>
-        {finance && (
-          <button className="today-pilot" onClick={showPilot}>
-            <ChartNoAxesCombined size={17} />
-            Pilotage
-          </button>
-        )}
-        <button aria-label="Réglages" onClick={settings}>
-          <Settings size={22} strokeWidth={1.8} />
+    <section
+      className="today-summary"
+      aria-label="Activité du jour"
+      aria-roledescription="carrousel"
+    >
+      {failed ? (
+        <button className="journal-shortcut" onClick={() => refresh(retry + 1)}>
+          Chiffres indisponibles · Réessayer
         </button>
-      </header>
-      <section className="today-summary">
-        {failed ? (
-          <button onClick={() => refresh(retry + 1)}>
-            Chiffres indisponibles · Réessayer
-          </button>
-        ) : (
-          <div className="today-values">
-            <span>
-              {finance ? 'Encaissé aujourd’hui' : 'Réceptions du jour'}
-            </span>
-            <strong className={primary.length > 13 ? 'long-amount' : ''}>
-              {primary}
-            </strong>
-            <div>
-              {finance ? 'Ventes' : 'Factures de vente'} <b>{secondary}</b>
-            </div>
+      ) : (
+        <>
+          <div
+            className="metrics-track"
+            ref={track}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              if (el.clientWidth)
+                setPage(
+                  Math.max(
+                    0,
+                    Math.min(
+                      metrics.length - 1,
+                      Math.round(el.scrollLeft / el.clientWidth),
+                    ),
+                  ),
+                );
+            }}
+          >
+            {metrics.map(({ label, value, icon: Icon }, index) => (
+              <div
+                className="today-values"
+                key={label}
+                aria-hidden={index !== page}
+              >
+                <div>
+                  <span>
+                    <Icon size={13} strokeWidth={2.4} />
+                  </span>
+                  {label} · <time dateTime={date}>Aujourd’hui</time>
+                </div>
+                <strong className={value.length > 13 ? 'long-amount' : ''}>
+                  {value}
+                </strong>
+              </div>
+            ))}
           </div>
-        )}
-      </section>
-    </>
+          <button className="journal-shortcut" onClick={openJournal}>
+            Journal du jour
+          </button>
+          <div
+            className="metric-pager"
+            role="group"
+            aria-label="Indicateurs du jour"
+          >
+            {metrics.map(({ label }, index) => (
+              <button
+                key={label}
+                aria-label={label}
+                aria-pressed={index === page}
+                onClick={() => go(index)}
+              >
+                <span />
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -137,6 +191,7 @@ export function Home({
   onOpenSettings,
   active,
   homeTap,
+  openJournal,
 }: {
   profile: Profile;
   onCount: (n: number) => void;
@@ -144,24 +199,75 @@ export function Home({
   onOpenSettings: () => void;
   active: boolean;
   homeTap: number;
+  openJournal: () => void;
 }) {
   const [view, set] = useState<'today' | 'chat' | 'pilot'>('today');
+  const [search, setSearch] = useState('');
+  const scroll = React.useRef<HTMLDivElement>(null);
   const finance = canSeeFinance(profile.role) && profile.active !== false;
   const home = view === 'today' || (!finance && view === 'pilot');
   useEffect(() => {
     set('today');
+    setSearch('');
+    if (scroll.current) scroll.current.scrollTop = 0;
   }, [homeTap]);
   return (
     <div className="h-full flex flex-col">
-      <div hidden={!home} className="today h-full overflow-y-auto">
-        {active && home && (
+      <div ref={scroll} hidden={!home} className="today h-full overflow-y-auto">
+        <header className="today-between">
+          <button
+            aria-label="Réglages"
+            className="today-profile"
+            onClick={onOpenSettings}
+          >
+            <Avatar
+              url={profile.avatar_url}
+              name={profile.full_name}
+              size={44}
+            />
+          </button>
+          <div className="today-search">
+            <Search size={21} strokeWidth={2.3} />
+            <input
+              type="search"
+              placeholder="Rechercher"
+              aria-label="Rechercher dans les alertes"
+              maxLength={80}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur();
+                if (e.key === 'Escape') setSearch('');
+              }}
+            />
+            {search && (
+              <button
+                aria-label="Effacer la recherche"
+                onClick={() => setSearch('')}
+              >
+                <X size={17} />
+              </button>
+            )}
+          </div>
+          {finance && (
+            <button
+              aria-label="Pilotage"
+              className="today-pilot"
+              onClick={() => set('pilot')}
+            >
+              <ChartNoAxesColumn size={23} strokeWidth={4} />
+            </button>
+          )}
+        </header>
+        {active && home && !search.trim() && (
           <Today
+            key={profile.role}
             finance={finance}
-            showPilot={() => set('pilot')}
-            settings={onOpenSettings}
+            openJournal={openJournal}
           />
         )}
         <Inbox
+          search={search.trim()}
           profile={profile}
           onCount={onCount}
           assistant={() => set('chat')}
