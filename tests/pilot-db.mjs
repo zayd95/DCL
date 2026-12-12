@@ -61,6 +61,90 @@ set role authenticated`);
     lots.reduce((n, l) => n + l.sales[0].paid, 0),
     5,
   );
+  await run('reset role');
+  await run(migration('21_commerciaux'));
+  await run(`insert into depots(code,name) values('D','Dakar');
+  insert into stock_movements(lot_id,depot_id,type,qty) select l.id,d.id,'entry',100 from lots l,depots d where l.lot_number='A';
+  set role authenticated`);
+  const rep = async () =>
+    (await db.query('select rep_snapshot() as s')).rows[0].s;
+  const post = async (p) =>
+    (await db.query('select rep_post($1::jsonb) as id', [JSON.stringify(p)]))
+      .rows[0].id;
+  const account = await post({
+    kind: 'create',
+    name: 'Commercial test',
+    ceiling: 10000,
+  });
+  const other = await post({ kind: 'create', name: 'Autre' });
+  const { lot, depot } = (await rep()).stock[0];
+  const due = '2099-02-01';
+  const base = {
+    account,
+    lot,
+    depot,
+    due,
+    price: 100,
+    qty: 50,
+    ref: 'D1',
+    kind: 'deposit',
+  };
+  const op = (changes) => post({ ...base, ...changes });
+  await op({});
+  const parent = (await rep()).events[0].id;
+  const findLot = async () => (await snap()).find((l) => l.id === lot);
+  assert.equal((await findLot()).held, 50);
+  assert.equal((await findLot()).sales.length, 1);
+  await assert.rejects(op({ ref: 'd1' }), /déjà/);
+  await assert.rejects(op({ kind: 'sold', parent, account: other, ref: 'X' }));
+  await assert.rejects(
+    op({ kind: 'sold', parent, qty: 51, ref: 'X' }),
+    /insuffisant/,
+  );
+  await assert.rejects(op({ kind: 'credit', price: 101, ref: 'X' }), /Plafond/);
+  await op({ kind: 'cash', amount: 1500, method: 'wave', ref: 'P1' });
+  await op({ kind: 'sold', qty: 20, parent, ref: 'S1', price: 1 });
+  assert.equal((await findLot()).stock, 50);
+  assert.equal((await rep()).events[0].balance, 500);
+  await op({ kind: 'return', parent, qty: 10, ref: 'R1' });
+  await op({ kind: 'credit', qty: 10, ref: 'C1' });
+  await op({ kind: 'cash', amount: 800, method: 'especes', ref: 'P2' });
+  const a = await findLot();
+  assert.equal(a.held, 20);
+  assert.equal(a.stock, 50);
+  assert.deepEqual(
+    a.sales.filter((s) => s.commercial).map((s) => [s.amount, s.paid]),
+    [
+      [2000, 2000],
+      [1000, 300],
+    ],
+  );
+  assert.equal((await rep()).events[0].balance, 700);
+  await op({ kind: 'cash', amount: 900, method: 'wave', ref: 'P3' });
+  assert.equal((await rep()).events[0].balance, -200);
+  await assert.rejects(
+    op({ kind: 'credit', qty: 2, due: '2000-01-01', ref: 'X' }),
+    /Échéance/,
+  );
+  assert.equal((await findLot()).stock, 50);
+  await op({
+    account: other,
+    kind: 'opening',
+    amount: 1250,
+    due: '2020-01-01',
+  });
+  await assert.rejects(
+    op({ account: other, kind: 'advance', amount: 150, ref: 'D2' }),
+    /Ouverture/,
+  );
+  assert.equal((await rep()).events[0].outstanding, 1250);
+  await assert.rejects(run('select * from rep_events'));
+  await run(
+    "reset role;update profiles set role='magasinier';set role authenticated",
+  );
+  await assert.rejects(rep(), /refusé/);
+  await assert.rejects(op({ ref: 'Z' }), /refusé/);
+  await run("reset role;update profiles set role='cfo';set role authenticated");
   const update = `select review_lot('${lots[0].id}',0,'boxus','ods',2,500,'F-1')`;
   await run(update);
   assert.equal(

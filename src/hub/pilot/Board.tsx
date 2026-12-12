@@ -34,6 +34,7 @@ function csv(rows: Result[]) {
       'Reçu',
       'Vendu',
       'Stock',
+      'Confié',
       'Unité',
       'Ventes XOF',
       'Encaissé estimé XOF',
@@ -50,6 +51,7 @@ function csv(rows: Result[]) {
       l.received,
       l.sold,
       l.stock,
+      l.held ?? 0,
       l.unit,
       l.revenue,
       l.paid,
@@ -209,7 +211,7 @@ export function Board(props: Props) {
       <details className="note">
         <summary>Comment lire ces chiffres ?</summary>
         Ventes enregistrées sur les lots propres, toutes dates confondues.
-        Paiements répartis au prorata sur les factures mixtes. La recherche
+        Les sorties à crédit et reventes commerciales sont incluses. Les avances sont imputées aux dettes les plus anciennes. Paiements clients répartis au prorata sur les factures mixtes. La recherche
         retient les lots entiers.
       </details>
       <Brief rows={rows} today={today} open={open} />
@@ -245,7 +247,7 @@ export function Board(props: Props) {
           <h3>{l.product}</h3>
           <p className="note">
             {l.container || 'Sans conteneur'} · {number(l.stock)} {l.unit} en
-            stock
+            stock{l.held ? ` · ${l.held} confiés` : null}
           </p>
           <div className="pbar lot-summary">
             <span>
@@ -318,7 +320,7 @@ function Detail({
           ))}
         </div>
         <p className="note">
-          Unité · {l.unit} {l.expiry && ' · DLC ' + fr(l.expiry)}
+          {l.held ? `Chez les commerciaux · ${l.held} en dépôt-vente · ` : null}Unité · {l.unit} {l.expiry && ' · DLC ' + fr(l.expiry)}
         </p>
         {l.flags.map((f) => (
           <p className="warn" key={f}>
@@ -362,7 +364,7 @@ function Detail({
         ))}
         {l.landed &&
         l.stock > 0 &&
-        !l.variance &&
+        !l.held && !l.variance &&
         (l.days === null || l.days > 0) ? (
           <>
             <label>
@@ -386,7 +388,7 @@ function Detail({
         ) : (
           <p className="note">
             Simulation disponible sur stock positif, DLC future si renseignée, coût
-            renseigné, dossier complété et quantités rapprochées.
+            renseigné, dossier complet, quantités rapprochées et aucun dépôt-vente en cours.
           </p>
         )}
         <details className="note">
@@ -396,10 +398,10 @@ function Detail({
         </details>
       </div>
       <div className="pcard">
-        <h3>Factures et règlements</h3>
+        <h3>Ventes et règlements</h3>
         {!l.sales.length && <p>Aucune vente liée.</p>}
         {l.sales.map((s) => (
-          <div className="sale" key={s.ref}>
+          <div className="sale" key={JSON.stringify([s.clientId,s.ref])}>
             <small>
               {s.ref} · ÉCHÉANCE {fr(s.due)}
             </small>

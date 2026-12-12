@@ -31,3 +31,18 @@ Le moteur recalcule les priorités sur la sélection. Aucune écriture, notifica
 - L’acheteur proposé est celui qui a acheté le plus d’unités sur les factures soldées émises depuis J−90, même produit, même unité et même propriétaire déclaré, même hors filtre. Les clients inactifs, ambigus ou avec un retard ou une incohérence sur une facture active sont écartés. La demande future et la solvabilité ne sont pas garanties.
 - Les échéances de ce jour à J+7 inclus sont les soldes affectés aux lots rapprochés. Un montant partiel exclut les lots au règlement incertain. Il ne prédit pas le montant qui sera encaissé.
 - L’écart sous le coût est calculé par couple facture et lot, avant compensation entre factures. Des tarifs différents dans ce même couple se compensent. Les coûts intersociétés sont des estimations à vérifier sur pièces.
+
+## Comptes commerciaux ODS
+
+Appliquer la migration 21 après les migrations 19 et 20 sur une copie de test. Le journal est réservé aux comptes actifs manager, finance et admin. Tester un cycle avec le responsable du dépôt avant activation réelle.
+
+Dans Créances → Commerciaux, créer un compte par personne. Un plafond nul signifie sans limite. Reprendre une dette ou une avance initiale sur le compte vierge, sur justificatif. Ne pas reprendre une créance déjà présente dans les factures directes. Les cartons déjà confiés avant la mise en service nécessitent un rapprochement physique préalable.
+
+- Sortie à crédit débite le commercial et réduit le stock du lot choisi.
+- Dépôt-vente réduit le stock et suit les cartons au prix convenu, sans créance. La date sert au point sur les invendus. Déclarer ensuite les quantités vendues et leur échéance. Seule la revente crée la dette. Seuls les cartons contrôlés et réintégrables sont à saisir en retour.
+- Un versement réduit les débits par ordre de saisie et le surplus reste en avance. Les avances d’un commercial ne compensent jamais les dettes d’un autre.
+- Le plafond s’applique au solde signé augmenté de la valeur des cartons confiés. Chaque événement exige une référence distincte pour ce compte. Les actions sont atomiques et le compte est verrouillé avant écriture.
+- Le Pilotage distingue stock au dépôt, stock confié et ventes. Les débits liés aux lots y apparaissent avec leurs règlements affectés. Les reports initiaux et avances libres ne sont pas des ventes. Le journal ne génère pas de facture client ni de mouvement dans les encaissements directs. Ne pas ressaisir la même opération dans les ventes directes.
+- Le périmètre couvre les cartons propres du hub ODS, sans séparation juridique entre sociétés. Aucun envoi de message dédié, aucune intégration mail. Les automatismes existants sur les mouvements de stock restent applicables.
+
+Avant production, vérifier notamment les restitutions comptables, la procédure de correction des pièces, les invendus endommagés et les performances sur historique long. Le journal est en ajout seul, sans annulation dans cette version.

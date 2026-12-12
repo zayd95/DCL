@@ -1,4 +1,5 @@
 export type Sale = {
+  commercial?: boolean;
   clientId?: string;
   issued?: string;
   eligible?: boolean;
@@ -37,6 +38,7 @@ export type Lot = {
   expiry: string | null;
   received: number;
   cost: number | null;
+  held?: number;
   stock: number;
   sales: Sale[];
   reviews: (Review & { revision: number; date: string; by: string })[];
@@ -55,7 +57,7 @@ export function analyse(l: Lot, today: string) {
   const late = valid
     ? sum(l.sales, (s) => (s.due < today ? s.amount - s.paid! : 0))
     : null;
-  const variance = Math.round((l.received - l.stock - sold) * 1000) / 1000;
+  const variance = Math.round((l.received - l.stock - (l.held ?? 0) - sold) * 1000) / 1000;
   const cost =
     review && l.cost && l.cost > 0 && l.received > 0 && review.fees >= 0
       ? l.cost + review.fees / l.received
@@ -105,6 +107,7 @@ export function projection(l: Result, price: number) {
   if (
     !l.landed ||
     !l.stock ||
+    !!l.held ||
     l.variance ||
     !Number.isFinite(price) ||
     price < 0 ||

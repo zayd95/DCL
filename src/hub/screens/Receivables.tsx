@@ -1,3 +1,4 @@
+import { Commercials } from './Commercials';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Phone, MessageCircle, Plus, Pencil, NotebookPen } from 'lucide-react';
 import { Document } from '../icons';
@@ -29,6 +30,7 @@ const BUCKETS: { key: string; label: string; color: string }[] = [
 ];
 
 export function Receivables({ profile }: { profile: Profile }) {
+  const [commercial, switchChannel] = useState(false);
   const [view, setView] = useState<'clients' | 'factures'>('clients');
   const [filter, setFilter] = useState<'tous' | 'retard' | 'limite'>('tous');
   const [rows, setRows] = useState<ClientBalance[]>([]);
@@ -131,8 +133,13 @@ export function Receivables({ profile }: { profile: Profile }) {
 
   return (
     <Screen title="Créances"
-      right={<button onClick={() => setNewInvoice({})} className="flex items-center gap-1 rounded-full bg-brand text-white px-3 py-1.5 text-caption font-semibold">
+      right={!commercial && <button onClick={() => setNewInvoice({})} className="flex items-center gap-1 rounded-full bg-brand text-white px-3 py-1.5 text-caption font-semibold">
         <Plus size={16} /> Facture</button>}>
+      <div className="hub-segments">
+        <button aria-pressed={!commercial} onClick={()=>{switchChannel(false); load();}}>Clients directs</button>
+        <button aria-pressed={commercial} onClick={()=>switchChannel(true)}>Commerciaux</button>
+      </div>
+      {commercial ? <Commercials /> : <>
       {notice && <p className="rounded-2xl bg-surface-card text-caption px-4 py-3" onClick={() => setNotice(null)}>
         <span className="text-status-success font-semibold">Fait · </span>{notice}</p>}
 
@@ -323,6 +330,7 @@ export function Receivables({ profile }: { profile: Profile }) {
         {newInvoice && <InvoiceForm profile={profile} initialClient={newInvoice.client}
           onDone={(r) => { setNewInvoice(null); setNotice(`Facture ${r.invoice_number} créée : ${fcfa(r.total_xof)}.`); load(); setSelInvoice(r.invoice_id); }} />}
       </Sheet>
+      </>}
     </Screen>
   );
 }

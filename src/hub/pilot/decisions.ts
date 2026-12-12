@@ -102,6 +102,7 @@ export function decide(rows: Result[], today: string, history = rows) {
           l.received +
           ' − vendu ' +
           l.sold +
+          (l.held ? ' − confié ' + l.held : '') +
           ' − restant ' +
           l.stock +
           ' = ' +
@@ -110,6 +111,8 @@ export function decide(rows: Result[], today: string, history = rows) {
           l.unit +
           ').',
       );
+    if (l.held && l.days !== null && l.days <= 15)
+      add(l.days<=0 ? 0 : 1,'consignment',l.product+' · '+l.held+' cartons confiés',l.days<=0?'Faire isoler les cartons et vérifier les retours.':'Vérifier les ventes et les retours dans Créances → Commerciaux.', 'DLC '+l.expiry+' · hors stock du dépôt.');
     if (l.days !== null && l.days <= 15 && l.stock > 0) {
       const value = l.landed ? Math.round(l.stock * l.landed) : null;
       const proof =
