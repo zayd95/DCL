@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Phone, MessageCircle, FileText, Plus, Pencil, NotebookPen } from 'lucide-react';
+import { Phone, MessageCircle, Plus, Pencil, NotebookPen } from 'lucide-react';
+import { Document } from '../icons';
 import { supabase, rpc, type Profile } from '../supabase';
 import { Screen, Card, Badge, Empty, ErrorNote, Sheet, Field, Input, Select, Button, fcfa, shortDate } from '../ui';
 import { cx } from '../cx';
@@ -23,8 +24,8 @@ const METHODS = [
 ];
 const NOTE_KIND: Record<string, string> = { note: 'Note', appel: 'Appel', whatsapp: 'WhatsApp', visite: 'Visite', promesse: 'Promesse' };
 const BUCKETS: { key: string; label: string; color: string }[] = [
-  { key: 'a_echoir', label: 'À échoir', color: '#34C759' }, { key: '1-30j', label: '1–30 j', color: '#FF9500' },
-  { key: '31-60j', label: '31–60 j', color: '#FF6B00' }, { key: '60j+', label: '+60 j', color: '#FF3B30' },
+  { key: 'a_echoir', label: 'À échoir', color: 'var(--color-brand)' }, { key: '1-30j', label: '1–30 j', color: 'var(--hub-late)' },
+  { key: '31-60j', label: '31–60 j', color: 'var(--hub-overdue)' }, { key: '60j+', label: '+60 j', color: 'var(--color-status-danger)' },
 ];
 
 export function Receivables({ profile }: { profile: Profile }) {
@@ -129,7 +130,7 @@ export function Receivables({ profile }: { profile: Profile }) {
     '\nPaiement possible par Wave, Orange Money ou virement. Merci de nous indiquer la date de règlement.';
 
   return (
-    <Screen title="Créances" subtitle={`${fcfa(total)} dus · ${fcfa(overdue)} en retard`}
+    <Screen title="Créances"
       right={<button onClick={() => setNewInvoice({})} className="flex items-center gap-1 rounded-full bg-brand text-white px-3 py-1.5 text-caption font-semibold">
         <Plus size={16} /> Facture</button>}>
       {notice && <p className="rounded-2xl bg-surface-card text-caption px-4 py-3" onClick={() => setNotice(null)}>
@@ -137,10 +138,13 @@ export function Receivables({ profile }: { profile: Profile }) {
 
       {/* Synthèse */}
       <div className="bg-surface-card rounded-2xl p-4 space-y-3">
-        <div className="grid grid-cols-3 gap-2">
-          <div><p className="text-caption text-text-secondary">À encaisser</p><p className="text-body font-semibold tabular-nums">{fcfa(total)}</p></div>
-          <div><p className="text-caption text-text-secondary">En retard</p><p className={cx('text-body font-semibold tabular-nums', overdue > 0 && 'text-status-danger')}>{fcfa(overdue)}</p></div>
-          <div><p className="text-caption text-text-secondary">Encaissé (mois)</p><p className="text-body font-semibold tabular-nums text-status-success">{fcfa(paidMonth)}</p></div>
+        <div className="hub-receivable">
+          <p className="text-caption text-text-secondary">À encaisser</p>
+          <strong>{fcfa(total)}</strong>
+          <div className="grid grid-cols-2 gap-2">
+            <div><p className="text-caption text-text-secondary">En retard</p><p className={cx('hub-amount', overdue > 0 && 'text-status-danger')}>{fcfa(overdue)}</p></div>
+            <div><p className="text-caption text-text-secondary">Encaissé ce mois</p><p className="hub-amount">{fcfa(paidMonth)}</p></div>
+          </div>
         </div>
         {total > 0 && (
           <>
@@ -158,17 +162,16 @@ export function Receivables({ profile }: { profile: Profile }) {
         )}
       </div>
 
-      <div className="flex gap-0.5 bg-surface-subtle rounded-[10px] p-0.5">
+      <div className="hub-segments">
         {(['clients', 'factures'] as const).map((k) => (
-          <button key={k} onClick={() => setView(k)} className={cx('flex-1 rounded-[8px] py-1.5 text-caption font-semibold',
-            view === k ? 'bg-surface-card text-text-primary shadow-sm' : 'text-text-secondary')}>
+          <button key={k} onClick={() => setView(k)} aria-pressed={view === k}>
             {k === 'clients' ? 'Par client' : 'Factures'}
           </button>
         ))}
       </div>
 
       {view === 'clients' ? <>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {([['tous', 'Tous'], ['retard', 'En retard'], ['limite', 'Limite dépassée']] as const).map(([k, l]) => (
             <button key={k} onClick={() => setFilter(k)} className={cx('rounded-full px-3 py-1 text-caption font-semibold border',
               filter === k ? 'bg-brand text-white border-brand' : 'bg-surface-card text-text-secondary border-border-default')}>{l}</button>
@@ -236,7 +239,7 @@ export function Receivables({ profile }: { profile: Profile }) {
             {sel.phone && <a href={`https://wa.me/${waNumber(sel.phone)}?text=${encodeURIComponent(reminder(sel))}`} target="_blank" rel="noreferrer"
               className="flex flex-col items-center gap-1 rounded-2xl bg-status-success-bg py-3 text-micro font-semibold text-status-success"><MessageCircle size={18} />Relevé</a>}
             <button onClick={() => { setNewInvoice({ client: sel.client_name }); setSel(null); }}
-              className="flex flex-col items-center gap-1 rounded-2xl bg-surface-subtle py-3 text-micro font-semibold text-brand"><FileText size={18} />Facturer</button>
+              className="flex flex-col items-center gap-1 rounded-2xl bg-surface-subtle py-3 text-micro font-semibold text-brand"><Document size={18} />Facturer</button>
             <button onClick={() => setTerms({ limit: String(sel.credit_limit_xof || ''), days: '' })}
               className="flex flex-col items-center gap-1 rounded-2xl bg-surface-subtle py-3 text-micro font-semibold text-brand"><Pencil size={18} />Conditions</button>
           </div>

@@ -14,15 +14,15 @@ export function Screen({ title, subtitle, right, children }: {
   title: string; subtitle?: string; right?: React.ReactNode; children: React.ReactNode;
 }) {
   return (
-    <div className="h-full overflow-y-auto pb-28">
-      <header className="sticky top-0 z-10 bg-surface-page/90 backdrop-blur px-5 pt-6 pb-3 flex items-end justify-between">
+    <div className="hub-screen h-full overflow-y-auto">
+      <header className="hub-heading px-5 flex items-center justify-between gap-2">
         <div>
           <h1 className="text-display font-bold text-brand-ink tracking-tight">{title}</h1>
           {subtitle && <p className="text-caption text-text-secondary mt-0.5">{subtitle}</p>}
         </div>
         {right}
       </header>
-      <div className="px-4 space-y-3">{children}</div>
+      <div className="hub-stack px-4 space-y-3">{children}</div>
     </div>
   );
 }
@@ -31,7 +31,7 @@ export function Card({ className, children, onClick }: { className?: string; chi
   const Tag = onClick ? 'button' : 'div';
   return (
     <Tag onClick={onClick}
-      className={cn('w-full text-left bg-surface-card border border-border-default rounded-2xl p-4', onClick && 'active:scale-[0.99] transition', className)}>
+      className={cn('hub-panel w-full text-left bg-surface-card rounded-2xl p-4', onClick && 'active:scale-[0.99] transition', className)}>
       {children}
     </Tag>
   );
@@ -42,7 +42,7 @@ export function Button({ variant = 'primary', className, ...p }: React.ButtonHTM
 }) {
   return (
     <button {...p}
-      className={cn('rounded-xl px-4 py-3 text-body font-bold transition active:scale-95 disabled:opacity-50',
+      className={cn('hub-button rounded-xl px-4 py-3 text-body font-semibold transition active:scale-95 disabled:opacity-50',
         variant === 'primary' && 'bg-brand text-white',
         variant === 'ghost' && 'bg-surface-subtle text-text-primary',
         variant === 'danger' && 'bg-status-danger-bg text-status-danger',
@@ -53,7 +53,7 @@ export function Button({ variant = 'primary', className, ...p }: React.ButtonHTM
 export function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="text-label font-bold uppercase tracking-widest text-text-secondary">{label}</span>
+      <span className="text-caption font-semibold text-text-secondary">{label}</span>
       <div className="mt-1">{children}</div>
     </label>
   );
@@ -74,7 +74,7 @@ export function Select({ options, ...p }: React.SelectHTMLAttributes<HTMLSelectE
 
 export function Badge({ tone, children }: { tone: 'ok' | 'warn' | 'danger' | 'info' | 'muted'; children: React.ReactNode }) {
   return (
-    <span className={cn('inline-block rounded-full px-2 py-0.5 text-micro font-black uppercase tracking-wider',
+    <span className={cn('inline-block rounded-full px-2.5 py-1 text-label font-semibold',
       tone === 'ok' && 'bg-status-success-bg text-status-success',
       tone === 'warn' && 'bg-status-warning-bg text-status-warning',
       tone === 'danger' && 'bg-status-danger-bg text-status-danger',
@@ -91,12 +91,12 @@ export const fefoTone = (s?: string | null) =>
 export function Sheet({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: React.ReactNode }) {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-[600] bg-black/40 flex items-end justify-center" onClick={onClose}>
-      <div className="w-full max-w-[480px] max-h-[88vh] overflow-y-auto bg-surface-card rounded-t-3xl p-5 pb-10 space-y-4"
+    <div className="hub-overlay fixed inset-0 z-[600] flex items-end justify-center" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label={title} className="hub-sheet w-full max-w-[480px] max-h-[88dvh] overflow-y-auto bg-surface-card rounded-t-3xl p-5 pb-10 space-y-4"
         onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
-          <h2 className="text-title font-black text-brand-ink">{title}</h2>
-          <button onClick={onClose} className="text-text-muted text-body font-bold px-2">Fermer</button>
+          <h2 className="text-title font-bold text-brand-ink">{title}</h2>
+          <button onClick={onClose} className="text-brand text-body font-semibold px-2 min-h-11">Fermer</button>
         </div>
         {children}
       </div>
@@ -129,7 +129,7 @@ export function useDocPicker(onFile: (f: File) => void, opts: { multiple?: boole
       <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={pick} />
       <input ref={fileRef} type="file" accept={opts.accept ?? 'image/*,application/pdf'} multiple={opts.multiple} className="hidden" onChange={pick} />
       {open && (
-        <div className="fixed inset-0 z-[700] bg-black/40 flex items-end justify-center" onClick={() => setOpen(false)}>
+        <div className="hub-overlay fixed inset-0 z-[700] flex items-end justify-center" onClick={() => setOpen(false)}>
           <div className="w-full max-w-[480px] p-3 pb-8 space-y-2" onClick={(e) => e.stopPropagation()}>
             <div className="bg-surface-card rounded-2xl overflow-hidden">
               <button onClick={() => camRef.current?.click()} className="w-full py-4 text-body text-brand font-semibold border-b border-border-default">

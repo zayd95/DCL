@@ -1,14 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import {
-  ChevronLeft,
-  Search,
-  ChartNoAxesColumn,
-  Coins,
-  ReceiptText,
-  PackageOpen,
-  Banknote,
-  X,
-} from 'lucide-react';
+import { ChevronLeft, Search, X } from 'lucide-react';
+import { Insights, Invoice, Receive, Cash, Sales } from '../icons';
 import { Avatar } from '../ui';
 import { Pilot } from '../pilot/Pilot';
 import { canSeeFinance, rpc, type Profile } from '../supabase';
@@ -82,24 +74,24 @@ function Today({
           {
             label: 'Encaissé',
             value: format(day?.payments_xof ?? null),
-            icon: Coins,
+            icon: Cash,
           },
           {
             label: 'Ventes',
             value: format(day?.sales_xof ?? null),
-            icon: Banknote,
+            icon: Sales,
           },
         ]
       : []),
     {
       label: 'Réceptions',
       value: String(day?.receptions_count ?? '—'),
-      icon: PackageOpen,
+      icon: Receive,
     },
     {
       label: 'Factures de vente',
       value: String(day?.sales_count ?? '—'),
-      icon: ReceiptText,
+      icon: Invoice,
     },
   ];
   function go(index: number) {
@@ -149,7 +141,7 @@ function Today({
               >
                 <div>
                   <span>
-                    <Icon size={13} strokeWidth={2.4} />
+                    <Icon size={15} />
                   </span>
                   {label} · <time dateTime={date}>Aujourd’hui</time>
                 </div>
@@ -255,7 +247,7 @@ export function Home({
               className="today-pilot"
               onClick={() => set('pilot')}
             >
-              <ChartNoAxesColumn size={23} strokeWidth={4} />
+              <Insights size={23} />
             </button>
           )}
         </header>

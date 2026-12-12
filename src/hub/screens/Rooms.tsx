@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Snowflake, Zap, ArrowDownToLine, MoveRight, KeyRound, DoorOpen, Pencil, Archive, ChevronRight, type LucideIcon } from 'lucide-react';
+import { Zap, Archive, ChevronRight } from 'lucide-react';
+import { Cold, Receive, Relocate, Rental, RoomExit, EditMark, type HubIcon } from '../icons';
 import { supabase } from '../supabase';
 import { Card, Badge, Empty, ErrorNote, Field, Input, Select, Button, Sheet, fcfa, qty, shortDate } from '../ui';
 import { useNav } from '../nav';
@@ -35,7 +36,7 @@ function FillBar({ pct }: { pct: number | null }) {
   const p = Math.min(100, Math.max(0, Number(pct)));
   return (
     <div className="h-2 rounded-full bg-surface-subtle overflow-hidden mt-2">
-      <div className={cx('h-full rounded-full', p >= 90 ? 'bg-status-danger' : p >= 70 ? 'bg-status-warning' : 'bg-status-success')}
+      <div className={cx('h-full rounded-full', p >= 90 ? 'bg-status-danger' : p >= 70 ? 'bg-[var(--hub-late)]' : 'bg-brand')}
         style={{ width: `${p}%` }} />
     </div>
   );
@@ -57,14 +58,14 @@ export function RoomsView({ finance, manage = false }: { finance: boolean; manag
             <Card key={r.room_id} onClick={() => setSel(r)}>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="text-body font-bold flex items-center gap-1"><Snowflake size={14} className="text-status-info" /> {r.room_name}</p>
+                  <p className="text-body font-bold flex items-center gap-1"><Cold size={14} className="text-status-info" /> {r.room_name}</p>
                   <p className="text-caption text-text-muted">
                     {r.room_code} · {KIND[r.kind] ?? r.kind}
                     {r.temp_min_c != null && ` · ${r.temp_min_c}°/${r.temp_max_c}°C`}
                     {r.categories?.length ? ` · ${r.categories.join(', ')}` : ''}
                   </p>
                 </div>
-                <Badge tone={r.status === 'louee' ? 'info' : r.status === 'ods' ? 'ok' : 'muted'}>
+                <Badge tone={r.status === 'louee' ? 'info' : r.status === 'ods' ? 'info' : 'muted'}>
                   {r.status === 'louee' ? 'Louée' : r.status === 'ods' ? 'Stock ODS' : 'Libre'}
                 </Badge>
               </div>
@@ -133,18 +134,18 @@ export function RoomSheet({ room, finance, manage, onClose, onChanged }: {
     onChanged();
   };
 
-  const actions: { label: string; sub: string; icon: LucideIcon; color: string; show: boolean; run: () => void }[] = [
-    { label: 'Réception dans cette chambre', sub: rented ? `Marchandise de ${room.tenant}` : 'Entrée de stock rangée ici', icon: ArrowDownToLine, color: '#1a237e',
+  const actions: { label: string; sub: string; icon: HubIcon; show: boolean; run: () => void }[] = [
+    { label: 'Réception dans cette chambre', sub: rented ? `Marchandise de ${room.tenant}` : 'Entrée de stock rangée ici', icon: Receive,
       show: true, run: () => openOp('reception', { room: room.room_id, ...(rented && room.tenant ? { owner: room.tenant } : {}) }) },
-    { label: 'Ranger un lot ici', sub: 'Déplacer un lot du même entrepôt', icon: MoveRight, color: '#30B0C7',
+    { label: 'Ranger un lot ici', sub: 'Déplacer un lot du même entrepôt', icon: Relocate,
       show: !rented, run: () => openOp('deplacer', { room: room.room_id }) },
-    { label: 'Louer cette chambre', sub: 'Chambre entière, au mois ou au forfait', icon: KeyRound, color: '#1a237e',
+    { label: 'Louer cette chambre', sub: 'Chambre entière, au mois ou au forfait', icon: Rental,
       show: finance && room.status === 'libre', run: () => openOp('location', { room: room.room_id }) },
-    { label: 'Mettre fin à la location', sub: room.tenant ?? '', icon: DoorOpen, color: '#FF3B30',
+    { label: 'Mettre fin à la location', sub: room.tenant ?? '', icon: RoomExit,
       show: finance && rented && !!room.contract_id, run: () => openOp('fin_location', { contract: room.contract_id! }) },
-    { label: 'Modifier la chambre', sub: 'Nom, capacité, températures, produits', icon: Pencil, color: '#FF9500',
+    { label: 'Modifier la chambre', sub: 'Nom, capacité, températures, produits', icon: EditMark,
       show: manage, run: () => setEditing(true) },
-    { label: 'Archiver la chambre', sub: empty && !rented ? 'Elle disparaît des listes' : 'Videz-la et terminez la location d’abord', icon: Archive, color: '#8E8E93',
+    { label: 'Archiver la chambre', sub: empty && !rented ? 'Elle disparaît des listes' : 'Videz-la et terminez la location d’abord', icon: Archive,
       show: manage, run: () => { if (empty && !rented) archive(); else setError('Impossible : la chambre doit être vide et non louée.'); } },
   ];
 
@@ -172,7 +173,7 @@ export function RoomSheet({ room, finance, manage, onClose, onChanged }: {
           <div className="bg-surface-card border border-border-default rounded-2xl overflow-hidden">
             {actions.filter((a) => a.show).map((a, i) => (
               <button key={a.label} onClick={a.run} className="w-full flex items-center gap-3 pl-4 text-left active:bg-surface-subtle">
-                <span className="w-7 h-7 rounded-lg text-white flex items-center justify-center shrink-0" style={{ background: a.color }}><a.icon size={15} /></span>
+                <span className="hub-glyph"><a.icon size={15} /></span>
                 <span className={cx('flex-1 flex items-center justify-between gap-2 py-3 pr-4 min-w-0', i > 0 && 'border-t border-border-default')}>
                   <span className="min-w-0">
                     <span className="block text-body text-text-primary">{a.label}</span>

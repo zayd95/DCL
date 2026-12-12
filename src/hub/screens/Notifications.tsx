@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, Send } from 'lucide-react';
+import { Send } from 'lucide-react';
+import { Alerts } from '../icons';
 import { supabase, rpc, type Profile } from '../supabase';
 import { Button, ErrorNote, Badge } from '../ui';
 
@@ -77,7 +78,7 @@ export function NotificationSettings({ profile, onChange }: { profile: Profile; 
 
       <section className="space-y-2">
         <div className="flex items-center justify-between">
-          <p className="text-body font-bold flex items-center gap-2"><Bell size={18} /> Notifications iPhone</p>
+          <p className="text-body font-bold flex items-center gap-2"><Alerts size={18} /> Notifications iPhone</p>
           {pushOn && <Badge tone="ok">Activées</Badge>}
         </div>
         {!pushSupported || (isIOS() && !isInstalled()) ? (

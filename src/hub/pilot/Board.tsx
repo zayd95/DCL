@@ -1,16 +1,7 @@
 import { priorities } from './model';
 import React, { useMemo, useState } from 'react';
-import {
-  ChevronRight,
-  ArrowLeft,
-  Copy,
-  RefreshCw,
-  Search,
-  Download,
-  Check,
-  ReceiptText,
-  ChevronDown,
-} from 'lucide-react';
+import { ChevronRight, ArrowLeft, Copy, RefreshCw, Search, Download, Check, ChevronDown } from 'lucide-react';
+import { Invoice } from '../icons';
 import {
   analyse,
   projection,
@@ -490,7 +481,7 @@ function Detail({
       </div>
       <div className="pcard">
         <h3>
-          <ReceiptText size={18} /> Justificatifs et historique
+          <Invoice size={18} /> Justificatifs et historique
         </h3>
         <p className="note">
           Référence fournisseur · {l.invoice || 'Non renseignée'}

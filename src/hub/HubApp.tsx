@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { House, Box, Wallet, ArrowLeftRight, ChevronLeft, X, Play } from 'lucide-react';
+import { ChevronLeft, X, Play } from 'lucide-react';
+import { HomeMark, Parcel, Ledger, Transfer } from './icons';
 import { DEMO_STEPS } from './demo';
 import { NavContext, type OpForm, type PendingOp, type SettingsPanel } from './nav';
 import { Avatar } from './ui';
@@ -12,6 +13,7 @@ import { Stock } from './screens/Stock';
 import { Receivables } from './screens/Receivables';
 import { Operations } from './screens/Operations';
 import { Settings } from './screens/Settings';
+import './theme.css';
 
 type Tab = 'accueil' | 'stock' | 'operations' | 'creances';
 
@@ -76,7 +78,7 @@ export default function HubApp() {
 
   if (session && !profile && loadError) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-8 text-center">
+      <div className="hub-shell hub-gate min-h-screen flex flex-col items-center justify-center gap-4 p-8 text-center">
         <p className="text-body text-text-secondary">Connexion au serveur impossible. Vérifiez votre réseau.</p>
         <p className="text-caption text-text-muted">{loadError}</p>
         <button onClick={() => setRetry((n) => n + 1)} className="bg-brand text-white rounded-xl px-6 py-3 font-bold">Réessayer</button>
@@ -85,14 +87,14 @@ export default function HubApp() {
     );
   }
   if (session === undefined || (session && !profile)) {
-    return <div className="min-h-screen flex items-center justify-center text-text-muted text-body">Chargement…</div>;
+    return <div className="hub-shell hub-gate min-h-screen flex items-center justify-center text-text-muted text-body">Chargement…</div>;
   }
   if (!session || !profile) return <Login />;
 
   // Compte créé (email ou Google) mais pas encore validé par un administrateur
   if (!profile.active) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-8 text-center bg-surface-page">
+      <div className="hub-shell hub-gate min-h-screen flex flex-col items-center justify-center gap-4 p-8 text-center bg-surface-page">
         <Avatar name={profile.full_name} url={profile.avatar_url} size={72} />
         <div>
           <p className="text-title font-bold text-text-primary">{profile.full_name || profile.email}</p>
@@ -109,15 +111,15 @@ export default function HubApp() {
 
   const finance = canSeeFinance(profile.role);
   const tabs: { id: Tab; label: string; icon: React.ReactNode; show: boolean }[] = [
-    { id: 'accueil', label: 'Accueil', icon: <House size={22} />, show: true },
-    { id: 'stock', label: 'Stock', icon: <Box size={22} />, show: true },
-    { id: 'operations', label: 'Opérations', icon: <ArrowLeftRight size={22} />, show: true },
-    { id: 'creances', label: 'Créances', icon: <Wallet size={22} />, show: finance },
+    { id: 'accueil', label: 'Accueil', icon: <HomeMark size={23} />, show: true },
+    { id: 'stock', label: 'Stock', icon: <Parcel size={23} />, show: true },
+    { id: 'operations', label: 'Opérations', icon: <Transfer size={23} />, show: true },
+    { id: 'creances', label: 'Créances', icon: <Ledger size={23} />, show: finance },
   ];
 
   return (
     <NavContext.Provider value={{ openOp, openSettings }}>
-    <div className="hub-shell fixed inset-0 bg-surface-page flex justify-center">
+    <div className="hub-shell hub-stage fixed inset-0 flex justify-center">
       <div className="relative w-full max-w-[480px] h-full overflow-hidden">
         <div className={cn('h-full', tab !== 'accueil' && 'hidden')}>
           <Home profile={profile} count={openTasks} onCount={setOpenTasks}
@@ -129,10 +131,10 @@ export default function HubApp() {
 
         {/* Réglages : ouverts depuis le profil de l'accueil, par-dessus les onglets */}
         {settingsOpen && (
-          <div className="absolute inset-0 z-[300] bg-surface-page flex flex-col">
+          <div className="hub-settings absolute inset-0 z-[300] flex flex-col">
             <button onClick={() => setSettingsOpen(false)}
-              className="flex items-center gap-0.5 text-brand text-body px-3 pt-4 pb-1 self-start">
-              <ChevronLeft size={22} /> Retour
+              className="hub-return flex items-center gap-0.5 text-body px-3 self-start">
+              <ChevronLeft size={23} /> Retour
             </button>
             <div className="flex-1 min-h-0"><Settings profile={profile} onSignOut={signOut} onProfileChange={reloadProfile} onStartDemo={runDemo} initialPanel={settingsPanel} /></div>
           </div>
@@ -161,12 +163,14 @@ export default function HubApp() {
           {tabs.filter((t) => t.show).map((t) => (
             <button key={t.id} aria-current={tab===t.id ? 'page' : undefined} onClick={() => { if (t.id === 'accueil') tapHome(n => n+1); setPendingOp(null); setTab(t.id); setSettingsOpen(false); }}
               className={cn('relative flex flex-col items-center gap-1 px-1 min-w-0 flex-1', tab === t.id ? 'text-brand' : 'text-text-secondary')}>
-              {t.icon}
-              {t.id === 'accueil' && openTasks > 0 && (
-                <span className="absolute top-0 left-[54%] min-w-4 h-4 px-1 rounded-full bg-brand text-white text-label font-black flex items-center justify-center">
-                  {openTasks > 99 ? '99+' : openTasks}
-                </span>
-              )}
+              <span className="dock-mark">
+                {t.icon}
+                {t.id === 'accueil' && openTasks > 0 && (
+                  <span className="dock-count" aria-label={`${openTasks} à traiter`}>
+                    {openTasks > 99 ? '99+' : openTasks}
+                  </span>
+                )}
+              </span>
               <span className="text-caption font-semibold">{t.label}</span>
             </button>
           ))}

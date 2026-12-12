@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { supabase, rpc, type Profile, canSeeFinance, canManage } from '../supabase';
 import { Screen, Card, Badge, Empty, ErrorNote, Sheet, Field, Input, Select, Button, fcfa, qty, shortDate, fefoTone } from '../ui';
 import { RoomsView } from './Rooms';
-import { cx } from '../cx';
 
 interface ProductRow {
   product_id: string; sku: string; product_name: string; unit_type: string;
@@ -82,10 +81,10 @@ export function Stock({ profile }: { profile: Profile }) {
   return (
     <Screen title="Stock" subtitle={finance ? `Valeur : ${fcfa(total)}` : `${products.length} produits`}
       right={reorder > 0 ? <Badge tone="warn">{reorder} à commander</Badge> : undefined}>
-      <div className="flex gap-1 bg-surface-subtle rounded-2xl p-1">
+      <div className="hub-segments">
         {(['produits', 'chambres'] as const).map((k) => (
           <button key={k} onClick={() => setView(k)}
-            className={cx('flex-1 rounded-xl py-2 text-body font-bold', view === k ? 'bg-surface-card text-brand shadow-sm' : 'text-text-secondary')}>
+            aria-pressed={view === k}>
             {k === 'produits' ? 'Produits' : 'Chambres froides'}
           </button>
         ))}
@@ -95,22 +94,23 @@ export function Stock({ profile }: { profile: Profile }) {
       {!loading && products.length === 0 && <Empty>Aucun produit. Ajoutez-en dans Réglages.</Empty>}
       {products.map((p) => (
         <Card key={p.product_id} onClick={() => open(p)}>
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-body font-bold text-text-primary truncate">{p.product_name}</p>
-              <p className="text-caption text-text-muted">{p.sku} · {p.lots} lot(s)</p>
+          <div className="stock-item">
+            <div>
+              <p className="text-body font-bold">{p.product_name}</p>
+              <p className="text-caption text-text-muted">{p.sku} · {p.lots} lot{p.lots === 1 ? '' : 's'}</p>
             </div>
-            <div className="text-right shrink-0">
-              <p className="text-title font-black text-brand-ink">{qty(p.quantity)}</p>
-              <p className="text-caption text-text-muted">{p.unit_type}</p>
+            <div className="text-right">
+              <p className="text-body font-bold">{qty(p.quantity)} {p.unit_type}{Number(p.quantity) > 1 && ['carton', 'pièce', 'sac', 'bidon'].includes(p.unit_type) ? 's' : ''}</p>
+              {finance && <p className="text-caption text-text-secondary">{fcfa(p.value_xof)}</p>}
             </div>
           </div>
-          <div className="flex flex-wrap gap-2 mt-3">
-            {p.earliest_expiry && <Badge tone="muted">Exp. {shortDate(p.earliest_expiry)}</Badge>}
-            {p.days_of_cover != null && <Badge tone={p.days_of_cover <= p.lead_time_days ? 'warn' : 'ok'}>{p.days_of_cover} j de stock</Badge>}
-            {p.needs_reorder && <Badge tone="warn">Réappro</Badge>}
-            {finance && <Badge tone="info">{fcfa(p.value_xof)}</Badge>}
-          </div>
+          {(p.earliest_expiry || p.days_of_cover != null || p.needs_reorder) && (
+            <div className="stock-status">
+              {p.earliest_expiry && <span>DLC {shortDate(p.earliest_expiry)}</span>}
+              {p.days_of_cover != null && <span className={p.days_of_cover <= p.lead_time_days ? 'text-status-warning font-semibold' : ''}>{p.days_of_cover} j de stock</span>}
+              {p.needs_reorder && <Badge tone="warn">Réappro</Badge>}
+            </div>
+          )}
         </Card>
       ))}
 

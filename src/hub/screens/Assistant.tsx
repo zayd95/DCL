@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FileText, Sheet, Mic, ArrowUp, Check, X, Camera, ArrowUpFromLine, ArrowDownToLine, Banknote, Search, Copy, Volume2, RotateCcw, Square } from 'lucide-react';
+import { Sheet, Mic, ArrowUp, Check, X, Camera, Search, Copy, Volume2, RotateCcw, Square } from 'lucide-react';
+import { Document, Invoice, Receive, Cash } from '../icons';
 import { supabase, rpc, type Profile, canSeeFinance } from '../supabase';
 import { prepareFile, MAX_TOTAL, type Attachment } from '../attach';
 import { fcfa, useDocPicker } from '../ui';
@@ -10,9 +11,9 @@ type Msg = { role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: 
 
 // Phrases modèles : elles remplissent la zone de saisie, il suffit d'ajuster et d'envoyer
 const TEMPLATES = [
-  { icon: ArrowUpFromLine, label: 'Vente', text: 'Vends 20 cartons de cuisse de poulet à Moussa à 15 000' },
-  { icon: ArrowDownToLine, label: 'Réception', text: 'Réception de 400 cartons de foie de bœuf, lot BR-2211, expire le 2027-06-30, chambre viande' },
-  { icon: Banknote, label: 'Encaissement', text: 'Moussa a payé 500 000 par Wave' },
+  { icon: Invoice, label: 'Vente', text: 'Vends 20 cartons de cuisse de poulet à Moussa à 15 000' },
+  { icon: Receive, label: 'Réception', text: 'Réception de 400 cartons de foie de bœuf, lot BR-2211, expire le 2027-06-30, chambre viande' },
+  { icon: Cash, label: 'Encaissement', text: 'Moussa a payé 500 000 par Wave' },
   { icon: Search, label: 'Question', text: 'Quels lots expirent cette semaine ?' },
 ];
 const QUICK_FINANCE = ['Briefing du jour', 'Qui me doit de l’argent ?', 'Quelles chambres sont libres ?'];
@@ -211,7 +212,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
   const first = profile.full_name?.split(' ')[0] || '';
 
   return (
-    <div className="h-full flex flex-col">
+    <div className="hub-assistant h-full flex flex-col">
       {messages.length > 0 && (
         <div className="px-5 pt-3 flex justify-end">
           <button onClick={() => setMessages([])} className="text-caption text-brand font-semibold">Nouvelle conversation</button>
@@ -231,8 +232,8 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
             <div className="grid grid-cols-2 bg-surface-card rounded-2xl overflow-hidden divide-x divide-border-default">
               <div className="px-4 py-3">
                 <p className="text-caption text-text-secondary">Aujourd’hui</p>
-                <p className="text-body font-semibold text-text-primary tabular-nums truncate">{welcome?.sales ?? '—'}</p>
-                <p className="text-micro text-text-muted truncate">{welcome?.sub ?? ''}</p>
+                <p className="hub-amount">{welcome?.sales ?? '—'}</p>
+                <p className="text-label text-text-muted">{welcome?.sub ?? ''}</p>
               </div>
               <div className="px-4 py-3">
                 <p className="text-caption text-text-secondary">À traiter</p>
@@ -302,7 +303,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
                     {m.files.map((f, k) => f.preview
                       ? <img key={k} src={f.preview} alt={f.name} className="w-16 h-16 rounded-xl object-cover border border-white/30" />
                       : <span key={k} className="flex items-center gap-1 rounded-lg bg-white/15 px-2 py-1 text-caption max-w-[180px]">
-                          {f.kind === 'table' ? <Sheet size={14} /> : <FileText size={14} />}<span className="truncate">{f.name}</span>
+                          {f.kind === 'table' ? <Sheet size={14} /> : <Document size={14} />}<span className="truncate">{f.name}</span>
                         </span>)}
                   </div>
                 )}
@@ -356,7 +357,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
         </div>
       )}
       <form onSubmit={(e) => { e.preventDefault(); send(input); }}
-        className="px-3 pt-2 pb-[max(96px,calc(76px+env(safe-area-inset-bottom)))] bg-surface-page">
+        className="px-3 pt-2 pb-[max(96px,calc(76px+env(safe-area-inset-bottom)))]">
         {(pending.length > 0 || preparing > 0) && (
           <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2">
             {pending.map((f, k) => (
@@ -364,7 +365,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
                 {f.preview
                   ? <img src={f.preview} alt={f.name} className="w-14 h-14 rounded-xl object-cover border border-border-default" />
                   : <div className="h-14 max-w-[150px] rounded-xl bg-surface-card border border-border-default px-2.5 flex items-center gap-1.5 text-caption text-text-primary">
-                      {f.kind === 'table' ? <Sheet size={16} className="text-status-success shrink-0" /> : <FileText size={16} className="text-status-danger shrink-0" />}
+                      {f.kind === 'table' ? <Sheet size={16} className="text-status-success shrink-0" /> : <Document size={16} className="text-status-danger shrink-0" />}
                       <span className="truncate">{f.name}</span>
                     </div>}
                 <button type="button" onClick={() => setPending((p) => p.filter((_, j) => j !== k))} aria-label={`Retirer ${f.name}`}

@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ArrowDownToLine, ArrowUpFromLine, ArrowLeftRight, Banknote, ClipboardCheck, DoorOpen, KeyRound, MoveRight,
-  UserPlus, AlertTriangle, ChevronRight, FilePen, Camera, Sparkles, type LucideIcon,
-} from 'lucide-react';
+import { AlertTriangle, ChevronRight, Camera } from 'lucide-react';
+import { Receive, Invoice, Transfer, Cash, Inventory, RoomExit, Rental, Relocate, AddClient, EditMark, type HubIcon } from '../icons';
 import { supabase, rpc, type Profile, type Role, canSeeFinance, uploadDocument } from '../supabase';
 import { cx } from '../cx';
 import { useRooms } from './Rooms';
@@ -24,27 +22,27 @@ interface Day {
 
 type Form = OpForm;
 
-const ACTIONS: { key: Form; label: string; icon: LucideIcon; roles: Role[] }[] = [
-  { key: 'vente', label: 'Facturer', icon: ArrowUpFromLine, roles: ['magasinier', 'manager', 'cfo', 'admin'] },
-  { key: 'reception', label: 'Réception', icon: ArrowDownToLine, roles: ['magasinier', 'manager', 'admin'] },
-  { key: 'encaissement', label: 'Encaisser', icon: Banknote, roles: ['manager', 'cfo', 'admin'] },
-  { key: 'transfert', label: 'Transfert', icon: ArrowLeftRight, roles: ['magasinier', 'manager', 'admin'] },
-  { key: 'deplacer', label: 'Changer de chambre', icon: MoveRight, roles: ['magasinier', 'manager', 'admin'] },
-  { key: 'inventaire', label: 'Inventaire / perte', icon: ClipboardCheck, roles: ['manager', 'admin'] },
-  { key: 'client', label: 'Nouveau client', icon: UserPlus, roles: ['manager', 'cfo', 'admin'] },
-  { key: 'location', label: 'Louer une chambre', icon: KeyRound, roles: ['manager', 'cfo', 'admin'] },
-  { key: 'fin_location', label: 'Fin de location', icon: DoorOpen, roles: ['manager', 'cfo', 'admin'] },
-  { key: 'completer', label: 'Compléter un lot (DLC, coût)', icon: FilePen, roles: ['manager', 'cfo', 'admin'] },
+const ACTIONS: { key: Form; label: string; icon: HubIcon; roles: Role[] }[] = [
+  { key: 'vente', label: 'Facturer', icon: Invoice, roles: ['magasinier', 'manager', 'cfo', 'admin'] },
+  { key: 'reception', label: 'Réception', icon: Receive, roles: ['magasinier', 'manager', 'admin'] },
+  { key: 'encaissement', label: 'Encaisser', icon: Cash, roles: ['manager', 'cfo', 'admin'] },
+  { key: 'transfert', label: 'Transfert', icon: Transfer, roles: ['magasinier', 'manager', 'admin'] },
+  { key: 'deplacer', label: 'Changer de chambre', icon: Relocate, roles: ['magasinier', 'manager', 'admin'] },
+  { key: 'inventaire', label: 'Inventaire / perte', icon: Inventory, roles: ['manager', 'admin'] },
+  { key: 'client', label: 'Nouveau client', icon: AddClient, roles: ['manager', 'cfo', 'admin'] },
+  { key: 'location', label: 'Louer une chambre', icon: Rental, roles: ['manager', 'cfo', 'admin'] },
+  { key: 'fin_location', label: 'Fin de location', icon: RoomExit, roles: ['manager', 'cfo', 'admin'] },
+  { key: 'completer', label: 'Compléter un lot (DLC, coût)', icon: EditMark, roles: ['manager', 'cfo', 'admin'] },
 ];
 
-const KIND: Record<string, { icon: LucideIcon }> = {
-  vente: { icon: ArrowUpFromLine },
-  reception: { icon: ArrowDownToLine },
-  encaissement: { icon: Banknote },
-  transfert: { icon: ArrowLeftRight },
-  location: { icon: KeyRound },
+const KIND: Record<string, { icon: HubIcon }> = {
+  vente: { icon: Invoice },
+  reception: { icon: Receive },
+  encaissement: { icon: Cash },
+  transfert: { icon: Transfer },
+  location: { icon: Rental },
   perte: { icon: AlertTriangle },
-  ajustement: { icon: ClipboardCheck },
+  ajustement: { icon: Inventory },
 };
 
 const PAY = [
@@ -266,51 +264,46 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
   const kpis = day ? (finance
     ? [
       { label: 'Ventes', value: fcfa(day.sales_xof), sub: `${day.sales_count} facture${day.sales_count > 1 ? 's' : ''}` },
-      { label: 'Marge', value: fcfa(day.margin_xof), sub: day.sales_xof ? `${Math.round((Number(day.margin_xof) / Number(day.sales_xof)) * 100)} %` : '—' },
       { label: 'Encaissé', value: fcfa(day.payments_xof), sub: 'paiements reçus' },
+      { label: 'Marge', value: fcfa(day.margin_xof), sub: day.sales_xof ? `${Math.round((Number(day.margin_xof) / Number(day.sales_xof)) * 100)} %` : '—' },
       { label: 'Mouvements', value: `+${qty(day.qty_in)} / −${qty(day.qty_out)}`, sub: `${day.receptions_count} réception${day.receptions_count > 1 ? 's' : ''}` },
     ]
     : [
       { label: 'Ventes', value: String(day.sales_count), sub: 'sorties facturées' },
-      { label: 'Réceptions', value: String(day.receptions_count), sub: 'lots entrés' },
       { label: 'Entrées', value: qty(day.qty_in), sub: 'unités' },
+      { label: 'Réceptions', value: String(day.receptions_count), sub: 'lots entrés' },
       { label: 'Sorties', value: qty(day.qty_out), sub: 'unités' },
     ]) : [];
 
   return (
     <Screen title="Opérations"
-      subtitle={new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Africa/Dakar' })}>
+      subtitle={new Date(Date.now() - dayOffset * 86400000).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Africa/Dakar' })}>
       {done && <p className="rounded-2xl bg-surface-card text-text-primary text-caption px-4 py-3" onClick={() => setDone(null)}><span className="text-status-success font-semibold">Fait · </span>{done}</p>}
 
-      <div className="flex gap-0.5 bg-surface-subtle rounded-[10px] p-0.5">
+      <div className="hub-segments">
         {[0, 1].map((o) => (
           <button key={o} onClick={() => setDayOffset(o)}
-            className={cx('flex-1 rounded-[8px] py-1.5 text-caption font-semibold transition',
-              dayOffset === o ? 'bg-surface-card text-text-primary shadow-sm' : 'text-text-secondary')}>
+            aria-pressed={dayOffset === o}>
             {o === 0 ? 'Aujourd’hui' : 'Hier'}
           </button>
         ))}
       </div>
 
-      <div className="grid grid-cols-2 bg-surface-card rounded-2xl overflow-hidden divide-x divide-border-default">
-        {[kpis.slice(0, 2), kpis.slice(2, 4)].map((col, c) => (
-          <div key={c} className="divide-y divide-border-default">
-            {col.map((k) => (
-              <div key={k.label} className="px-4 py-3">
-                <p className="text-caption text-text-secondary">{k.label}</p>
-                <p className="text-body font-semibold text-text-primary tabular-nums truncate mt-0.5">{k.value}</p>
-                <p className="text-micro text-text-muted">{k.sub}</p>
-              </div>
-            ))}
+      <div className="hub-totals bg-surface-card rounded-2xl">
+        {kpis.map((k) => (
+          <div key={k.label}>
+            <p className="text-caption text-text-secondary">{k.label}</p>
+            <p className="hub-amount">{k.value}</p>
+            <p className="text-label text-text-muted">{k.sub}</p>
           </div>
         ))}
       </div>
 
       {primary.length > 0 && (
-        <div className="grid grid-cols-2 gap-3">
+        <div className="flex gap-3">
           {primary.map(({ key, label, icon: Icon }, i) => (
             <button key={key} onClick={() => openForm(key)}
-              className={cx('rounded-2xl py-3.5 flex items-center justify-center gap-2 text-body font-semibold active:opacity-80 transition',
+              className={cx('flex-1 rounded-2xl py-3.5 flex items-center justify-center gap-2 text-body font-semibold active:opacity-80 transition',
                 i === 0 ? 'bg-brand text-white' : 'bg-surface-card text-brand')}>
               <Icon size={18} />{label}
             </button>
@@ -319,12 +312,12 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
       )}
 
       {secondary.length > 0 && <>
-        <p className="text-caption text-text-secondary px-4 pt-3">Autres opérations</p>
+        <p className="hub-section-title">Autres opérations</p>
         <div className="bg-surface-card rounded-2xl overflow-hidden">
           {secondary.map(({ key, label, icon: Icon }, i) => (
             <button key={key} onClick={() => openForm(key)}
               className="w-full flex items-center gap-3 pl-4 active:bg-surface-subtle transition">
-              <span className="w-7 h-7 rounded-lg text-brand bg-surface-subtle flex items-center justify-center shrink-0"><Icon size={15} /></span>
+              <span className="hub-glyph"><Icon size={15} /></span>
               <span className={cx('flex-1 flex items-center justify-between py-3 pr-4 text-left', i > 0 && 'border-t border-border-default')}>
                 <span className="text-body text-text-primary">{label}</span>
                 <ChevronRight size={18} className="text-text-muted" />
@@ -346,7 +339,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
               const k = KIND[j.kind] ?? KIND.ajustement;
               return (
                 <div key={i} className="flex gap-3 pl-4">
-                  <span className="w-7 h-7 mt-3 rounded-full flex items-center justify-center shrink-0 bg-surface-subtle text-brand"><k.icon size={14} /></span>
+                  <span className="hub-glyph mt-3"><k.icon size={14} /></span>
                   <div className={cx('min-w-0 flex-1 py-3 pr-4', i > 0 && 'border-t border-border-default')}>
                     <div className="flex justify-between gap-3">
                       <p className="text-body text-text-primary truncate">{j.title}</p>

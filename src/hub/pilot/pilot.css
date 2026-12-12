@@ -1,8 +1,8 @@
 .dp {
-  font:
-    14px/1.45 system-ui,
-    sans-serif;
-  color: #1c1c1f;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--color-brand-ink, #1c1c1f);
   overflow-wrap: anywhere;
   display: grid;
   gap: 13px;
@@ -45,7 +45,7 @@
 .dp .line {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 7px;
 }
 .dp div.pbar,
 .dp .line {
@@ -53,6 +53,9 @@
 }
 .dp div.pbar button {
   padding: 7px;
+  border-radius: 50%;
+  color: var(--color-brand-dark, #0b2b56);
+  background: var(--hub-glass, #fff);
 }
 .dp .pills,
 .dp .tags {
@@ -63,13 +66,13 @@
 .dp .pills button,
 .dp .tags span {
   font-size: 12px;
-  background: #ebebee;
-  color: #484851;
+  background: var(--hub-glass, #ebebee);
+  color: var(--color-text-secondary, #484851);
   border-radius: 30px;
-  padding: 8px 11px;
+  padding: 9px;
 }
 .dp .pills [aria-pressed='true'] {
-  background: #222226;
+  background: var(--color-brand-dark, #0b2b56);
   color: white;
 }
 .dp .ledger {
@@ -130,7 +133,7 @@
 .dp .meter,
 .dp .meter i {
   height: 7px;
-  background: #ededf0;
+  background: var(--color-surface-subtle, #ededf0);
   border-radius: 9px;
   display: block;
   margin: 10px 0;
@@ -155,7 +158,7 @@
 }
 .dp .note {
   font-size: 12px;
-  color: #63636c;
+  color: var(--color-text-secondary, #63636c);
   font-weight: 450;
 }
 .dp .call,
@@ -171,8 +174,8 @@
   font-weight: 650;
 }
 .dp .call {
-  background: #fff0dc;
-  color: #873806;
+  background: var(--color-status-warning-bg, #fff0dc);
+  color: var(--color-status-warning, #873806);
   text-align: left;
   font-size: 12px;
 }
@@ -186,16 +189,16 @@
   width: 100%;
   padding: 11px;
   background: white;
-  border: 1px solid #d6deee;
+  border: 1px solid var(--color-border-default, #d6deee);
   border-radius: 13px;
   font-size: 16px;
-  color: #17234b;
+  color: var(--color-brand-ink, #17234b);
 }
 .dp .look {
   display: flex;
   align-items: center;
   padding: 0 10px;
-  color: #66799d;
+  color: var(--color-text-secondary, #66799d);
 }
 .dp .look input {
   border: 0;
@@ -207,7 +210,7 @@
   border-radius: 19px;
   box-shadow: 0 2px 8px #00000004;
   text-align: left;
-  color: #1c1c1f;
+  color: var(--color-brand-ink, #1c1c1f);
   font-weight: 450;
 }
 .dp .pcard > * + *,
@@ -220,8 +223,8 @@
 .dp .tags span,
 .dp .warn,
 .dp .ok {
-  color: #752c16;
-  background: #f5f5f7;
+  color: var(--color-status-warning, #752c16);
+  background: var(--color-status-warning-bg, #f5f5f7);
   font-size: 12px;
   padding: 6px 10px;
 }
@@ -232,8 +235,8 @@
   font-size: 14px;
 }
 .dp .ok {
-  background: #f1f4f9;
-  color: #193668;
+  background: var(--color-brand-tint, #f1f4f9);
+  color: var(--color-brand-ink, #193668);
 }
 .dp .ok b,
 .dp .warn b {
@@ -241,7 +244,7 @@
 }
 .dp .sale {
   padding-top: 12px;
-  border-top: 1px solid #e7ecf4;
+  border-top: 1px solid var(--color-border-default, #e7ecf4);
 }
 .dp label {
   display: block;
@@ -250,7 +253,8 @@
 }
 .dp .sale button {
   font-size: 13px;
-  background: #ecf0ff;
+  background: var(--color-brand-tint, #ecf0ff);
+  padding: 10px;
   border-radius: 9px;
 }
 .dp .primary {
@@ -258,7 +262,7 @@
 }
 .dp .daily .pills {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .dp .actions {
   max-height: 230px;
@@ -271,21 +275,20 @@
   gap: 6px;
   text-align: left;
   font-size: 12px;
-  color: #556687;
+  color: var(--color-text-secondary, #556687);
   padding: 11px 0;
-  border-top: 1px solid #e5ebf3;
+  border-top: 1px solid var(--color-border-default, #e5ebf3);
 }
 .dp .actions span {
   flex: 1;
 }
 .dp .actions b {
   font-size: 14px;
-  color: #202023;
+  color: var(--color-brand-ink, #202023);
 }
 
 .dp .daily .pills {
-  grid-template-columns: repeat(4, 1fr);
-  background: #f0f0f3;
+  background: var(--color-surface-subtle, #f0f0f3);
   padding: 3px;
   border-radius: 13px;
   gap: 1px;
@@ -293,13 +296,13 @@
 .dp .daily .pills button {
   background: none;
   padding: 9px 2px;
+  min-height: 38px;
   border-radius: 10px;
   letter-spacing: -0.15px;
 }
 .dp .daily .pills button[aria-pressed='true'] {
-  color: #1c1c1f;
-  background: white;
-  box-shadow: 0 1px 4px #0002;
+  background: var(--color-brand-dark, #0b2b56);
+  color: white;
 }
 .dp .daily .actions button {
   min-height: 48px;
@@ -307,16 +310,7 @@
 .dp .actions b {
   font-weight: 620;
 }
-.dp .sale button {
-  background: #f3f4f7;
-}
-.dp .pills button {
-  padding: 9px;
-}
-.dp .pbar,
-.dp .line {
-  gap: 7px;
-}
+
 @media (max-width: 360px) {
   .dp .pcard {
     padding: 11px;

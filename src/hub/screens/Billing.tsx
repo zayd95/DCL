@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Trash2, Printer, MessageCircle, Banknote, AlertTriangle } from 'lucide-react';
+import { Plus, Trash2, Printer, MessageCircle, AlertTriangle } from 'lucide-react';
+import { Cash } from '../icons';
 import { supabase, rpc, type Profile, canSeeFinance, canManage } from '../supabase';
 import { Field, Input, Select, Button, ErrorNote, Badge, fcfa, qty, shortDate } from '../ui';
 import { cx } from '../cx';
@@ -230,7 +231,7 @@ export function InvoiceView({ invoiceId }: { invoiceId: string }) {
           <MessageCircle size={20} /> WhatsApp</a>
         <button disabled={balance <= 0} onClick={() => openOp('encaissement', { client: inv.clients.name, amount: String(balance) })}
           className="flex flex-col items-center gap-1 rounded-2xl bg-surface-subtle py-3 text-caption font-semibold text-brand disabled:opacity-40">
-          <Banknote size={20} /> Encaisser</button>
+          <Cash size={20} /> Encaisser</button>
       </div>
 
       {/* Document imprimable */}

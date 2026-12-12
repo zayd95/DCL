@@ -1,15 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ScanLine,
-  Banknote,
-  ReceiptText,
-  AudioLines,
-  ArrowDownToLine,
-  Clock3,
-  FileText,
-  CircleAlert,
-  ChevronDown,
-} from 'lucide-react';
+import { CircleAlert, ChevronDown } from 'lucide-react';
+import { Scan, Cash, Invoice, Voice, Receive, Expiry, Document } from '../icons';
 import {
   supabase,
   rpc,
@@ -265,20 +256,20 @@ export function Inbox({
   const picker = useDocPicker(scan);
   const finance = canSeeFinance(profile.role);
   const actions = [
-    { icon: ScanLine, label: 'Scanner', run: picker.open },
-    { icon: ReceiptText, label: 'Facturer', run: () => openOp('vente') },
+    { icon: Scan, label: 'Scanner', run: picker.open },
+    { icon: Invoice, label: 'Facturer', run: () => openOp('vente') },
     finance
       ? {
-          icon: Banknote,
+          icon: Cash,
           label: 'Encaisser',
           run: () => openOp('encaissement'),
         }
       : {
-          icon: ArrowDownToLine,
+          icon: Receive,
           label: 'Recevoir',
           run: () => openOp('reception'),
         },
-    { icon: AudioLines, label: 'Assistant', run: assistant },
+    { icon: Voice, label: 'Assistant', run: assistant },
   ];
 
   const current = loadedSearch === search && ready;
@@ -291,7 +282,7 @@ export function Inbox({
           {actions.map(({ icon: Icon, label, run }) => (
             <button key={label} onClick={run}>
               <span>
-                <Icon size={23} strokeWidth={2.4} />
+                <Icon size={26} />
               </span>
               {label}
             </button>
@@ -369,11 +360,11 @@ export function Inbox({
               const sc = !t.action && shortcut(t);
               const Icon =
                 t.kind === 'creance'
-                  ? Banknote
+                  ? Cash
                   : t.kind === 'fefo'
-                    ? Clock3
+                    ? Expiry
                     : t.kind === 'document'
-                      ? FileText
+                      ? Document
                       : CircleAlert;
               const quick =
                 sc && (sc.form === 'team' || canOpenOp(profile.role, sc.form));
@@ -384,8 +375,8 @@ export function Inbox({
                     aria-expanded={active}
                     onClick={() => expand(active ? null : t.id)}
                   >
-                    <span className="task-icon" data-kind={t.kind}>
-                      <Icon size={21} strokeWidth={2} />
+                    <span className="task-icon">
+                      <Icon size={22} />
                     </span>
                     <span className="task-body">
                       <b>{summary?.title || t.title}</b>

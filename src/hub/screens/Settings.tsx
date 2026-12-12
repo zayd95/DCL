@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, Warehouse, Snowflake, Package, Users, UserCog, Play, ChevronRight, Plus, Building2, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { ChevronRight, Plus } from 'lucide-react';
+import { Alerts, Depot, Cold, Parcel, Clients, Access, Office, Preview, type HubIcon } from '../icons';
 import { supabase, rpc, type Profile, type Role, canManage, canSeeFinance } from '../supabase';
 import { Screen, Sheet, Field, Input, Select, Button, ErrorNote, Badge, Avatar, fcfa, shortDate } from '../ui';
 import type { SettingsPanel } from '../nav';
@@ -45,12 +46,12 @@ const CLIENT_TYPES = [['grossiste', 'Grossiste'], ['detaillant', 'Détaillant'],
 const DEPOT_TYPES = [{ value: 'frozen', label: 'Congelé' }, { value: 'chilled', label: 'Frais' }, { value: 'dry', label: 'Sec' }, { value: 'mixed', label: 'Mixte' }];
 
 /** Ligne de liste façon iOS : icône, titre, détail, chevron. */
-function Row({ icon: Icon, color, title, sub, right, onClick, first, muted }: {
-  icon?: LucideIcon; color?: string; title: string; sub?: string; right?: React.ReactNode; onClick?: () => void; first?: boolean; muted?: boolean;
+function Row({ icon: Icon, title, sub, right, onClick, first, muted }: {
+  icon?: HubIcon; title: string; sub?: string; right?: React.ReactNode; onClick?: () => void; first?: boolean; muted?: boolean;
 }) {
   return (
     <button onClick={onClick} className="w-full flex items-center gap-3 pl-4 text-left active:bg-surface-subtle">
-      {Icon && <span className="w-7 h-7 rounded-lg text-white flex items-center justify-center shrink-0" style={{ background: color }}><Icon size={15} /></span>}
+      {Icon && <span className="hub-glyph"><Icon size={15} /></span>}
       <span className={cx('flex-1 flex items-center justify-between gap-2 py-3 pr-4 min-w-0', !first && 'border-t border-border-default')}>
         <span className="min-w-0">
           <span className={cx('block text-body truncate', muted ? 'text-text-muted' : 'text-text-primary')}>{title}</span>
@@ -212,16 +213,17 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
   const leads = team.filter((t) => t.active && (t.role === 'admin' || t.role === 'manager'));
   const mine = team.find((t) => t.id === profile.id);
   const current = edit?.id ? (edit.kind === 'depot' ? depots : edit.kind === 'product' ? products : clients).find((x) => x.id === edit.id) : undefined;
-  const sections: { key: Panel; icon: LucideIcon; color: string; title: string; sub: string; show: boolean }[] = [
-    { key: 'notifications', icon: Bell, color: '#FF3B30', title: 'Notifications du moteur', sub: `iPhone · Telegram${profile.telegram_chat_id ? ' lié' : ''}`, show: true },
-    { key: 'depots', icon: Warehouse, color: '#1a237e', title: 'Entrepôts', sub: activeDepots.map((d) => d.name).join(', ') || 'Aucun', show: manage },
-    { key: 'rooms', icon: Snowflake, color: '#007AFF', title: 'Chambres froides', sub: `${rooms.length} chambre${rooms.length > 1 ? 's' : ''}`, show: manage },
-    { key: 'products', icon: Package, color: '#FF9500', title: 'Produits', sub: `${products.filter((p) => p.active).length} actif(s)`, show: manage },
-    { key: 'clients', icon: Users, color: '#34C759', title: 'Clients', sub: `${clients.filter((c) => c.active).length} actif(s)`, show: finance },
-    { key: 'team', icon: UserCog, color: '#AF52DE', title: 'Équipe et accès',
-      sub: pending.length ? `${pending.length} compte(s) à valider` : `${team.filter((t) => t.active).length} membre(s)`, show: true },
-    { key: 'company', icon: Building2, color: '#1a237e', title: 'Entreprise (factures)', sub: company.company_name || 'À compléter', show: admin },
-    { key: 'demo', icon: Play, color: '#8E8E93', title: 'Démo en direct', sub: demoInstalled ? 'Installée · relancer ou supprimer' : 'Une journée type jouée en direct', show: admin && !!onStartDemo },
+  const activeMembers = team.filter((t) => t.active).length;
+  const sections: { key: Panel; icon: HubIcon; title: string; sub: string; show: boolean }[] = [
+    { key: 'notifications', icon: Alerts, title: 'Notifications du moteur', sub: `iPhone · Telegram${profile.telegram_chat_id ? ' lié' : ''}`, show: true },
+    { key: 'depots', icon: Depot, title: 'Entrepôts', sub: activeDepots.map((d) => d.name).join(', ') || 'Aucun', show: manage },
+    { key: 'rooms', icon: Cold, title: 'Chambres froides', sub: `${rooms.length} chambre${rooms.length > 1 ? 's' : ''}`, show: manage },
+    { key: 'products', icon: Parcel, title: 'Produits', sub: `${products.filter((p) => p.active).length} en activité`, show: manage },
+    { key: 'clients', icon: Clients, title: 'Clients', sub: `${clients.filter((c) => c.active).length} en activité`, show: finance },
+    { key: 'team', icon: Access, title: 'Équipe et accès',
+      sub: pending.length ? `${pending.length} compte${pending.length === 1 ? '' : 's'} à valider` : `${activeMembers} membre${activeMembers === 1 ? '' : 's'}`, show: true },
+    { key: 'company', icon: Office, title: 'Entreprise (factures)', sub: company.company_name || 'À compléter', show: admin },
+    { key: 'demo', icon: Preview, title: 'Démo en direct', sub: demoInstalled ? 'Installée · relancer ou supprimer' : 'Une journée type jouée en direct', show: admin && !!onStartDemo },
   ];
 
   return (
@@ -251,7 +253,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
       )}
       <Group>
         {sections.filter((s) => s.show).map((s, i) => (
-          <Row key={s.key} first={i === 0} icon={s.icon} color={s.color} title={s.title} sub={s.sub} onClick={() => { setError(null); setPanel(s.key); }} />
+          <Row key={s.key} first={i === 0} icon={s.icon} title={s.title} sub={s.sub} onClick={() => { setError(null); setPanel(s.key); }} />
         ))}
       </Group>
       <Button variant="ghost" className="w-full" onClick={onSignOut}>Se déconnecter</Button>
@@ -395,7 +397,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
 
       {/* ── Équipe ── */}
       <Sheet open={panel === 'team'} title="Équipe et accès" onClose={() => setPanel(null)}>
-        <p className="flex gap-2 text-caption text-text-secondary"><ShieldCheck size={16} className="text-brand shrink-0" />
+        <p className="flex gap-2 text-caption text-text-secondary"><Access size={16} className="text-brand shrink-0" />
           Tout nouveau compte (email ou Google) est bloqué tant qu’un administrateur ne l’a pas validé. Un compte désactivé perd l’accès immédiatement.</p>
         {admin && pending.length > 0 && <>
           <p className="text-caption text-text-secondary px-1">À valider</p>
