@@ -1,4 +1,9 @@
 export type Sale = {
+  clientId?: string;
+  issued?: string;
+  eligible?: boolean;
+  settled?: boolean;
+  uniqueClient?: boolean;
   ref: string;
   client: string;
   amount: number;
@@ -23,6 +28,7 @@ export type Review = {
 export type Lot = {
   id: string;
   lot: string;
+  productId?: string;
   product: string;
   unit: string;
   supplier: string | null;
@@ -51,7 +57,9 @@ export function analyse(l: Lot, today: string) {
     : null;
   const variance = Math.round((l.received - l.stock - sold) * 1000) / 1000;
   const cost =
-    review && l.cost && l.cost > 0 ? l.cost + review.fees / l.received : null;
+    review && l.cost && l.cost > 0 && l.received > 0 && review.fees >= 0
+      ? l.cost + review.fees / l.received
+      : null;
   const margin = cost === null ? null : Math.round(revenue - sold * cost);
   const days = l.expiry
     ? Math.round((Date.parse(l.expiry) - Date.parse(today)) / 86400000)
@@ -60,11 +68,18 @@ export function analyse(l: Lot, today: string) {
   if (!valid) flags.push('Paiement à rapprocher');
   if (variance) flags.push('Stock à expliquer');
   if (days !== null && days <= 15 && l.stock > 0)
-    flags.push(days < 0 ? 'DLC dépassée' : 'DLC proche');
+    flags.push(
+      days < 0 ? 'DLC dépassée' : days === 0 ? 'DLC aujourd’hui' : 'DLC proche',
+    );
   if (review && review.owner !== review.payer)
     flags.push('Paiement intersociétés');
   if (review && review.expected !== l.received)
     flags.push('Écart de réception');
+  if (
+    cost !== null &&
+    l.sales.some((s) => Math.round(s.qty * cost - s.amount) > 0)
+  )
+    flags.push('Vente sous le coût rendu');
   if (margin !== null && margin < 0) flags.push('Marge négative');
   if (late) flags.push('Retard client');
   if (!review) flags.push('Dossier à compléter');
@@ -93,7 +108,7 @@ export function projection(l: Result, price: number) {
     l.variance ||
     !Number.isFinite(price) ||
     price < 0 ||
-    (l.days !== null && l.days < 0)
+    (l.days !== null && l.days <= 0)
   )
     return null;
   const remaining = l.stock * l.landed - l.margin!;
@@ -109,6 +124,7 @@ export function priorities(rows: Result[], today: string) {
     string,
     {
       client: string;
+      key: string;
       amount: number;
       oldest: string;
       id: string;
@@ -119,8 +135,10 @@ export function priorities(rows: Result[], today: string) {
     if (lot.paid === null) continue;
     for (const s of lot.sales) {
       if (s.paid === null || s.due >= today || s.amount <= s.paid) continue;
-      const c = clients.get(s.client) ?? {
+      const key = s.clientId || s.client;
+      const c = clients.get(key) ?? {
         client: s.client,
+        key,
         amount: 0,
         oldest: s.due,
         id: lot.id,
@@ -132,7 +150,7 @@ export function priorities(rows: Result[], today: string) {
         c.oldest = s.due;
         c.id = lot.id;
       }
-      clients.set(s.client, c);
+      clients.set(key, c);
     }
   }
   return [...clients.values()].sort(

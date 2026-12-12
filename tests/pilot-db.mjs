@@ -29,6 +29,7 @@ create function auth.uid() returns uuid language sql as $$select '00000000-0000-
       )[0],
   );
   await run(migration('19_pilot'));
+  await run(migration('20_decisions'));
   await run(`insert into auth.users values(auth.uid());insert into profiles(id,role) values(auth.uid(),'cfo');
 insert into products(name,sku) values('Test','AA');
 insert into clients(name) values('Client');
@@ -42,6 +43,19 @@ set role authenticated`);
     (await db.query('select pilot_snapshot() as lots')).rows[0].lots;
   const lots = await snap();
   assert.equal(lots.length, 2);
+  const sale = lots[0].sales[0];
+  assert.ok(sale.issued && sale.clientId && lots[0].productId);
+  assert.equal(sale.eligible, true);
+  assert.equal(sale.settled, false);
+  await run(
+    "reset role; insert into invoices(client_id,number,due_date,total_xof) select id,'LATE',current_date-1,100 from clients; insert into invoice_lines(invoice_id,lot_id,description,qty,unit_price_xof) select i.id,l.id,'other',1,100 from invoices i,lots l where i.number='LATE' and l.lot_number='T'; set role authenticated",
+  );
+  assert.equal((await snap())[0].sales[0].eligible, false);
+  await run(
+    "reset role; update invoices set status='annulee' where number='LATE'; update clients set active=false; set role authenticated",
+  );
+  assert.equal((await snap())[0].sales[0].uniqueClient, false);
+  assert.equal((await snap())[0].sales[0].eligible, false);
   assert.equal(lots[0].sales[0].receipts[0].amount, 5);
   assert.equal(
     lots.reduce((n, l) => n + l.sales[0].paid, 0),

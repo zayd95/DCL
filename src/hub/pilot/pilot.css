@@ -86,6 +86,10 @@
   max-width: 65%;
 }
 .dp .company select {
+  background: transparent;
+  border: 0;
+  color: #102847;
+  font-family: inherit;
   appearance: none;
   max-width: 100%;
   padding: 10px 25px 10px 0;
@@ -325,4 +329,45 @@
   .dp .twins b {
     font-size: 13px;
   }
+}
+.dp .plan {
+  background: linear-gradient(135deg, #ffffffed, #f1f7ffef);
+  border: 1px solid #ffffffaa;
+  box-shadow: 0 5px 18px #10396309;
+  border-radius: 24px;
+  padding: 12px 17px 6px;
+  color: #102847;
+}
+.dp .plan article {
+  border-top: 1px solid #143e701a;
+  padding-top: 13px;
+  margin-top: 10px;
+}
+.dp .plan strong {
+  font-size: 16px;
+}
+.dp .plan .figure {
+  font-weight: 750;
+  font-size: 22px;
+  letter-spacing: -0.5px;
+  margin: 3px 0;
+}
+.dp .plan small {
+  font-size: 12px;
+  letter-spacing: 0;
+  font-weight: 500;
+  color: #465e78;
+}
+.dp .plan article .line {
+  align-items: start;
+  flex-wrap: wrap;
+}
+.dp .plan details[open] {
+  width: 100%;
+}
+.dp .plan button,
+.dp .plan summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
 }

@@ -24,7 +24,65 @@ const review = {
 const seed: Lot[] = [
   {
     ...common,
+    id: '5',
+    productId: 'BF',
+    product: 'Buffle désossé · 20 kg',
+    lot: 'BF-53',
+    container: 'DEMO 405',
+    invoice: 'DEMO-105',
+    stock: 120,
+    received: 220,
+    expiry: day(3),
+    reviews: [{ ...review, payer: 'BOXUS', expected: 220, fees: 440000 }],
+    sales: [
+      {
+        ref: 'FV-021',
+        client: 'Hôtel Démo',
+        clientId: 'hd',
+        uniqueClient: true,
+        eligible: true,
+        settled: true,
+        issued: day(-6),
+        due: day(-2),
+        qty: 80,
+        amount: 5600000,
+        paid: 5600000,
+        receipts: [
+          {
+            date: day(-3),
+            ref: 'DEMO-R4',
+            method: 'virement',
+            amount: 5600000,
+          },
+        ],
+      },
+      {
+        ref: 'FV-022',
+        client: 'Cuisine Démo',
+        clientId: 'cu',
+        uniqueClient: true,
+        eligible: false,
+        settled: true,
+        issued: day(-5),
+        due: day(-3),
+        qty: 20,
+        amount: 1100000,
+        paid: 1100000,
+        receipts: [
+          {
+            date: day(-4),
+            ref: 'DEMO-R5',
+            method: 'virement',
+            amount: 1100000,
+          },
+        ],
+      },
+    ],
+  },
+  {
+    ...common,
     id: '1',
+    productId: 'BF',
     product: 'Buffle désossé · 20 kg',
     container: 'DEMO 401',
     lot: 'BF-41',
@@ -33,6 +91,8 @@ const seed: Lot[] = [
     sales: [
       {
         ref: 'FV-008',
+        uniqueClient: true,
+        clientId: 'mc',
         client: 'Marché Démo',
         amount: 44000000,
         qty: 625,
@@ -49,6 +109,8 @@ const seed: Lot[] = [
       },
       {
         ref: 'FV-013',
+        uniqueClient: true,
+        clientId: 'cd',
         client: 'Comptoir Démo',
         amount: 19800000,
         qty: 275,
@@ -80,6 +142,8 @@ const seed: Lot[] = [
     sales: [
       {
         ref: 'FV-011',
+        uniqueClient: true,
+        clientId: 'cu',
         client: 'Cuisine Démo',
         amount: 36000000,
         qty: 600,

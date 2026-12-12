@@ -13,6 +13,8 @@ export function Pilot({ profile }: { profile: Profile }) {
     fail(false);
     try {
       const data = await rpc<Lot[]>('pilot_snapshot', {});
+      if (data.some((l) => !l.productId))
+        throw new Error('Migration 20 requise');
       if (request.current === id) show(data);
     } catch {
       if (request.current === id) fail(true);
@@ -40,8 +42,8 @@ export function Pilot({ profile }: { profile: Profile }) {
   if (error)
     return (
       <p role="alert">
-        Pilotage indisponible. Vérifiez la connexion, les droits et la migration
-        19. <button onClick={reload}>Réessayer</button>
+        Pilotage indisponible. Vérifiez la connexion, les droits et les
+        migrations 19 et 20. <button onClick={reload}>Réessayer</button>
       </p>
     );
   if (!lots) return <p>Rapprochement en cours…</p>;

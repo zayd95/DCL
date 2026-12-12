@@ -1,3 +1,4 @@
+import { DecisionPlan } from "./DecisionPlan";
 import { priorities } from './model';
 import React, { useMemo, useState } from 'react';
 import { ChevronRight, ArrowLeft, Copy, RefreshCw, Search, Download, Check, ChevronDown } from 'lucide-react';
@@ -204,6 +205,7 @@ export function Board(props: Props) {
           </div>
         </div>
       </div>
+      <DecisionPlan rows={rows} history={all} today={today} open={open} />
       <details className="note">
         <summary>Comment lire ces chiffres ?</summary>
         Ventes enregistrées sur les lots propres, toutes dates confondues.
@@ -361,7 +363,7 @@ function Detail({
         {l.landed &&
         l.stock > 0 &&
         !l.variance &&
-        (l.days === null || l.days >= 0) ? (
+        (l.days === null || l.days > 0) ? (
           <>
             <label>
               Prix proposé par {l.unit} (FCFA)
@@ -383,7 +385,7 @@ function Detail({
           </>
         ) : (
           <p className="note">
-            Simulation disponible sur stock positif, DLC non dépassée, coût
+            Simulation disponible sur stock positif, DLC future si renseignée, coût
             renseigné, dossier complété et quantités rapprochées.
           </p>
         )}
@@ -422,7 +424,7 @@ function Detail({
                 )}
               </details>
             )}
-            {s.paid !== null && s.paid < s.amount && (
+            {s.uniqueClient && l.paid !== null && s.paid !== null && s.paid < s.amount && (
               <div className="pbar">
                 <button
                   onClick={() => {
@@ -677,7 +679,7 @@ function Brief({
           <div className="actions">
             {tab === 0
               ? customers.map((c) => (
-                  <button key={c.client} onClick={() => open(c.id)}>
+                  <button key={c.key} onClick={() => open(c.id)}>
                     <span>
                       <b>{c.client}</b>
                       {c.refs.size} fact. · depuis le {fr(c.oldest)}
