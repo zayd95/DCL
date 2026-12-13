@@ -236,8 +236,12 @@ export async function commercialReply(
       today,
       q.product,
     );
-  const book = await read<Snapshot>('rep_snapshot', {});
-  if (q.kind !== 'brief') return accountAnswer(q, book, today);
+  if (q.kind !== 'brief')
+    return accountAnswer(q, await read<Snapshot>('rep_snapshot', {}), today);
+  const [book, lots] = await Promise.all([
+    read<Snapshot>('rep_snapshot', {}),
+    read<Lot[]>('pilot_snapshot', {}).catch(() => null),
+  ]);
   const reps = book.accounts.map((a) => summary(a, book.events, today));
   const late = reps.filter((r) => r.late > 0).sort((a, b) => b.late - a.late);
   const held = reps
@@ -276,9 +280,8 @@ export async function commercialReply(
     );
   if (late.length > 3 || held.length > 3)
     lines.push('Trois premières priorités par catégorie.');
-  try {
-    lines.push(salesLeads(await read<Lot[]>('pilot_snapshot', {}), today));
-  } catch {
+  if (lots) lines.push(salesLeads(lots, today));
+  else {
     lines.push('Ventes directes indisponibles. Réessaie « À qui vendre ? ».');
   }
   lines.push(

@@ -107,7 +107,25 @@ export async function localStatement(
     throw Error(
       'Devise à vérifier. Le rapprochement accepte uniquement des crédits en FCFA.',
     );
-  if ((raw.match(/^### Feuille /gm) || []).length > 1) return null;
+  const sheets = raw
+    .split(/^### Feuille « .*? »\r?\n/gm)
+    .filter((s) => s.trim());
+  if (sheets.length > 1) {
+    const tables: Receipt[][] = [];
+    for (const [i, content] of sheets.entries()) {
+      const entries = await readSheet(
+        content,
+        file.name + ' · feuille ' + (i + 1),
+      );
+      if (!entries) return null;
+      tables.push(entries);
+    }
+    return tables.flat();
+  }
+  return readSheet(raw, file.name);
+}
+
+async function readSheet(raw: string, name: string): Promise<Receipt[] | null> {
   const x = await import('xlsx');
   const csv = raw.replace(/^### Feuille .*?\r?\n/, '');
   const wb = x.read(csv, { type: 'string', raw: true });
@@ -121,7 +139,7 @@ export async function localStatement(
   let date = -1,
     ref = -1,
     credit = -1;
-  for (const row of rows) {
+  for (const [index, row] of rows.entries()) {
     const fields = row.map((v) =>
       plain(String(v))
         .replace(/[^a-z0-9]+/g, ' ')
@@ -156,18 +174,30 @@ export async function localStatement(
         /^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/,
         (_, d, m, y) => y + '-' + m.padStart(2, '0') + '-' + d.padStart(2, '0'),
       );
-    if (!/^\d+$/.test(value)) throw Error(unclear);
-    result.push(
-      line(
-        [iso, String(row[ref] ?? '').trim(), Number(value)],
-        result.length,
-        file.name,
-      ),
-    );
+    if (!/^\d+$/.test(value))
+      throw Error(
+        name + ' · ligne ' + (index + 1) + ' · montant du crédit illisible.',
+      );
+    try {
+      result.push(
+        line(
+          [iso, String(row[ref] ?? '').trim(), Number(value)],
+          result.length,
+          name,
+        ),
+      );
+    } catch {
+      throw Error(
+        name +
+          ' · ligne ' +
+          (index + 1) +
+          ' · vérifier la date et le montant du crédit.',
+      );
+    }
   }
   if (date < 0) return null;
   if (!result.length)
-    throw Error('Aucun crédit exploitable dans ' + file.name + '.');
+    throw Error('Aucun crédit exploitable dans ' + name + '.');
   return result;
 }
 

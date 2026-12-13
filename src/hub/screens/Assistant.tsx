@@ -1,3 +1,6 @@
+import { inspectFiles } from '../brain/documents';
+import { runAgents } from '../brain/agents';
+import { understand, guidance, explainError, localRead, refersToFile, bilingual } from '../brain/language';
 import React, { useEffect, useRef, useState } from 'react';
 import { Sheet, Mic, ArrowUp, Check, X, Camera, Search, Copy, Volume2, RotateCcw, Square } from 'lucide-react';
 import { Document, Invoice, Receive, Cash } from '../icons';
@@ -5,7 +8,7 @@ import { supabase, rpc, type Profile, canSeeFinance } from '../supabase';
 import { prepareFile, MAX_TOTAL, type Attachment } from '../attach';
 import { fcfa, useDocPicker } from '../ui';
 import { commercialReply, salesQuestion } from '../pilot/commercial';
-import { asksAudit, audit, compareFiles, extracted, extraction, localStatement } from '../pilot/chatControl';
+import { asksAudit, audit, compareFiles } from '../pilot/chatControl';
 import { cx as cn } from '../cx';
 
 type FileMeta = Pick<Attachment, 'name' | 'kind' | 'preview'>;
@@ -30,6 +33,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch { return []; }
   });
   const [input, setInput] = useState('');
+  const [stage, setStage] = useState('');
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
@@ -81,7 +85,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
       });
       inputRef.current?.focus();
     } catch (e) {
-      setMessages((m) => [...m, { role: 'model', text: `⚠️ ${(e as Error).message}` }]);
+      setMessages((m) => [...m, { role: 'model', text: `⚠️ ${explainError(e)}` }]);
     } finally {
       setPreparing((n) => n - 1);
     }
@@ -94,7 +98,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
   }, [messages]);
 
   const call = async (body: Record<string, unknown>) => {
-    // Le téléphone n'attend jamais plus de 60 s : au-delà, message clair plutôt qu'un écran figé
+    // Scanned PDFs may take longer than text requests.
     const { data, error } = await supabase.functions.invoke('assistant', { body, timeout: 100000 }).catch(() => ({
       data: null,
       error: new Error("L'assistant met trop de temps à répondre. Réessayez dans un instant."),
@@ -115,50 +119,62 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
   const send = async (text: string, files = pending) => {
     const t = text.trim() || (files.length ? (files.length > 1 ? 'Analyse ces documents.' : 'Analyse ce document.') : '');
     if (!t || busy || preparing) return;
-    const analyse = !!profile.direction && files.length > 0;
-    const commercial = profile.direction && !files.length ? salesQuestion(t) : null;
-    const review = !!profile.direction && !files.length && asksAudit(t);
+    if (files.length > 10) {
+      setMessages(m => [...m, {role:'model', text:'Envoie dix documents maximum par message.'}]);
+      return;
+    }
+    const { query, intent, wolof } = understand(t);
+    const local = files.length > 0 && localRead(t);
+    const agent = profile.direction && !files.length ? intent : undefined;
+    const analyse = local || (!!profile.direction && files.length > 0);
+    const commercial = profile.direction && !files.length ? salesQuestion(query) : null;
+    const review = !!profile.direction && !files.length && asksAudit(query);
+    const privateCheck = analyse || review || !!commercial || !!agent;
     const idx = messages.length;
-    const next: Msg[] = [...messages, { role: 'user', privateCheck: analyse || review || !!commercial, text: t, files: files.length ? files.map(({ name, kind, preview }) => ({ name, kind, preview })) : undefined }];
-    if (files.length) sentFiles.current.set(idx, files);
+    const next: Msg[] = [...messages, { role: 'user', privateCheck, text: t, files: files.length ? files.map(({ name, kind, preview }) => ({ name, kind, preview })) : undefined }];
+    if (files.length) {
+      sentFiles.current.clear();
+      sentFiles.current.set(idx, files);
+    }
+    setStage(files.length ? 'Lecture des documents…' : '');
     setMessages(next);
     setInput('');
     setPending([]);
     setBusy(true);
     try {
-      if (review || analyse || commercial) {
-        const answer = (text: string) => setMessages(m => [...m, { role: 'model', privateCheck: true, text }]);
+      if (review || analyse || commercial || agent) {
+        const answer = (text: string) => setMessages(m => [...m, { role: 'model', privateCheck: true, text: wolof ? bilingual(text) : text }]);
+        if (agent) return answer(await runAgents(agent, rpc));
+        if (local) {
+          const {transcribe} = await import('../brain/reader');
+          return answer(await transcribe(files,setStage));
+        }
         if (commercial) return answer(await commercialReply(commercial, rpc));
         if (review) return answer(await audit(rpc));
-        if (files.length > 10) throw Error('Envoie dix documents maximum par message.');
-        const tables = await Promise.all(files.map(localStatement));
-        if (tables.every(x => x !== null)) return answer(await compareFiles(tables, rpc));
-        if (tables.some(Boolean)) throw Error('Envoie les tableaux de crédits séparément des autres formats.');
-        const res = await call({ messages: [{role: 'user', text: t + '\n' + extraction,
-          files: files.map(({name,mime,data})=>({name,mime,data}))}] });
-        const credits = extracted(res.reply,files);
-        if (credits) return answer(await compareFiles(credits,rpc,true));
-        if (/relev[eé]|rapproch|extrait bancaire/i.test(t+' '+files.map(f=>f.name).join(' '))) {
-          return answer('Rapprochement non effectué. Je n’ai pas pu extraire les crédits de façon fiable. Essaie un export Excel ou CSV.');
-        }
+        const checked = await inspectFiles(files, t, call, (tables,ai) => compareFiles(tables,rpc,ai), setStage);
+        if ('privateText' in checked) return answer(checked.privateText!);
+        const res = checked.result;
         // Keep the ordinary conversation and its follow-up questions for non-statements.
         setMessages(m => [...m.map((item, i) => i === idx ? {...item, privateCheck: false} : item),
           {role:'model', text:res.reply, action:res.pending_action}]);
         return;
       }
-      // Les 2 derniers envois de fichiers restent joints : on peut poser des questions de suite sur le dossier
-      const withFiles = new Set([...sentFiles.current.keys()].filter((k) => k < next.length && !next[k].privateCheck).sort((a, b) => b - a).slice(0, 2));
+      // Only attach the current file or the last one on explicit follow-ups.
+      const withFiles = new Set([...sentFiles.current.keys()].filter(k =>
+        k === idx || (refersToFile(t) && next[k] && !next[k].privateCheck && idx-k<=14)));
       const history = next.map((m, i) => ({ m, i })).filter(({ m }) => !m.privateCheck && !m.text.startsWith('⚠️')).slice(-16)
         .map(({ m, i }) => ({
           role: m.role,
           text: m.files && !withFiles.has(i) ? `${m.text}\n[Pièces jointes déjà analysées : ${m.files.map((f) => f.name).join(', ')}]` : m.text,
           files: withFiles.has(i) ? sentFiles.current.get(i)!.map(({ name, mime, data }) => ({ name, mime, data })) : undefined,
         }));
+      history[history.length-1].text = guidance(history[history.length-1].text);
       const res = await call({ messages: history });
       setMessages((m) => [...m, { role: 'model', text: res.reply, action: res.pending_action }]);
     } catch (e) {
-      setMessages((m) => [...m, { role: 'model', privateCheck: analyse || review || !!commercial, text: `⚠️ ${(e as Error).message}` }]);
+      setMessages((m) => [...m, { role: 'model', privateCheck, text: `⚠️ ${explainError(e)}` }]);
     } finally {
+      setStage('');
       setBusy(false);
     }
   };
@@ -172,8 +188,9 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
       const res = await call({ action_id: action.id, decision });
       setMessages((m) => [...m, { role: 'model', text: res.reply }]);
     } catch (e) {
-      setMessages((m) => [...m, { role: 'model', text: `⚠️ ${(e as Error).message}` }]);
+      setMessages((m) => [...m, { role: 'model', text: `⚠️ ${explainError(e)}` }]);
     } finally {
+      setStage('');
       setBusy(false);
     }
   };
@@ -216,18 +233,14 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
   };
   const retry = () => {
     const lastUser = [...messages].reverse().find((m) => m.role === 'user');
-    if (!lastUser) return;
+    if (!lastUser || pending.length || busy) return;
     if (lastUser.files?.length) {
       const original = sentFiles.current.get(messages.lastIndexOf(lastUser));
       if (original) void send(lastUser.text, original);
       else setMessages(m => [...m, { role: 'model', text: 'Joins à nouveau les documents à vérifier.' }]);
       return;
     }
-    setMessages((m) => {
-      const cut = m.length - 1 - [...m].reverse().findIndex((x) => x.role === 'user');
-      return m.slice(0, cut);
-    });
-    setTimeout(() => send(lastUser.text), 0);
+    void send(lastUser.text, []);
   };
 
   // La zone de saisie grandit avec le texte (jusqu'à ~5 lignes)
@@ -238,14 +251,14 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
     el.style.height = Math.min(el.scrollHeight, 132) + 'px';
   }, [input]);
 
-  const quick = profile.direction ? ['Brief commercial', 'À qui vendre ?', 'Audit'] : finance ? QUICK_FINANCE : QUICK_STOCK;
+  const quick = profile.direction ? ['Brief direction', 'Brief commercial', 'Audit'] : finance ? QUICK_FINANCE : QUICK_STOCK;
   const first = profile.full_name?.split(' ')[0] || '';
 
   return (
     <div className="hub-assistant h-full flex flex-col">
       {messages.length > 0 && (
         <div className="px-5 pt-3 flex justify-end">
-          <button onClick={() => setMessages([])} className="text-caption text-brand font-semibold">Nouvelle conversation</button>
+          <button disabled={busy || preparing > 0} onClick={() => { sentFiles.current.clear(); setPending([]); setMessages([]); setInput(''); }} className="text-caption text-brand font-semibold">Nouvelle conversation</button>
         </div>
       )}
 
@@ -313,7 +326,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
 
             <div className="flex flex-wrap gap-2">
               {quick.map((q) => (
-                <button key={q} onClick={() => send(q)}
+                <button key={q} disabled={!!pending.length || !!preparing} onClick={() => send(q)}
                   className="rounded-full bg-surface-card border border-border-default px-3 py-1.5 text-caption text-text-primary">{q}</button>
               ))}
             </div>
@@ -366,8 +379,8 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
             </div>
           );
         })}
-        {busy && messages[messages.length - 1]?.files && (
-          <p className="text-caption text-text-muted px-1">Lecture des documents…</p>
+        {busy && stage && (
+          <p className="text-caption text-text-muted px-1" role="status">{stage}</p>
         )}
         {busy && (
           <div className="flex items-center gap-1 bg-surface-card rounded-[20px] rounded-bl-md px-4 py-3.5 w-fit shadow-sm" aria-label="DEPOTEK réfléchit">
@@ -378,10 +391,10 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
       </div>
 
       {picker.element}
-      {messages.length > 0 && !busy && (
+      {messages.length > 0 && !busy && !pending.length && !preparing && (
         <div className="flex gap-2 overflow-x-auto px-3 pb-2 no-scrollbar">
           {quick.map((q) => (
-            <button key={q} onClick={() => send(q)}
+            <button key={q} disabled={!!pending.length || !!preparing} onClick={() => send(q)}
               className="shrink-0 rounded-full bg-surface-card border border-border-default px-3 py-1.5 text-caption text-text-primary">{q}</button>
           ))}
         </div>
@@ -416,7 +429,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
           <textarea ref={inputRef} value={input} rows={1}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); send(input); } }}
-            placeholder={listening ? 'Je vous écoute…' : pending.length ? 'Que dois-je en faire ? (facultatif)' : profile.direction ? 'Message ou relevé…' : 'Message à DEPOTEK'}
+            placeholder={listening ? 'Je vous écoute…' : pending.length ? 'Analyse auto ou « OCR » en local' : profile.direction ? 'Français, wolof ou document…' : 'Message à DEPOTEK'}
             enterKeyHint="send"
             className="flex-1 min-w-0 resize-none bg-transparent px-1.5 py-[7px] text-[16px] leading-[22px] text-text-primary placeholder:text-text-muted focus:outline-none" />
           {(input.trim() || pending.length > 0) && !listening ? (

@@ -67,3 +67,22 @@ Après les migrations 19 à 22, le mode Direction reste désactivé tant que la 
 Pour la direction, « Brief commercial » combine les trois plus gros retards, les trois plus gros volumes confiés à vérifier et jusqu’à trois pistes de vente directe. « À qui vendre du poulet ? » filtre les produits par texte. Priorité aux DLC les plus proches, une piste par société, produit et unité. Les achats soldés des 90 derniers jours servent à identifier le plus gros acheteur éligible en volume. Les noms de société reposent sur les déclarations de lot. Vérifier la demande et la compensation des chèques.
 
 « Compte commercial Moussa » ou « Moussa veut 50 cartons à 15 000 F le carton » utilise le nom complet enregistré et le plafond du journal. La simulation porte sur le compte, sans réservation de stock ni validation de crédit. Ces requêtes reconnues sont calculées à la demande dans le navigateur et exclues de l’historique persistant et du contexte du modèle.
+
+## Phase 1 · Assistant de direction
+
+Dans Assistant, « Brief direction » lance trois calculs en lecture seule sur deux instantanés chargés en parallèle. Un échec de lecture est signalé, sans remplacer les données manquantes par des zéros. Les résultats restent hors de l’historique persistant du chat. Le classement porte sur le groupe. Le rattachement à une société dépend des revues de lots.
+
+- « Réassort » cherche au moins trois jours d’achat soldés sur 180 jours, pour le même client, propriétaire, produit et unité. Il exclut les intervalles éloignés de plus de 50 % de la médiane arrondie, les cycles dépassés de plus d’un intervalle, les clients inéligibles et les produits sans stock vérifié. Horizon de sept jours. C’est une estimation à confirmer auprès du client.
+- « Exposition commerciale » classe les soldes augmentés des cartons confiés au prix de sortie. Les avances sont déduites sur chaque compte, sans compensation entre commerciaux. Les chèques sont encore comptés à la saisie.
+- « Marge et DLC » classe les lots en cartons à échéance dans les 30 jours selon la marge brute estimée au rythme quotidien nécessaire pour les écouler. Prix médian des ventes directes soldées du lot sur 90 jours, coût rendu avec frais déclarés. La demande réelle, les autres charges et la qualité du stock restent à vérifier.
+
+### Lecture de documents
+
+Joindre puis envoyer pour l’analyse habituelle. Les exports de crédits reconnus sont traités sur l’appareil, y compris les classeurs à plusieurs feuilles compatibles. Les autres fichiers peuvent être transmis au service IA existant. En cas de panne réseau sur les images et PDF, l’assistant tente une transcription locale si les ressources sont accessibles. Pour demander uniquement une transcription locale, joindre le fichier et écrire « OCR ». Le lecteur utilise le texte PDF, puis Tesseract français sur les pages sans texte exploitable. Maximum de 40 pages PDF par fichier, six scans par envoi et 12 000 caractères affichés. Aucun chiffre OCR ne valide un paiement.
+
+Le chat accepte des formulations courantes en wolof ou mixtes (« Lan laa war a jaay tey ? », « Moussa dafa bëgg 50 karton ci 15 000 F »). Les calculs reconnus utilisent des règles et des libellés bilingues. Les autres demandes passent par le modèle configuré. La dictée dépend du navigateur. Les commandes ne déclenchent aucune relance externe.
+
+### Phases suivantes
+
+2. Validation métier sur corpus anonymisé de relevés et factures, mesure des erreurs OCR, essais avec des locuteurs wolof et mesure des délais réseau sur téléphones réels.
+3. Cycle des chèques, rapprochement bidirectionnel par banque, prévision de trésorerie et comparaison des prévisions aux ventes effectivement réalisées.
