@@ -61,3 +61,9 @@ Après les migrations 19 à 22, le mode Direction reste désactivé tant que la 
 1. Super Admin seul. La migration 22 accepte désormais un propriétaire actif sans CEO. Laisser ceo_id vide jusqu’à vérification du second compte. Le script privé initial pour deux comptes ne doit pas servir au démarrage en solo.
 2. Écrire « Audit » dans Assistant. Vérifier les chèques inscrits et les références manquantes ou répétées sur les 30 derniers jours, puis les soldes, retards, plafonds et invendus actuels. Traitement à la demande, sans envoi ni validation bancaire automatique.
 3. Prochain lot à réaliser — cycle de compensation des chèques personnels et tiers. Ensuite, évaluation sur des scénarios anonymisés, prévisions de trésorerie et suivi des fournisseurs. Aucun accès Gmail dans l’application.
+
+## Intelligence commerciale dans Assistant
+
+Pour la direction, « Brief commercial » combine les trois plus gros retards, les trois plus gros volumes confiés à vérifier et jusqu’à trois pistes de vente directe. « À qui vendre du poulet ? » filtre les produits par texte. Priorité aux DLC les plus proches, une piste par société, produit et unité. Les achats soldés des 90 derniers jours servent à identifier le plus gros acheteur éligible en volume. Les noms de société reposent sur les déclarations de lot. Vérifier la demande et la compensation des chèques.
+
+« Compte commercial Moussa » ou « Moussa veut 50 cartons à 15 000 F le carton » utilise le nom complet enregistré et le plafond du journal. La simulation porte sur le compte, sans réservation de stock ni validation de crédit. Ces requêtes reconnues sont calculées à la demande dans le navigateur et exclues de l’historique persistant et du contexte du modèle.

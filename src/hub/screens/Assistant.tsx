@@ -4,6 +4,7 @@ import { Document, Invoice, Receive, Cash } from '../icons';
 import { supabase, rpc, type Profile, canSeeFinance } from '../supabase';
 import { prepareFile, MAX_TOTAL, type Attachment } from '../attach';
 import { fcfa, useDocPicker } from '../ui';
+import { commercialReply, salesQuestion } from '../pilot/commercial';
 import { asksAudit, audit, compareFiles, extracted, extraction, localStatement } from '../pilot/chatControl';
 import { cx as cn } from '../cx';
 
@@ -115,17 +116,19 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
     const t = text.trim() || (files.length ? (files.length > 1 ? 'Analyse ces documents.' : 'Analyse ce document.') : '');
     if (!t || busy || preparing) return;
     const analyse = !!profile.direction && files.length > 0;
+    const commercial = profile.direction && !files.length ? salesQuestion(t) : null;
     const review = !!profile.direction && !files.length && asksAudit(t);
     const idx = messages.length;
-    const next: Msg[] = [...messages, { role: 'user', privateCheck: analyse || review, text: t, files: files.length ? files.map(({ name, kind, preview }) => ({ name, kind, preview })) : undefined }];
+    const next: Msg[] = [...messages, { role: 'user', privateCheck: analyse || review || !!commercial, text: t, files: files.length ? files.map(({ name, kind, preview }) => ({ name, kind, preview })) : undefined }];
     if (files.length) sentFiles.current.set(idx, files);
     setMessages(next);
     setInput('');
     setPending([]);
     setBusy(true);
     try {
-      if (review || analyse) {
+      if (review || analyse || commercial) {
         const answer = (text: string) => setMessages(m => [...m, { role: 'model', privateCheck: true, text }]);
+        if (commercial) return answer(await commercialReply(commercial, rpc));
         if (review) return answer(await audit(rpc));
         if (files.length > 10) throw Error('Envoie dix documents maximum par message.');
         const tables = await Promise.all(files.map(localStatement));
@@ -154,7 +157,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
       const res = await call({ messages: history });
       setMessages((m) => [...m, { role: 'model', text: res.reply, action: res.pending_action }]);
     } catch (e) {
-      setMessages((m) => [...m, { role: 'model', privateCheck: analyse || review, text: `⚠️ ${(e as Error).message}` }]);
+      setMessages((m) => [...m, { role: 'model', privateCheck: analyse || review || !!commercial, text: `⚠️ ${(e as Error).message}` }]);
     } finally {
       setBusy(false);
     }
@@ -235,7 +238,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
     el.style.height = Math.min(el.scrollHeight, 132) + 'px';
   }, [input]);
 
-  const quick = finance ? QUICK_FINANCE : QUICK_STOCK;
+  const quick = profile.direction ? ['Brief commercial', 'À qui vendre ?', 'Audit'] : finance ? QUICK_FINANCE : QUICK_STOCK;
   const first = profile.full_name?.split(' ')[0] || '';
 
   return (

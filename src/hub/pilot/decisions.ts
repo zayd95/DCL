@@ -15,7 +15,7 @@ type Decision = {
 type Buyer = { name: string; qty: number; refs: Set<string> };
 
 // Only use settled invoices. A rounded share of a partially paid invoice can look settled.
-function buyers(history: Result[], today: string) {
+export function buyers(history: Result[], today: string) {
   const byProduct = new Map<string, Map<string, Buyer>>();
   for (const l of history) {
     if (!l.productId || !l.review || l.paid === null || l.variance) continue;
@@ -23,6 +23,7 @@ function buyers(history: Result[], today: string) {
     const pool = byProduct.get(key) ?? new Map<string, Buyer>();
     for (const s of l.sales) {
       if (
+        s.commercial ||
         !s.clientId ||
         !s.eligible ||
         !s.uniqueClient ||
