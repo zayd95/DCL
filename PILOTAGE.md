@@ -98,3 +98,7 @@ Avec un profil de direction, joindre les pièces d’un même dossier puis écri
 - Guides disponibles dans le chat en tapant « Cycle conteneur », « Contrôle traite », « Écart CA banque » ou « Rapprocher deux sociétés ».
 
 La validation des soldes actuels, l’inventaire physique, les écritures en miroir et la compensation bancaire nécessitent des preuves complémentaires. Aucune connexion bancaire ou certification automatique.
+
+### Contrôle sans pièce jointe
+
+En direction, « Contrôle dossier » utilise les lots visibles de pilot_snapshot et les priorités de Pilotage. « Vérifie le lot L-01 » cible un lot. « Contrôle dossier ODS » recherche une correspondance exacte parmi propriétaire déclaré, fournisseur, facture fournisseur, lot et conteneur. Les montants portent sur les ventes de la sélection. Le solde global reste masqué si une affectation est incertaine. Les cartons encore confiés restent séparés des ventes. Aucun accès à Gmail ou à la banque, aucune écriture ni transmission au modèle distant. « Audit » reste le contrôle complémentaire des encaissements sur 30 jours et des comptes commerciaux.

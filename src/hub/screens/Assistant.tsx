@@ -1,3 +1,4 @@
+import { internalRequest, internalReply } from '../brain/internal';
 import { asksTrade, tradeFiles, tradeGuide } from '../brain/trade';
 import { inspectFiles } from '../brain/documents';
 import { runAgents } from '../brain/agents';
@@ -125,6 +126,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
       return;
     }
     const { query, intent, wolof } = understand(t);
+    const internal = profile.direction && !files.length ? internalRequest(t) : null;
     const guide = profile.direction && !files.length ? tradeGuide(t) : null;
     const dossier = !!profile.direction && files.length > 0 && asksTrade(t);
     const local = files.length > 0 && localRead(t);
@@ -132,7 +134,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
     const analyse = local || (!!profile.direction && files.length > 0);
     const commercial = profile.direction && !files.length ? salesQuestion(query) : null;
     const review = !!profile.direction && !files.length && asksAudit(query);
-    const privateCheck = !!guide || analyse || review || !!commercial || !!agent;
+    const privateCheck = !!internal || !!guide || analyse || review || !!commercial || !!agent;
     const idx = messages.length;
     const next: Msg[] = [...messages, { role: 'user', privateCheck, text: t, files: files.length ? files.map(({ name, kind, preview }) => ({ name, kind, preview })) : undefined }];
     if (files.length) {
@@ -147,6 +149,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
     try {
       if (privateCheck) {
         const answer = (text: string) => setMessages(m => [...m, { role: 'model', privateCheck: true, text: wolof ? bilingual(text) : text }]);
+        if (internal) return answer(await internalReply(internal, rpc));
         if (guide) return answer(guide);
         if (dossier) return answer(await tradeFiles(files,setStage));
         if (agent) return answer(await runAgents(agent, rpc));
@@ -323,7 +326,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
                   <Camera size={18} className="text-brand mt-0.5 shrink-0" />
                   <span>
                     <span className="block text-caption font-semibold text-text-primary">Documents et dossiers</span>
-                    <span className="block text-caption text-text-muted">{profile.direction ? 'Joignez un relevé pour vérifier les encaissements du groupe.' : 'Factures, bons de livraison, reçus, Excel'}</span>
+                    <span className="block text-caption text-text-muted">{profile.direction ? 'Sans fichier, écrivez « Contrôle dossier » dans le chat.' : 'Factures, bons de livraison, reçus, Excel'}</span>
                   </span>
                 </button>
               </div>

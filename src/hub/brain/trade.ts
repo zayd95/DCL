@@ -37,8 +37,6 @@ export function tradeGuide(s: string) {
     )
   )
     return 'Rapprocher les deux journaux par facture, lot, bon de livraison et paiement. Identifier séparément importateur, propriétaire, payeur et bénéficiaire. Conserver la dette et la créance en miroir. En consolidation, ne compter qu’une fois la vente externe. Aucun rapprochement sur le seul montant.';
-  if (asksTrade(s))
-    return 'Joins les pièces du même dossier et écris « Contrôle dossier ». Je vérifierai les références et les montants localement, sans écriture.';
   return null;
 }
 
