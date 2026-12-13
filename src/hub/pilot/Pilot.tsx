@@ -1,5 +1,3 @@
-import { Agents } from './Agents';
-import { Direction } from './Direction';
 import React, { useEffect, useState, useRef } from 'react';
 import { rpc, type Profile } from '../supabase';
 import { useNav } from '../nav';
@@ -50,17 +48,11 @@ export function Pilot({ profile }: { profile: Profile }) {
     );
   if (!lots) return <p>Rapprochement en cours…</p>;
   return (
-    <>
-      {profile.direction && (
-        <Direction key={profile.id} role={profile.direction} />
-      )}
-      {profile.direction && <Agents key={profile.id} />}
-      <Board
-        lots={lots}
-        reload={reload}
-        save={['admin', 'cfo'].includes(profile.role) ? save : undefined}
-        collect={(client) => openOp('encaissement', { client })}
-      />
-    </>
+    <Board
+      lots={lots}
+      reload={reload}
+      save={['admin', 'cfo'].includes(profile.role) ? save : undefined}
+      collect={(client) => openOp('encaissement', { client })}
+    />
   );
 }

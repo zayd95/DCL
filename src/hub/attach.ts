@@ -66,15 +66,18 @@ export async function prepareFile(file: File): Promise<Attachment> {
   if (/\.(xlsx|xlsm|xls|ods)$/.test(lower)) {
     // Excel → texte CSV, feuille par feuille (bibliothèque chargée seulement quand il le faut)
     const XLSX = await import('xlsx');
-    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
-    const text = wb.SheetNames.map((s) => `### Feuille « ${s} »\n${XLSX.utils.sheet_to_csv(wb.Sheets[s], { blankrows: false })}`)
-      .join('\n\n').slice(0, 400_000);
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true, dateNF: "yyyy-mm-dd" });
+    const text = wb.SheetNames.map((s) => `### Feuille « ${s} »\n${XLSX.utils.sheet_to_csv(wb.Sheets[s], { blankrows: false, dateNF: "yyyy-mm-dd" })}`)
+      .join('\n\n');
+    if (text.length > 400_000) throw Error('Fichier trop long. Envoie-le en plusieurs parties.');
     const data = textToBase64(text);
     return { name, mime: 'text/plain', data, kind: 'table', size: data.length };
   }
 
   if (file.type.startsWith('text/') || /\.(csv|txt|tsv|json)$/.test(lower)) {
-    const data = textToBase64((await file.text()).slice(0, 400_000));
+    const text = await file.text();
+    if (text.length > 400_000) throw Error('Fichier trop long. Envoie-le en plusieurs parties.');
+    const data = textToBase64(text);
     return { name, mime: 'text/plain', data, kind: lower.endsWith('.txt') ? 'text' : 'table', size: data.length };
   }
 

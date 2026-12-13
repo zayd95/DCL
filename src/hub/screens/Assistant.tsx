@@ -4,10 +4,11 @@ import { Document, Invoice, Receive, Cash } from '../icons';
 import { supabase, rpc, type Profile, canSeeFinance } from '../supabase';
 import { prepareFile, MAX_TOTAL, type Attachment } from '../attach';
 import { fcfa, useDocPicker } from '../ui';
+import { asksAudit, audit, compareFiles, extracted, extraction, localStatement } from '../pilot/chatControl';
 import { cx as cn } from '../cx';
 
 type FileMeta = Pick<Attachment, 'name' | 'kind' | 'preview'>;
-type Msg = { role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
+type Msg = { privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
 
 // Phrases modèles : elles remplissent la zone de saisie, il suffit d'ajuster et d'envoyer
 const TEMPLATES = [
@@ -87,7 +88,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
   const picker = useDocPicker((f) => void addFile(f), { multiple: true, accept: 'image/*,application/pdf,.csv,.txt,.xlsx,.xls,.ods' });
 
   useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(messages.slice(-40).map((m) => (m.files ? { ...m, files: m.files.map(({ name, kind }) => ({ name, kind })) } : m)))); } catch { /* stockage indisponible */ }
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(messages.filter(m=>!m.privateCheck).slice(-40).map((m) => (m.files ? { ...m, files: m.files.map(({ name, kind }) => ({ name, kind })) } : m)))); } catch { /* stockage indisponible */ }
     if (messages.length) endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
@@ -110,21 +111,41 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
     return data as { reply: string; pending_action?: { id: string; summary: string } };
   };
 
-  const send = async (text: string) => {
-    const files = pending;
+  const send = async (text: string, files = pending) => {
     const t = text.trim() || (files.length ? (files.length > 1 ? 'Analyse ces documents.' : 'Analyse ce document.') : '');
     if (!t || busy || preparing) return;
+    const analyse = !!profile.direction && files.length > 0;
+    const review = !!profile.direction && !files.length && asksAudit(t);
     const idx = messages.length;
-    const next: Msg[] = [...messages, { role: 'user', text: t, files: files.length ? files.map(({ name, kind, preview }) => ({ name, kind, preview })) : undefined }];
+    const next: Msg[] = [...messages, { role: 'user', privateCheck: analyse || review, text: t, files: files.length ? files.map(({ name, kind, preview }) => ({ name, kind, preview })) : undefined }];
     if (files.length) sentFiles.current.set(idx, files);
     setMessages(next);
     setInput('');
     setPending([]);
     setBusy(true);
     try {
+      if (review || analyse) {
+        const answer = (text: string) => setMessages(m => [...m, { role: 'model', privateCheck: true, text }]);
+        if (review) return answer(await audit(rpc));
+        if (files.length > 10) throw Error('Envoie dix documents maximum par message.');
+        const tables = await Promise.all(files.map(localStatement));
+        if (tables.every(x => x !== null)) return answer(await compareFiles(tables, rpc));
+        if (tables.some(Boolean)) throw Error('Envoie les tableaux de crédits séparément des autres formats.');
+        const res = await call({ messages: [{role: 'user', text: t + '\n' + extraction,
+          files: files.map(({name,mime,data})=>({name,mime,data}))}] });
+        const credits = extracted(res.reply,files);
+        if (credits) return answer(await compareFiles(credits,rpc,true));
+        if (/relev[eé]|rapproch|extrait bancaire/i.test(t+' '+files.map(f=>f.name).join(' '))) {
+          return answer('Rapprochement non effectué. Je n’ai pas pu extraire les crédits de façon fiable. Essaie un export Excel ou CSV.');
+        }
+        // Keep the ordinary conversation and its follow-up questions for non-statements.
+        setMessages(m => [...m.map((item, i) => i === idx ? {...item, privateCheck: false} : item),
+          {role:'model', text:res.reply, action:res.pending_action}]);
+        return;
+      }
       // Les 2 derniers envois de fichiers restent joints : on peut poser des questions de suite sur le dossier
-      const withFiles = new Set([...sentFiles.current.keys()].filter((k) => k < next.length).sort((a, b) => b - a).slice(0, 2));
-      const history = next.map((m, i) => ({ m, i })).filter(({ m }) => !m.text.startsWith('⚠️')).slice(-16)
+      const withFiles = new Set([...sentFiles.current.keys()].filter((k) => k < next.length && !next[k].privateCheck).sort((a, b) => b - a).slice(0, 2));
+      const history = next.map((m, i) => ({ m, i })).filter(({ m }) => !m.privateCheck && !m.text.startsWith('⚠️')).slice(-16)
         .map(({ m, i }) => ({
           role: m.role,
           text: m.files && !withFiles.has(i) ? `${m.text}\n[Pièces jointes déjà analysées : ${m.files.map((f) => f.name).join(', ')}]` : m.text,
@@ -133,7 +154,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
       const res = await call({ messages: history });
       setMessages((m) => [...m, { role: 'model', text: res.reply, action: res.pending_action }]);
     } catch (e) {
-      setMessages((m) => [...m, { role: 'model', text: `⚠️ ${(e as Error).message}` }]);
+      setMessages((m) => [...m, { role: 'model', privateCheck: analyse || review, text: `⚠️ ${(e as Error).message}` }]);
     } finally {
       setBusy(false);
     }
@@ -193,6 +214,12 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
   const retry = () => {
     const lastUser = [...messages].reverse().find((m) => m.role === 'user');
     if (!lastUser) return;
+    if (lastUser.files?.length) {
+      const original = sentFiles.current.get(messages.lastIndexOf(lastUser));
+      if (original) void send(lastUser.text, original);
+      else setMessages(m => [...m, { role: 'model', text: 'Joins à nouveau les documents à vérifier.' }]);
+      return;
+    }
     setMessages((m) => {
       const cut = m.length - 1 - [...m].reverse().findIndex((x) => x.role === 'user');
       return m.slice(0, cut);
@@ -275,7 +302,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
                   <Camera size={18} className="text-brand mt-0.5 shrink-0" />
                   <span>
                     <span className="block text-caption font-semibold text-text-primary">Documents et dossiers</span>
-                    <span className="block text-caption text-text-muted">Factures, bons de livraison, reçus, relevés, Excel : je lis, je résume et je saisis pour vous</span>
+                    <span className="block text-caption text-text-muted">{profile.direction ? 'Joignez un relevé pour vérifier les encaissements du groupe.' : 'Factures, bons de livraison, reçus, Excel'}</span>
                   </span>
                 </button>
               </div>
@@ -386,7 +413,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
           <textarea ref={inputRef} value={input} rows={1}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); send(input); } }}
-            placeholder={listening ? 'Je vous écoute…' : pending.length ? 'Que dois-je en faire ? (facultatif)' : 'Message à DEPOTEK'}
+            placeholder={listening ? 'Je vous écoute…' : pending.length ? 'Que dois-je en faire ? (facultatif)' : profile.direction ? 'Message ou relevé…' : 'Message à DEPOTEK'}
             enterKeyHint="send"
             className="flex-1 min-w-0 resize-none bg-transparent px-1.5 py-[7px] text-[16px] leading-[22px] text-text-primary placeholder:text-text-muted focus:outline-none" />
           {(input.trim() || pending.length > 0) && !listening ? (
