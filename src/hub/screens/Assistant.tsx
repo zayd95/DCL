@@ -1,3 +1,4 @@
+import { asksTrade, tradeFiles, tradeGuide } from '../brain/trade';
 import { inspectFiles } from '../brain/documents';
 import { runAgents } from '../brain/agents';
 import { understand, guidance, explainError, localRead, refersToFile, bilingual } from '../brain/language';
@@ -124,12 +125,14 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
       return;
     }
     const { query, intent, wolof } = understand(t);
+    const guide = profile.direction && !files.length ? tradeGuide(t) : null;
+    const dossier = !!profile.direction && files.length > 0 && asksTrade(t);
     const local = files.length > 0 && localRead(t);
     const agent = profile.direction && !files.length ? intent : undefined;
     const analyse = local || (!!profile.direction && files.length > 0);
     const commercial = profile.direction && !files.length ? salesQuestion(query) : null;
     const review = !!profile.direction && !files.length && asksAudit(query);
-    const privateCheck = analyse || review || !!commercial || !!agent;
+    const privateCheck = !!guide || analyse || review || !!commercial || !!agent;
     const idx = messages.length;
     const next: Msg[] = [...messages, { role: 'user', privateCheck, text: t, files: files.length ? files.map(({ name, kind, preview }) => ({ name, kind, preview })) : undefined }];
     if (files.length) {
@@ -142,8 +145,10 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
     setPending([]);
     setBusy(true);
     try {
-      if (review || analyse || commercial || agent) {
+      if (privateCheck) {
         const answer = (text: string) => setMessages(m => [...m, { role: 'model', privateCheck: true, text: wolof ? bilingual(text) : text }]);
+        if (guide) return answer(guide);
+        if (dossier) return answer(await tradeFiles(files,setStage));
         if (agent) return answer(await runAgents(agent, rpc));
         if (local) {
           const {transcribe} = await import('../brain/reader');
@@ -429,7 +434,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
           <textarea ref={inputRef} value={input} rows={1}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); send(input); } }}
-            placeholder={listening ? 'Je vous écoute…' : pending.length ? 'Analyse auto ou « OCR » en local' : profile.direction ? 'Français, wolof ou document…' : 'Message à DEPOTEK'}
+            placeholder={listening ? 'Je vous écoute…' : pending.length ? (profile.direction ? 'Analyse auto ou « Contrôle dossier »' : 'Analyse auto ou « OCR » en local') : profile.direction ? 'Français, wolof ou document…' : 'Message à DEPOTEK'}
             enterKeyHint="send"
             className="flex-1 min-w-0 resize-none bg-transparent px-1.5 py-[7px] text-[16px] leading-[22px] text-text-primary placeholder:text-text-muted focus:outline-none" />
           {(input.trim() || pending.length > 0) && !listening ? (

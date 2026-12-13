@@ -86,3 +86,15 @@ Le chat accepte des formulations courantes en wolof ou mixtes (« Lan laa war a 
 
 2. Validation métier sur corpus anonymisé de relevés et factures, mesure des erreurs OCR, essais avec des locuteurs wolof et mesure des délais réseau sur téléphones réels.
 3. Cycle des chèques, rapprochement bidirectionnel par banque, prévision de trésorerie et comparaison des prévisions aux ventes effectivement réalisées.
+
+## Phase 2 · Contrôle documentaire
+
+Avec un profil de direction, joindre les pièces d’un même dossier puis écrire « Contrôle dossier ». Cette commande traite les documents sur l’appareil et n’appelle pas le modèle distant. Les règles sont déterministes et les cas de test sont fictifs. Aucun accès à une messagerie, aucune sauvegarde des pièces dans le dépôt, aucune écriture de paiement ou de stock. La lecture automatique habituelle sans cette commande conserve son fonctionnement distinct.
+
+- Les factures d’import au format reconnu sont rapprochées par référence et conteneur, après vérification du calcul du solde en USD. Une divergence empêche de calculer un total fiable. Le solde imprimé peut déjà avoir été réglé.
+- Proforma, connaissement, lettre d’engagement, facture, demande de tirage, traite et confirmation de règlement ont des rôles distincts. Une égalité de montants ne suffit pas pour attribuer une créance ou une livraison. Comparer manuellement sociétés, lots, bénéficiaire, dates, preuve d’aval et paiement final.
+- Sur les états de mouvements compatibles, distinguer lignes de facturation et références FV. Sur un tableau de couverture compatible, recalculer la différence entre chiffre d’affaires HT et crédits commerciaux identifiés par période. Ce contrôle ne certifie pas l’exhaustivité des relevés.
+- Les pièces inconnues restent à contrôler. Limites par pièce du dossier de dix fichiers maximum, six pages OCR, quarante pages PDF et cent mille caractères. Vérifier visuellement les résultats OCR, y compris les scans réorientés.
+- Guides disponibles dans le chat en tapant « Cycle conteneur », « Contrôle traite », « Écart CA banque » ou « Rapprocher deux sociétés ».
+
+La validation des soldes actuels, l’inventaire physique, les écritures en miroir et la compensation bancaire nécessitent des preuves complémentaires. Aucune connexion bancaire ou certification automatique.

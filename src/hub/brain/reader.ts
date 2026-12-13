@@ -4,10 +4,10 @@ import type { Worker } from 'tesseract.js';
 const root = '/ocr-assets/';
 const decode = (data: string) =>
   Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-const limit = 12000;
 export async function transcribe(
   files: Attachment[],
   progress: (s: string) => void,
+  limit = 12000,
 ) {
   let worker: Worker | undefined;
   let scans = 0;
@@ -27,7 +27,31 @@ export async function transcribe(
         workerBlobURL: false,
       });
     }
-    const result = await worker.recognize(image);
+    let result = await worker.recognize(image);
+    // A bank draft is often scanned sideways on a portrait page.
+    if (typeof image !== 'string' && result.data.confidence < 75) {
+      const rotated = document.createElement('canvas');
+      const score = (page: typeof result) =>
+        page.data.confidence +
+        (/lettre de change|avis de domiciliation|échéance|invoice|facture/i.test(
+          page.data.text,
+        )
+          ? 25
+          : 0);
+      for (const angle of [90, -90, 180]) {
+        progress('Vérification du sens de lecture…');
+        rotated.width = angle === 180 ? image.width : image.height;
+        rotated.height = angle === 180 ? image.height : image.width;
+        const ctx = rotated.getContext('2d')!;
+        ctx.translate(rotated.width / 2, rotated.height / 2);
+        ctx.rotate((angle * Math.PI) / 180);
+        ctx.drawImage(image, -image.width / 2, -image.height / 2);
+        const trial = await worker.recognize(rotated);
+        if (score(trial) > score(result)) result = trial;
+        if (score(result) > 92) break;
+      }
+      rotated.width = rotated.height = 0;
+    }
     if (!result.data.text.trim())
       return 'Page illisible. Reprendre la photo à plat, en pleine lumière.';
     return (
