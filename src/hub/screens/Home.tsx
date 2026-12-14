@@ -4,6 +4,7 @@ import { Insights, Invoice, Receive, Cash, Sales } from '../icons';
 import { Avatar } from '../ui';
 import { Pilot } from '../pilot/Pilot';
 import { canSeeFinance, rpc, type Profile } from '../supabase';
+import { flushSync } from 'react-dom';
 import { Inbox } from './Inbox';
 import { Assistant } from './Assistant';
 import './today.css';
@@ -193,12 +194,17 @@ export function Home({
   homeTap: number;
   openJournal: () => void;
 }) {
-  const [view, set] = useState<'today' | 'chat' | 'pilot'>('today');
+  const direct = new URLSearchParams(window.location.search).has('oury');
+  const startVoice = React.useRef<(() => void) | null>(null);
+  const [view, set] = useState<'today' | 'chat' | 'pilot'>(direct ? 'chat' : 'today');
+  const [directOpen, setDirectOpen] = useState(direct);
   const [search, setSearch] = useState('');
   const scroll = React.useRef<HTMLDivElement>(null);
   const finance = canSeeFinance(profile.role) && profile.active !== false;
   const home = view === 'today' || (!finance && view === 'pilot');
   useEffect(() => {
+    if (!homeTap) return;
+    setDirectOpen(false);
     set('today');
     setSearch('');
     if (scroll.current) scroll.current.scrollTop = 0;
@@ -262,7 +268,10 @@ export function Home({
           search={search.trim()}
           profile={profile}
           onCount={onCount}
-          assistant={() => set('chat')}
+          assistant={() => {
+            flushSync(() => { setDirectOpen(false); set('chat'); });
+            startVoice.current?.();
+          }}
         />
       </div>
       {!home && (
@@ -272,11 +281,12 @@ export function Home({
               <ChevronLeft size={21} />
               Accueil
             </button>
-            <b>{view === 'chat' ? 'Assistant' : 'Pilotage'}</b>
+            <b>{view === 'chat' ? 'OURY' : 'Pilotage'}</b>
           </div>
           {view === 'chat' ? (
             <div className="flex-1 min-h-0">
-              <Assistant profile={profile} openTasks={count} />
+              <Assistant key={profile.id} profile={profile} openTasks={count} startVoice={startVoice}
+                active={active} direct={directOpen} onExit={() => {setDirectOpen(false); set('today');}} />
             </div>
           ) : (
             finance && (

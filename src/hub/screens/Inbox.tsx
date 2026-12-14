@@ -269,7 +269,7 @@ export function Inbox({
           label: 'Recevoir',
           run: () => openOp('reception'),
         },
-    { icon: Voice, label: 'Assistant', run: assistant },
+    { icon: Voice, label: 'OURY', run: assistant },
   ];
 
   const current = loadedSearch === search && ready;
@@ -280,7 +280,7 @@ export function Inbox({
       {!search && (
         <div className="today-fast">
           {actions.map(({ icon: Icon, label, run }) => (
-            <button key={label} onClick={run}>
+            <button key={label} aria-label={label === 'OURY' ? 'Parler à OURY, activer le micro' : undefined} onClick={run}>
               <span>
                 <Icon size={26} />
               </span>

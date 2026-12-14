@@ -1,3 +1,5 @@
+import { Oury } from './Oury';
+import { address, briefing, notebook, personality, preferences, priorityRequest, type Preferences } from '../brain/oury';
 import { VoiceSession, spoken, type Phase } from '../brain/voice';
 import { shiftRequest, shiftReply, followUp, countStep, type Draft } from '../brain/shift';
 import { operation, operationReply } from '../brain/operations';
@@ -33,7 +35,23 @@ interface Welcome { sales: string; sub: string; expiring: number; overdue: numbe
 
 
 
-export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTasks?: number }) {
+export function Assistant({ profile, openTasks = 0, startVoice, direct=false, active=true, onExit }: {
+  profile: Profile; openTasks?: number; startVoice?:React.MutableRefObject<(()=>void)|null>;
+  direct?:boolean; active?:boolean; onExit?:()=>void;
+}) {
+  const prefsKey = 'oury.preferences.' + profile.id;
+  const [panel,showPanel] = useState(direct);
+  const [prefs,setPrefs] = useState(()=> {
+    try { return preferences(localStorage.getItem(prefsKey)); } catch { return preferences(null); }
+  });
+  const prefsRef=useRef(prefs);
+  const updatePrefs=(next:Preferences)=>{
+    prefsRef.current=next;
+    setPrefs(next);
+    if(voice.current) voice.current.prefs=next;
+    try { localStorage.setItem(prefsKey, JSON.stringify(next)); } catch { setCaption('Réglages temporaires.'); }
+  };
+  const priorities = useRef<string[]>([]);
   const STORAGE_KEY = 'depotek.assistant.history';
   const [messages, setMessages] = useState<Msg[]>(() => {
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch { return []; }
@@ -49,6 +67,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
   const draft = useRef<Draft | undefined>(undefined);
   const context = useRef<{focus?:'caisse'|'depot';sale?:string}>({});
   const stop = () => {
+    priorities.current=[];
     voice.current?.stop();
     draft.current = undefined;
     context.current = {};
@@ -134,7 +153,8 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
 
   const send = async (text: string, files = pending, byVoice = false) => {
     if (!byVoice && voice.current && voice.current.phase !== 'idle') stop();
-    const t = (byVoice ? text.trim().replace(/[.?!]+$/, '') : text.trim()) || (files.length ? (files.length > 1 ? 'Analyse ces documents.' : 'Analyse ce document.') : '');
+    const original = (byVoice ? text.trim().replace(/[.?!]+$/, '') : text.trim()) || (files.length ? (files.length > 1 ? 'Analyse ces documents.' : 'Analyse ce document.') : '');
+    const t = !files.length ? address(original) || original : original;
     if (!t || busy || preparing) { if (byVoice) stop(); return; }
     if (files.length > 10) {
       setMessages(m => [...m, {role:'model', text:'Envoie dix documents maximum par message.'}]);
@@ -142,6 +162,11 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
     }
     const eligible = !!profile.direction && !files.length;
     const current = eligible ? draft.current : undefined;
+    const note = !files.length && !current ? notebook(t,profile.id) : null;
+    const greeting = !current && !files.length && /^(?:salut|bonjour|hey|oury|ouri|tu es là|tu m.entends|qui es[- ]tu)[?! .]*$/i.test(t);
+    const brief = eligible && !current && priorityRequest(t);
+    const more = eligible && !current && priorities.current.length>0 && /^(?:et )?(?:ensuite|après|la suite|continue|suivant|la suivante)[?!.]*$/i.test(t);
+    if (!more) priorities.current=[];
     const shift = current?.request ?? (eligible ? shiftRequest(t,context.current.focus) : null);
     const revised = eligible && context.current.sale ? followUp(t,context.current.sale) : null;
     draft.current = undefined;
@@ -157,7 +182,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
     const analyse = local || (!!profile.direction && files.length > 0);
     const commercial = profile.direction && !files.length ? salesQuestion(query) : null;
     const review = !!profile.direction && !files.length && asksAudit(query);
-    const privateCheck = vocalHelp || !!shift || !!op || !!internal || !!guide || analyse || review || !!commercial || !!agent;
+    const privateCheck = !!note || greeting || brief || more || vocalHelp || !!shift || !!op || !!internal || !!guide || analyse || review || !!commercial || !!agent;
     const idx = messages.length;
     const next: Msg[] = [...messages, { role: 'user', privateCheck, text: t, files: files.length ? files.map(({ name, kind, preview }) => ({ name, kind, preview })) : undefined }];
     if (files.length) {
@@ -172,6 +197,17 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
     try {
       if (privateCheck) {
         const answer = (text: string) => setMessages(m => [...m, { role: 'model', privateCheck: true, text: wolof ? bilingual(text) : text }]);
+        if (note) return answer(note);
+        if (greeting) return answer('Je suis OURY. Je t’écoute.' + (eligible?' Tu peux me dire « Fais-moi le point ».':''));
+        if (brief || more) {
+          if(brief) {
+            const summary=await briefing(rpc);
+            if(typeof summary==='string') return answer(summary);
+            priorities.current=summary;
+          }
+          const item=priorities.current.shift()!;
+          return answer(item+(priorities.current.length?' Dis « ensuite » pour continuer.':''));
+        }
         if (vocalHelp) return answer('Pour confirmer une opération, utilise le bouton à l’écran. Pour quitter le mode vocal, dis « stop ».');
         if (shift) {
           if (shift.focus === 'cloture') {
@@ -214,7 +250,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
           files: withFiles.has(i) ? sentFiles.current.get(i)!.map(({ name, mime, data }) => ({ name, mime, data })) : undefined,
         }));
       history[history.length-1].text = guidance(history[history.length-1].text) +
-        (byVoice ? '\n[Conversation orale. Réponds en deux ou trois phrases simples, sans tableau. Donne le résultat puis une question utile si nécessaire. Une écriture exige une confirmation à l’écran.]' : '');
+        '\n[' + personality(prefs,byVoice) + ']';
       const res = await call({ messages: history });
       setMessages((m) => [...m, { role: 'model', text: res.reply, action: res.pending_action }]);
     } catch (e) {
@@ -243,12 +279,13 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
   };
 
   turn.current = text => { void send(text, [], true); };
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     const session = new VoiceSession(window, (next,detail) => {
       if (next === 'idle' && !detail) draft.current = undefined;
       setPhase(next);
       setCaption(detail);
     }, text => turn.current(text));
+    session.prefs=prefsRef.current;
     voice.current = session;
     const hide = () => { if(document.hidden) stop(); };
     document.addEventListener('visibilitychange',hide);
@@ -262,8 +299,12 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
     };
   }, [profile.id]);
   useEffect(() => {
+    if(!active){stop();showPanel(false);}
+  },[active]);
+  useEffect(() => {
     const last = messages.at(-1);
     if (!busy && last?.role === 'model' && voice.current?.phase === 'waiting') {
+      if(last.action) showPanel(false);
       voice.current.reply(last.action ? 'Vérifie les détails à l’écran et touche Confirmer ou Annuler.' : last.text,
         !!last.action || last.text.startsWith('⚠️'));
     }
@@ -271,12 +312,20 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
   const listen = () => {
     if(listening) { stop(); return; }
     if(messages.at(-1)?.action && !messages.at(-1)?.action?.state) {
+      showPanel(false);
       setCaption('Confirme ou annule d’abord l’opération à l’écran.');
       return;
     }
-    if(!busy && !preparing && !pending.length) voice.current?.start();
+    if(!busy && !preparing && !pending.length) {
+      showPanel(true);
+      voice.current?.start();
+    }
   };
 
+  React.useLayoutEffect(()=>{
+    if(startVoice) startVoice.current=listen;
+    return ()=>{if(startVoice) startVoice.current=null;};
+  });
   const copy = async (i: number, text: string) => {
     try { await navigator.clipboard.writeText(text.replace(/\*\*/g, '')); setCopied(i); setTimeout(() => setCopied(null), 1500); } catch { /* presse-papiers refusé */ }
   };
@@ -286,7 +335,8 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
     try {
       speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(spoken(text));
-      u.lang = 'fr-FR';
+      u.lang = prefs.lang; u.rate=prefs.rate;
+      u.voice=speechSynthesis.getVoices().find(v=>v.voiceURI===prefs.voice)??null;
       speechSynthesis.speak(u);
     } catch { /* non disponible */ }
   };
@@ -315,6 +365,12 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
 
   return (
     <div className="hub-assistant h-full flex flex-col">
+      {panel && active && <Oury phase={phase} caption={caption} busy={busy}
+        prefs={prefs} change={updatePrefs} interrupt={()=>voice.current?.interrupt()}
+        reply={messages.at(-1)?.role==='model' ? messages.at(-1)!.text : ''}
+        close={()=>{ stop(); showPanel(false); onExit?.(); }}
+        chat={()=>{ voice.current?.stop(); showPanel(false); inputRef.current?.focus(); }}
+        toggle={listen}/>}
       {messages.length > 0 && (
         <div className="px-5 pt-3 flex justify-end">
           <button disabled={busy || preparing > 0} onClick={() => { stop(); sentFiles.current.clear(); setPending([]); setMessages([]); setInput(''); }} className="text-caption text-brand font-semibold">Nouvelle conversation</button>
@@ -360,7 +416,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
             </div>
 
             <div>
-              <p className="text-caption text-text-secondary px-1 pb-2">Micro · envoi et réponse vocale automatiques</p>
+              <p className="text-caption text-text-secondary px-1 pb-2">OURY · envoi et lecture automatiques</p>
               <div className="bg-surface-card rounded-2xl overflow-hidden">
                 {TEMPLATES.map((t, i) => (
                   <button key={t.label} disabled={listening} onClick={() => { setInput(t.text); inputRef.current?.focus(); }}

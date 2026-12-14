@@ -124,3 +124,17 @@ test('Corriger le dernier chiffre et accepter les montants usuels',()=>{
   assert.equal(shiftRequest('Combien avons-nous encaissé hier ?')?.yesterday,true);
   assert.equal(followUp('Et à 15,500 ?', 'Jean veut 5 cartons à 12000'),null);
 });
+test('OURY interruption ignores a cancelled utterance and resumes once',async()=>{
+  const {session,mic,replies,listens,sent}=harness();
+  session.prefs={lang:'wo-SN',voice:'',rate:0.85,style:'Bref'};
+  mic().hear('Oury');mic().onend();session.reply('Test');
+  assert.equal(replies[0].lang,'wo-SN');
+  assert.equal(replies[0].rate,0.85);
+  session.interrupt();
+  replies[0].onend!(null!);
+  await wait();
+  assert.equal(listens(),2);
+  mic().hear('OURY, stop.');mic().onend();
+  assert.deepEqual(sent,['Oury']);
+  assert.equal(session.phase,'idle');
+});

@@ -1,3 +1,4 @@
+import {defaults,type Preferences} from './oury';
 export type Phase = 'idle' | 'listening' | 'waiting' | 'speaking';
 type Recognition = {
   lang: string; interimResults: boolean; continuous: boolean;
@@ -27,6 +28,16 @@ export class VoiceSession {
   private serial=0;
   private timer?:ReturnType<typeof setTimeout>;
   private utterance?:SpeechSynthesisUtterance;
+  prefs: Preferences=defaults;
+  private pausing=false;
+  interrupt() {
+    if(this.phase!=='speaking'||this.pausing) return;
+    ++this.serial;
+    clearTimeout(this.timer);
+    this.host.speechSynthesis.cancel();
+    this.utterance=undefined;
+    this.listen();
+  }
   private last='';
   constructor(private host:VoiceWindow,
     private update:(phase:Phase,caption:string)=>void,
@@ -61,7 +72,7 @@ export class VoiceSession {
     let final='';
     try {
       const mic=this.mic=new SR();
-      mic.lang='fr-FR';
+      mic.lang=this.prefs.lang;
       mic.interimResults=true;
       mic.continuous=false;
       mic.onresult=({results})=>{
@@ -84,7 +95,7 @@ export class VoiceSession {
         clearTimeout(this.timer);
         ++this.serial;
         if(!final) return this.stop('Je n’ai pas bien entendu. Touche le micro pour reprendre.');
-        const cmd=final.toLowerCase().replace(/[.?!]+$/,'').trim();
+        const cmd=final.toLowerCase().replace(/^(oury|ouri)[ ,]+/,'').replace(/[.?!]+$/,'').trim();
         if(/^(stop|arrête|arrête le micro|fin de conversation|merci stop|stoppe|doy na)$/.test(cmd)) return this.stop();
         if(this.last && /^(répète|répète la réponse|redis|répétez)$/.test(cmd)) return this.say(this.last,false);
         this.state('waiting');
@@ -101,12 +112,16 @@ export class VoiceSession {
   private say(text:string,pause:boolean) {
     const id=++this.serial;
     this.last=text;
+    this.pausing=pause;
     this.state('speaking');
     const full=spoken(text);
     const short=full.length>500?full.slice(0,480).replace(/\s+\S*$/,'')+'. La suite est à l’écran.':full;
     try {
       const u=this.utterance=new this.host.SpeechSynthesisUtterance!(short);
-      u.lang='fr-FR';
+      u.lang=this.prefs.lang;
+      u.rate=this.prefs.rate;
+      const selected=this.host.speechSynthesis.getVoices?.().find(v=>v.voiceURI===this.prefs.voice);
+      if(selected) u.voice=selected;
       u.onerror=()=>{ if(id===this.serial) this.stop('Lecture interrompue. La réponse reste à l’écran.'); };
       u.onend=()=>{
         if(id!==this.serial) return;

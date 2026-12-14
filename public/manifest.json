@@ -19,5 +19,6 @@
       "purpose": "any maskable"
     }
   ],
+  "shortcuts": [{"name":"Parler à OURY","short_name":"OURY","url":"./?oury"}],
   "scope": "./"
 }
