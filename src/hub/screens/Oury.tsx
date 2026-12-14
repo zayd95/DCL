@@ -1,12 +1,12 @@
 import React, {useLayoutEffect,useRef,useState,useEffect} from 'react';
-import {X,Mic,MicOff,SlidersHorizontal,MessageCircle,Check,AudioLines} from 'lucide-react';
+import {X,Mic,MicOff,SlidersHorizontal,MessageCircle,Check,ArrowUp} from 'lucide-react';
 import {languages,type Preferences} from '../brain/oury';
 import type {Phase} from '../brain/voice';
 import './oury.css';
 
-export function Oury({phase,caption,reply,busy,close,chat,toggle,prefs,change,interrupt}:{
+export function Oury({phase,caption,reply,busy,close,chat,toggle,prefs,change,advance,manual,setManual}:{
   phase:Phase;caption:string;reply:string;busy:boolean;
-  close:()=>void;chat:()=>void;toggle:()=>void;interrupt:()=>void;
+  close:()=>void;chat:()=>void;toggle:()=>void;advance:()=>void;manual:boolean;setManual:(value:boolean)=>void;
   prefs:Preferences;change:(p:Preferences)=>void;
 }){
   const modal=useRef<HTMLDialogElement>(null);
@@ -28,7 +28,8 @@ export function Oury({phase,caption,reply,busy,close,chat,toggle,prefs,change,in
     return ()=>synth.removeEventListener('voiceschanged',load);
   },[prefs.lang]);
   const speaking=phase==='speaking', idle=phase==='idle';
-  const status=busy?'Un instant…':speaking?'Toucher pour interrompre':phase==='listening'?'Je t’écoute': 'Toucher pour parler';
+  const ready=phase==='review'||(phase==='listening'&&!!caption);
+  const status=ready?'Toucher pour envoyer':busy?'Un instant…':speaking?'Toucher pour interrompre':phase==='listening'?'Je t’écoute': 'Toucher pour parler';
   const toggleSettings=()=>{if(!idle) toggle();show(!settings);};
   return <dialog ref={modal} aria-label="Conversation avec OURY" className="oury" data-phase={phase}
     onCancel={e=>{e.preventDefault();if(settings)show(false);else close();}}>
@@ -39,21 +40,25 @@ export function Oury({phase,caption,reply,busy,close,chat,toggle,prefs,change,in
         <button aria-label={settings?'Terminer les réglages':'Voix et personnalité'} onClick={toggleSettings}>{settings?<Check/>:<SlidersHorizontal/>}</button>
       </header>
       <main>
-        <button className="oury-orb" disabled={busy} aria-label={speaking?'Interrompre et reprendre la parole':idle?'Parler à OURY':'Couper le micro'} onClick={speaking?interrupt:toggle}>
-          <span/><i/><b/>
+        <button className="oury-orb" disabled={busy} aria-label={ready?'Envoyer le message':speaking?'Interrompre et reprendre la parole':idle?'Parler à OURY':'Relancer le micro'} onClick={advance}>
+          <span className="oury-light"><em/><i/><b/></span>
         </button>
         <section role="status">
           <div>{status}</div>
-          <p key={phase}>{caption || (speaking?reply.replace(/\*\*/g,''):'')}</p>
+          <p key={phase}>{caption || (!busy && reply ? reply.replace(/\*\*/g,''):'')}</p>
         </section>
       </main>
       <footer>
         <button onClick={chat}><MessageCircle size={19}/>Écrire à OURY</button>
-        <button disabled={busy} aria-label={idle?'Activer le micro':'Mettre en pause'} onClick={toggle}>{idle?<MicOff/>:speaking?<AudioLines/>:<Mic/>}</button>
+        <button disabled={busy} aria-label={ready?'Envoyer la transcription':speaking?'Reprendre la parole':idle?'Activer le micro':'Mettre en pause'}
+          className={ready?'oury-send':''} onClick={ready||speaking?advance:toggle}>
+          {ready?<ArrowUp/>:idle||speaking?<Mic/>:<MicOff/>}</button>
         <button aria-label="Quitter OURY" onClick={close}><X size={26}/></button>
       </footer>
       {settings && <article>
         <h2>Voix et personnalité</h2>
+        <label>Envoi vocal<select value={manual?'manual':'auto'} onChange={e=>setManual(e.target.value==='manual')}>
+          <option value="auto">Automatique</option><option value="manual">Après relecture</option></select></label>
         <label>Langue<select value={prefs.lang} onChange={e=>change({...prefs,lang:e.target.value as Preferences['lang'],voice:''})}>
           {Object.entries(languages).map(([key,name])=><option key={key} value={key}>{name}</option>)}</select></label>
         <label>Voix<select value={prefs.voice} onChange={e=>change({...prefs,voice:e.target.value})}>
@@ -63,6 +68,7 @@ export function Oury({phase,caption,reply,busy,close,chat,toggle,prefs,change,in
           <option value={0.85}>Posé</option><option value={1}>Naturel</option><option value={1.15}>Rapide</option></select></label>
         <label>Réponses IA<select value={prefs.style} onChange={e=>change({...prefs,style:e.target.value as Preferences['style']})}>
           <option value="Bref">Directes</option><option value="Détaillé">Détaillées</option></select></label>
+        <p>Après relecture, vérifie la transcription puis touche la flèche pour l’envoyer. Touche le micro pour le message suivant.</p>
         <p>{!voices.length?'Aucune voix correspondante détectée. Essaie le clavier. ':''}Voix de synthèse et reconnaissance selon l’appareil. Wolof et pulaar expérimentaux.</p>
         <p>Dis « Retiens que… » pour garder une note sur cet appareil, « Mes notes » pour les écouter ou « Oublie la note 1 » pour la retirer.</p>
       </article>}

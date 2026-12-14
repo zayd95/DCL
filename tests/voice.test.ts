@@ -57,8 +57,9 @@ test('Annulation, refus micro et transcription partielle sans envoi',()=>{
     if(mode==='abort')session.stop();
     if(mode==='denied')rec.onerror({error:'not-allowed'});
     rec.onend();rec.hear('Vends 500');rec.onend();
-    assert.equal(session.phase,'idle');
+    assert.equal(session.phase,mode==='partial'?'review':'idle');
     assert.deepEqual(sent,[]);
+    session.stop();
   }
 });
 test('Arrêt avant confirmation, aucune reprise après une réponse tardive',async()=>{
@@ -137,4 +138,63 @@ test('OURY interruption ignores a cancelled utterance and resumes once',async()=
   mic().hear('OURY, stop.');mic().onend();
   assert.deepEqual(sent,['Oury']);
   assert.equal(session.phase,'idle');
+});
+test('Deuxième message incomplet gardé pour envoi explicite, une fois',async()=>{
+  const {session,mic,replies,sent}=harness();
+  mic().hear('Point caisse');mic().onend();
+  session.reply('Réponse');
+  replies[0].onend!(null!);
+  await wait();
+  const second=mic();
+  second.hear('Et hier',false);
+  second.onend();
+  assert.equal(session.phase,'review');
+  assert.deepEqual(sent,['Point caisse']);
+  session.advance();session.advance();second.onend();
+  assert.deepEqual(sent,['Point caisse','Et hier']);
+  session.stop();
+});
+test('Envoi malgré événement end absent, jamais de doublon',async()=>{
+  const {session,mic,sent}=harness();
+  const old=mic();
+  old.hear('Point dépôt');
+  await new Promise(r=>setTimeout(r,740));
+  old.onend();old.hear('Autre');
+  assert.deepEqual(sent,['Point dépôt']);
+  session.stop();
+});
+test('Quatre messages manuels de suite, la synthèse rend le micro',()=>{
+  const {session,mic,sent,replies}=harness();
+  session.manual=true;
+  for(let i=0;i<4;i++){
+    if(i) session.advance();
+    mic().hear('Message '+i);mic().onend();
+    assert.equal(sent.length,i);
+    session.advance();
+    session.reply('OK');
+    replies[i].onend!(null!);
+    assert.equal(session.phase,'idle');
+  }
+  assert.equal(sent.length,4);
+  session.stop();
+});
+test('Toucher la sphère pendant la dictée envoie le texte affiché',()=>{
+  const {session,mic,sent}=harness();
+  mic().hear('Point dépôt',false);
+  session.advance();
+  assert.deepEqual(sent,['Point dépôt']);
+  session.stop();
+});
+test('La lecture bloquée sans événement de fin libère le tour suivant',async()=>{
+  const {session,mic,replies,listens}=harness();
+  const synth=(session as unknown as {host:{speechSynthesis:{speaking:boolean}}}).host.speechSynthesis;
+  mic().hear('Bonjour');mic().onend();
+  session.reply('Bonjour');
+  replies[0].onstart!(null!);
+  synth.speaking=false;
+  await new Promise(r=>setTimeout(r,1100));
+  assert.equal(listens(),2);
+  replies[0].onend!(null!);
+  assert.equal(session.phase,'listening');
+  session.stop();
 });

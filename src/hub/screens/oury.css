@@ -6,15 +6,16 @@ dialog.oury{position:fixed;inset:0;width:100%;height:100dvh;max-width:none;max-h
 .oury button{display:grid;place-items:center;flex:none;width:46px;height:46px;border:0;border-radius:50%;color:white;background:linear-gradient(165deg,#272729,#19191b);box-shadow:inset 0 1px 2px #ffffff30;touch-action:manipulation;cursor:pointer;transition:opacity .2s}
 .oury button:active{opacity:.7}.oury button:disabled:not(.oury-orb){opacity:.5}
 .oury main{position:relative;flex:1;min-height:0;display:grid;place-items:center;container-type:size}
-.oury .oury-orb{position:relative;isolation:isolate;overflow:hidden;width:min(46vw,260px,48cqh);height:auto;aspect-ratio:1;background:linear-gradient(160deg,#fb8267 8%,#ff9b82 38%,#fff0e9 55%,#ffd3cb 82%);box-shadow:inset 0 0 1px 1px #ffe9de50;animation:oury-breathe 6s ease-in-out infinite}
-.oury-orb span,.oury-orb i,.oury-orb b{position:absolute;inset:-20%;filter:blur(9px);border-radius:45%;pointer-events:none}
-.oury-orb span{background:radial-gradient(ellipse 68% 18% at 55% 49%,#fff 14%,#fff5edee 43%,transparent 76%);animation:oury-wash 7s infinite alternate ease-in-out}
+.oury .oury-orb{position:relative;isolation:isolate;overflow:hidden;width:min(46vw,260px,48cqh);height:auto;aspect-ratio:1;background:none;box-shadow:none;overflow:visible}
+.oury .oury-light{position:absolute;inset:0;overflow:hidden;border-radius:50%;pointer-events:none;background:linear-gradient(160deg,#fb8267 8%,#ff9b82 38%,#fff0e9 55%,#ffd3cb 82%);box-shadow:inset 0 0 1px 1px #ffe9de50;animation:oury-breathe 6s ease-in-out infinite}
+.oury-orb em,.oury-orb i,.oury-orb b{position:absolute;inset:-20%;filter:blur(9px);border-radius:45%;pointer-events:none}
+.oury-orb em{background:radial-gradient(ellipse 68% 18% at 55% 49%,#fff 14%,#fff5edee 43%,transparent 76%);animation:oury-wash 7s infinite alternate ease-in-out}
 .oury-orb i{background:radial-gradient(ellipse 43% 20% at 21% 40%,#ff8b71 18%,transparent 76%),radial-gradient(ellipse 50% 21% at 86% 43%,#fffaf5 12%,transparent 80%);animation:oury-wash 5s infinite alternate-reverse ease-in-out}
 .oury-orb b{background:radial-gradient(ellipse 52% 12% at 33% 55%,#fff7f2 18%,transparent 80%);animation:oury-wash 4s infinite alternate ease-in-out}
-.oury[data-phase=listening] .oury-orb{animation-duration:3.2s}
-.oury[data-phase=waiting] .oury-orb span{animation:oury-turn 2.6s linear infinite}
-.oury[data-phase=speaking] .oury-orb{animation-duration:1.3s}
-.oury[data-phase=speaking] .oury-orb :is(span,i,b){animation-duration:1.6s}
+.oury[data-phase=listening] .oury-light{animation-duration:3.2s}
+.oury[data-phase=waiting] .oury-orb em{animation:oury-turn 2.6s linear infinite}
+.oury[data-phase=speaking] .oury-light{animation-duration:1.3s}
+.oury[data-phase=speaking] .oury-orb :is(em,i,b){animation-duration:1.6s}
 .oury section{position:absolute;top:calc(50% + min(23vw,130px,24cqh) + 26px);bottom:6px;width:100%;display:flex;flex-direction:column;align-items:center;text-align:center;font-size:14px;color:#bababc}
 .oury section p{margin:10px auto 0;overflow:auto;max-width:390px;color:white;white-space:pre-line;font-size:16px;line-height:1.42}
 .oury footer button{width:52px;height:52px}.oury footer button:first-child{flex:1;display:flex;justify-content:center;gap:10px;border-radius:32px;font-weight:450;color:#ddd}
@@ -29,3 +30,6 @@ dialog.oury{position:fixed;inset:0;width:100%;height:100dvh;max-width:none;max-h
 @keyframes oury-turn{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.oury .oury-orb,.oury .oury-orb *{animation:none!important}}
 @media(max-height:480px){.oury .oury-orb{justify-self:start;margin-left:12%}.oury section{top:16%;left:50%;width:48%}}
+.oury footer button.oury-send{background:#ffab97;color:#14100f}
+.oury[data-phase=review] .oury-light{animation-play-state:paused}
+.oury[data-phase=listening] section p,.oury[data-phase=idle] section p{color:#c3c3c8}

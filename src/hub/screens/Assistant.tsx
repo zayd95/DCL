@@ -44,6 +44,9 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
   const [prefs,setPrefs] = useState(()=> {
     try { return preferences(localStorage.getItem(prefsKey)); } catch { return preferences(null); }
   });
+  const [manual,setManual]=useState(()=>{
+    try{return localStorage.getItem(prefsKey+'.manual')==='true';}catch{return false;}
+  });
   const prefsRef=useRef(prefs);
   const updatePrefs=(next:Preferences)=>{
     prefsRef.current=next;
@@ -281,11 +284,12 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
   turn.current = text => { void send(text, [], true); };
   React.useLayoutEffect(() => {
     const session = new VoiceSession(window, (next,detail) => {
-      if (next === 'idle' && !detail) draft.current = undefined;
+      if (next === 'idle' && !detail && !session.manual) draft.current = undefined;
       setPhase(next);
       setCaption(detail);
     }, text => turn.current(text));
     session.prefs=prefsRef.current;
+    session.manual=manual;
     voice.current = session;
     const hide = () => { if(document.hidden) stop(); };
     document.addEventListener('visibilitychange',hide);
@@ -311,11 +315,7 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
   }, [busy,messages]);
   const listen = () => {
     if(listening) { stop(); return; }
-    if(messages.at(-1)?.action && !messages.at(-1)?.action?.state) {
-      showPanel(false);
-      setCaption('Confirme ou annule d’abord l’opération à l’écran.');
-      return;
-    }
+
     if(!busy && !preparing && !pending.length) {
       showPanel(true);
       voice.current?.start();
@@ -361,15 +361,25 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
   }, [input]);
 
   const quick = profile.direction ? ['Brief direction', 'Brief commercial', 'Audit'] : finance ? QUICK_FINANCE : QUICK_STOCK;
+  const lastAnswer = messages.at(-1);
   const first = profile.full_name?.split(' ')[0] || '';
 
   return (
     <div className="hub-assistant h-full flex flex-col">
       {panel && active && <Oury phase={phase} caption={caption} busy={busy}
-        prefs={prefs} change={updatePrefs} interrupt={()=>voice.current?.interrupt()}
-        reply={messages.at(-1)?.role==='model' ? messages.at(-1)!.text : ''}
+        prefs={prefs} change={updatePrefs} advance={()=>voice.current?.advance()}
+        manual={manual} setManual={value=>{
+          setManual(value);
+          if(voice.current) voice.current.manual=value;
+          try{localStorage.setItem(prefsKey+'.manual',String(value));}catch{/* session only */}
+        }}
+        reply={lastAnswer?.role==='model' ? lastAnswer.text : ''}
         close={()=>{ stop(); showPanel(false); onExit?.(); }}
-        chat={()=>{ voice.current?.stop(); showPanel(false); inputRef.current?.focus(); }}
+        chat={()=>{
+          if((phase==='listening'||phase==='review') && caption) setInput(caption);
+          voice.current?.stop(); showPanel(false);
+          requestAnimationFrame(()=>inputRef.current?.focus());
+        }}
         toggle={listen}/>}
       {messages.length > 0 && (
         <div className="px-5 pt-3 flex justify-end">
