@@ -1,7 +1,7 @@
 import {Experimental_AbstractRealtimeSession as Session, type Experimental_RealtimeState as State} from 'ai';
 import {gateway} from '@ai-sdk/gateway';
 import type {Preferences} from './oury';
-import {liveInstructions,liveTool,liveRead} from './liveTools';
+import {liveInstructions,toolsForVoice,liveRead} from './liveTools';
 import type {Phase} from './voice';
 
 export function socketOptions(token:string){
@@ -60,7 +60,7 @@ export function connectLive(opts:{
       instructions:liveInstructions(opts.prefs),voice:'marin',outputModalities:['audio'],
       inputAudioTranscription:{model:'gpt-4o-mini-transcribe'},
       turnDetection:{type:'server-vad',silenceDurationMs:680,prefixPaddingMs:350},
-      tools:[liveTool],
+      tools:toolsForVoice,
     },
     onToolCall:({toolCall})=>ended?undefined:liveRead(toolCall.toolName,toolCall.args,opts.read,opts.memory),
     onError:()=>queueMicrotask(()=>finish(true)),

@@ -6,7 +6,7 @@ import {shiftReply} from './shift';
 import {commercialReply} from '../pilot/commercial';
 
 export type Read=<T>(name:string,args:Record<string,unknown>)=>Promise<T>;
-export type Deal={name:string;qty:number;price:number;upfront:number;mode:'credit'|'depot';product?:string;site?:string};
+export type Deal={accountId?:string;name:string;qty:number;price:number;upfront:number;mode:'credit'|'depot';product?:string;site?:string};
 const clean=(v:string)=>v.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 const count=(n:number)=>Number.isSafeInteger(n)&&n>=0;
 export function simulate(d:Deal,book:Snapshot,today=new Date().toISOString().slice(0,10)){
@@ -40,14 +40,14 @@ export function simulate(d:Deal,book:Snapshot,today=new Date().toISOString().sli
     out.push('Plafond '+fmt(s.ceiling)+(excess?' dépassé de '+fmt(excess):' respecté dans ce scénario')+'.');
     if(excess && s.room!==null && s.room>=0 && !s.check && !cheque && s.balance<=0){
       const max=Math.floor((s.room+upfront)/price);
-      if(mode==='credit')out.push('Pour garder les '+qty+' cartons, demander '+fmt(upfront+excess)+' au total, soit '+fmt(excess)+' de plus.');
-      if(max>0 && max*price>=upfront)out.push('Avec les mêmes conditions, limiter à '+max+' cartons sous ce plafond.');
+      if(mode==='credit')out.unshift('Plafond dépassé. Pour garder les '+qty+' cartons, demander '+fmt(upfront+excess)+' au total, soit '+fmt(excess)+' de plus.');
+      if(max>0 && max*price>=upfront)out.unshift('Avec '+fmt(upfront)+' de versement, maximum '+max+' cartons sous le plafond.');
     }
   }else out.push('Aucun plafond renseigné. Limite de crédit à décider par la direction.');
   if(mode==='credit'){
     const covered=Math.min(qty,Math.floor((Math.max(0,-s.balance)+upfront)/price));
     if(s.balance>0&&net>0)out.unshift('Conseil · suspendre le nouveau crédit et régulariser les '+fmt(s.balance)+' déjà dus.');
-    if(!cheque&&!s.check&&covered<qty&&s.balance<=0)
+    if(!cheque&&!s.check&&covered<qty&&s.balance<=0&&(!s.ceiling||exposure<=s.ceiling))
       out.push('Sans augmenter la dette et après confirmation du versement, '+covered+' cartons couverts. Pour les '+qty+', complément de '+fmt(total-upfront-Math.max(0,-s.balance))+' hors ancienne dette.');
   }else if(s.balance>0)out.unshift('Conseil · vérifier la dette existante avant de confier davantage de stock.');
   if(d.product&&clean(d.product)){
@@ -114,17 +114,24 @@ export async function offer(args:Record<string,unknown>,read:Read,memory?:Memory
   if(mode!=='credit'&&mode!=='depot')return 'Doit-il payer dès la sortie ou seulement après revente ?';
   if(typeof qty!=='number'||typeof price!=='number'||typeof upfront!=='number'||![qty,price,upfront,qty*price].every(count)||!qty||!price||upfront>qty*price||qty>2147483647)
     return 'Vérifie les cartons, le prix unitaire et le versement en francs CFA.';
+  if(previous&&args.produit&&typeof args.produit==='string'&&previous.product&&clean(args.produit)!==clean(previous.product)&&args.prix===undefined)
+    return 'Le produit change. Quel prix faut-il retenir pour ce carton ?';
   const product=args.produit??previous?.product,site=args.site??previous?.site;
   if([product,site].some(x=>x!==undefined&&(typeof x!=='string'||x.length>90)))return 'Précise le produit et le dépôt.';
   const deal:Deal={name,qty,price,mode,upfront,product:product as string|undefined,site:site as string|undefined};
   const book=await read<Snapshot>('rep_snapshot',{});
+  const matched=book.accounts.filter(a=>clean(a.name)===clean(name));
+  if(previous&&(matched.length!==1||matched[0].id!==previous.accountId)){
+    memory?.clear();
+    return 'Le compte ne correspond plus à la simulation précédente. Vérifie son identité.';
+  }
   const result=simulate(deal,book);
-  if(!(mode==='depot'&&upfront)&&book.accounts.filter(a=>clean(a.name)===clean(name)).length===1)memory?.save(deal);
+  if(!(mode==='depot'&&upfront)&&matched.length===1)memory?.save({...deal,accountId:matched[0].id});
   return result;
 }
 
 export function revision(text:string,memory:Memory){
-  if(!memory.get()||/\d[.,]\d/.test(text))return;
+  if(!memory.get()||/\d[.,]\d|[-−+]\s*\d/.test(text))return;
   const q=clean(text).replace('s il ','si il ').replace('s elle ','si elle ');
   if(/^(?:reprends|recommence|rappelle moi) (?:la |ma |notre )?(?:derniere )?simulation$/.test(q))return {reprendre:true};
   const match=q.match(/^(?:et |plutot |finalement )?(?:si |pour )?(?:(?:il|elle) )?(verse|paie|paye|a)? ?(\d{1,3}(?: \d{3})+|\d+)(?: (cartons?|f|fcfa|francs cfa))?$/);

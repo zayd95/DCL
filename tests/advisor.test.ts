@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {direction,offer,revision,scenarioMemory,simulate} from '../src/hub/brain/advisor';
-import {liveRead,liveTool} from '../src/hub/brain/liveTools';
+import {liveRead,dealTool} from '../src/hub/brain/liveTools';
 import type {Snapshot,Entry} from '../src/hub/screens/repLedger';
 
 const book=(amount=0):Snapshot=>({
@@ -39,7 +39,7 @@ test('Voix vers chat, relecture fraîche, onglet et utilisateur isolés, oubli',
  let reads=0;
  const read=async<T>(name:string)=>{assert.equal(name,'rep_snapshot');return book(reads++?20000:0) as T;};
  const args={rapport:'simulation',reference:deal.name,cartons:50,prix:15000,versement:100000,mode:'credit'};
- await liveRead(liveTool.name,args,read,m);
+ await liveRead(dealTool.name,args,read,m);
  const resumed=scenarioMemory('a',store);
  assert.equal(scenarioMemory('b',store).get(),undefined);
  const edit=revision('Et s’il paie 300 000 ?',resumed);
@@ -55,4 +55,25 @@ test('Brief global avec panne partielle et une lecture par source',async()=>{
  assert.equal(calls.length,3);
  assert.match(result,/Indisponible/);
  assert.match(result,/Aucun lot/);
+});
+test('Un nom réattribué ne permet pas de reprendre le dossier, une valeur négative reste invalide',async()=>{
+ const m=scenarioMemory('a',tab());
+ const data=book();
+ const read=async<T>()=>data as T;
+ await offer({reference:deal.name,cartons:50,prix:15000,mode:'credit'},read,m);
+ assert.equal(revision('Et si il verse -5000 ?',m),undefined);
+ data.accounts[0].id='different';
+ assert.match(await offer({reprendre:true},read,m),/ne correspond plus/);
+ assert.equal(m.get(),undefined);
+});
+test('Expiration après trente minutes sans sauvegarde de soldes',async t=>{
+ const store=tab(),m=scenarioMemory('a',store);
+ let now=1000;
+ t.mock.method(Date,'now',()=>now);
+ await offer({reference:deal.name,cartons:50,prix:15000,mode:'credit'},async<T>()=>book(129874) as T,m);
+ assert.ok(m.get());
+ assert.doesNotMatch(store().getItem('oury.scenario.a')!,/129874/);
+ now+=1800001;
+ assert.equal(m.get(),undefined);
+ assert.equal(store().getItem('oury.scenario.a'),null);
 });

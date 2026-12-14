@@ -47,7 +47,7 @@ export async function advisorProbe(brain,defaults){
     const timer=setTimeout(()=>finish('timeout'),20000);
     const send=x=>ws.send(JSON.stringify(x));
     function finish(s){if(ended)return;ended=true;clearTimeout(timer);console.log('OURY advisor '+s);ws.close();resolve();}
-    ws.onopen=()=>send({type:'session-update',config:{tools:[brain.liveTool],instructions:brain.liveInstructions(defaults),voice:'marin',outputModalities:['audio']}});
+    ws.onopen=()=>send({type:'session-update',config:{tools:brain.toolsForVoice,instructions:brain.liveInstructions(defaults),voice:'marin',outputModalities:['audio']}});
     ws.onmessage=async e=>{
       try{
         const v=JSON.parse(e.data);
@@ -58,6 +58,7 @@ export async function advisorProbe(brain,defaults){
         }
         if(v.type==='function-call-arguments-done'){
           const args=JSON.parse(v.arguments);
+          console.log('OURY advisor tool '+v.name+' '+JSON.stringify(args).slice(0,220));
           const result=await brain.liveRead(v.name,args,async name=>{
             if(name!=='rep_snapshot')throw Error();
             return {accounts:[{id:'fixture',name:'Moussa Fall',ceiling:500000}],events:[],stock:[]};

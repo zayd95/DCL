@@ -7,26 +7,35 @@ import {internalReply} from './internal';
 import {operationReply} from './operations';
 import {audit} from '../pilot/chatControl';
 
-const tasks=['direction','simulation','acheteurs','marges','reassort','exposition','priorites','caisse','depot','audit','commerciaux','compte','conteneur','lot'] as const;
+const tasks=['direction','acheteurs','marges','reassort','exposition','priorites','caisse','depot','audit','commerciaux','compte','conteneur','lot'] as const;
 type Read=<T>(name:string,args:Record<string,unknown>)=>Promise<T>;
 export const liveTool={
   type:'function' as const,name:'consulter_depotek',
-  description:'Lecture seule. direction = point global et arbitrages. simulation = tester une sortie commerciale, calculer le risque et négocier. acheteurs = prospects par produit, marges = DLC et rentabilité, reassort = commandes probables, exposition = capital immobilisé. Priorités du jour, caisse tous dépôts, journal du dépôt, audit, relances commerciales, compte commercial (nom complet), conteneur ou lot (référence exacte). Hier seulement pour caisse et dépôt.',
+  description:'Lecture seule. direction = point global et arbitrages. Ne jamais utiliser pour négocier, calculer un acompte ou une quantité. Pour cela employer simuler_sortie. acheteurs = prospects par produit, marges = DLC et rentabilité, reassort = commandes probables, exposition = capital immobilisé. Priorités du jour, caisse tous dépôts, journal du dépôt, audit, relances commerciales, compte commercial (nom complet), conteneur ou lot (référence exacte). Hier seulement pour caisse et dépôt.',
   parameters:{type:'object' as const,additionalProperties:false,
     properties:{rapport:{type:'string' as const,enum:[...tasks]},reference:{type:'string' as const},hier:{type:'boolean' as const},
+      produit:{type:'string' as const},site:{type:'string' as const,description:'Code dépôt exact'}},
+    required:['rapport']},
+};
+
+export const dealTool={
+  type:'function' as const,name:'simuler_sortie',
+  description:'Obligatoire pour toute offre en cartons, capacité sous plafond, demande de crédit, acompte, dépôt-vente ou contre-offre. Lit le compte lui-même et calcule combien de cartons sont possibles et combien rajouter. Ne pas consulter le compte séparément.',
+  parameters:{type:'object' as const,additionalProperties:false,
+    properties:{reference:{type:'string' as const,description:'Nom complet du commercial'},
       reprendre:{type:'boolean' as const,description:'Seulement pour modifier la dernière simulation. Fournir les seules valeurs modifiées.'},
       mode:{type:'string' as const,enum:['credit','depot'],description:'credit si dette dès la sortie, depot si dette à la revente. Ne pas deviner.'},
       cartons:{type:'integer' as const},prix:{type:'integer' as const,description:'FCFA par carton'},
       versement:{type:'integer' as const,description:'Somme versée sur cette vente, hors avance au compte. Jamais un chèque en attente.'},
-      produit:{type:'string' as const},site:{type:'string' as const,description:'Code dépôt exact'}},
-    required:['rapport']},
+      produit:{type:'string' as const},site:{type:'string' as const}},required:['reprendre']},
 };
+export const toolsForVoice=[dealTool,liveTool];
 
 export function liveInstructions(p:Preferences){
   return personality(p,true)+' Date à Dakar '+new Date().toISOString().slice(0,10)+'. '+
     'Tu aides la direction à arbitrer. Pour une demande ouverte comme fais le point, utilise direction. Choisis le risque le plus urgent et une opportunité chiffrée, donne une action précise, puis laisse parler. Pas de menu ni de récitation de rapports. '+
     'Almadies 2 est prévu comme dépôt principal, Foire pour la proximité. Les transferts ne sont pas des ventes. Les commerciaux gagnent sur la différence de prix, les tarifs se négocient. Sépare ODS et BOXUS, clients directs et commerciaux. Ne présume ni faute ni fraude. '+
-    'En négociation appelle simulation avec le nom dans reference. Si le régime est incertain demande quand la dette naît. Pour une correction ou pour reprendre la simulation utilise reprendre=true et seulement les changements. Rappelle les hypothèses. Une avance ne se compte qu’une fois. Un chèque remis ne vaut pas encaissement confirmé. Propose une contre-offre si elle est chiffrable. '+
+    'RÈGLE PRIORITAIRE. Dès que des cartons à sortir ou une somme à rajouter sont évoqués, appelle simuler_sortie avec le nom dans reference et reprendre=false pour la première offre. Cet outil lit déjà le compte. Ne calcule jamais toi-même la capacité de crédit, le dépassement ou le complément. Cite exactement la contre-offre renvoyée et si le calcul est indisponible dis-le. Ne donne jamais une autorisation de sortie. Si le régime est incertain demande quand la dette naît. Pour une correction ou pour reprendre la simulation utilise reprendre=true et seulement les changements. Rappelle les hypothèses. Une avance ne se compte qu’une fois. Un chèque remis ne vaut pas encaissement confirmé. Propose une contre-offre si elle est chiffrable. '+
     'Pour les questions générales raisonne librement. Si on demande de rédiger un message, donne directement une formulation prête à dire sans rien envoyer. '+
     ' Tu es en conversation audio directe à Dakar. Voix chaleureuse et posée. '+
     'Réponds dans la langue parlée si tu la comprends. Fais répéter les chiffres incertains. '+
@@ -38,7 +47,12 @@ export function liveInstructions(p:Preferences){
 
 export async function liveRead(name:string,args:unknown,read:Read,memory?:Memory){
   const invalid='Demande non prise en charge. Précise le rapport ou la référence.';
-  if(name!==liveTool.name||!args||typeof args!=='object')return invalid;
+  if(!args||typeof args!=='object')return invalid;
+  if(name===dealTool.name){
+    try{return await offer(args as Record<string,unknown>,read,memory);}
+    catch{return 'Simulation indisponible, aucun chiffre à proposer.';}
+  }
+  if(name!==liveTool.name)return invalid;
   const {rapport,reference,hier}=args as Record<string,unknown>;
   const ref=typeof reference==='string'?reference.trim():'';
   if(ref.length>90|| (hier!==undefined&&typeof hier!=='boolean')||
@@ -55,7 +69,7 @@ export async function liveRead(name:string,args:unknown,read:Read,memory?:Memory
       case 'audit':return await audit(read);
       case 'compte':{
         const q=ref&&salesQuestion('Compte commercial '+ref);
-        return q&&q.kind==='account'?await commercialReply(q,read):invalid;
+        return q&&q.kind==='account'?(await commercialReply(q,read))+'\nCe relevé seul ne permet aucune décision de sortie. Si offre en cours, appeler simuler_sortie avant de répondre.':invalid;
       }
       case 'conteneur':return ref?await operationReply({container:ref.toUpperCase()},read):invalid;
       case 'lot':return ref?await internalReply({field:'LOT',ref:ref.toUpperCase()},read):invalid;
