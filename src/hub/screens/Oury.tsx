@@ -4,9 +4,10 @@ import {languages,type Preferences} from '../brain/oury';
 import type {Phase} from '../brain/voice';
 import './oury.css';
 
-export function Oury({phase,caption,reply,busy,close,chat,toggle,prefs,change,advance,manual,setManual}:{
+export function Oury({phase,caption,reply,busy,close,chat,toggle,prefs,change,advance,manual,setManual,link,eligible,directAudio}:{
   phase:Phase;caption:string;reply:string;busy:boolean;
-  close:()=>void;chat:()=>void;toggle:()=>void;advance:()=>void;manual:boolean;setManual:(value:boolean)=>void;
+  close:()=>void;chat:()=>void;toggle:()=>void;advance:()=>void;manual:boolean;setManual:(value:boolean,browser:boolean)=>void;
+  link:import('../brain/useLive').Link;eligible:boolean;directAudio:boolean;
   prefs:Preferences;change:(p:Preferences)=>void;
 }){
   const modal=useRef<HTMLDialogElement>(null);
@@ -28,24 +29,25 @@ export function Oury({phase,caption,reply,busy,close,chat,toggle,prefs,change,ad
     return ()=>synth.removeEventListener('voiceschanged',load);
   },[prefs.lang]);
   const speaking=phase==='speaking', idle=phase==='idle';
-  const ready=phase==='review'||(phase==='listening'&&!!caption);
-  const status=ready?'Toucher pour envoyer':busy?'Un instant…':speaking?'Toucher pour interrompre':phase==='listening'?'Je t’écoute': 'Toucher pour parler';
+  const live=link==='online'||link==='connecting';
+  const ready=!live && (phase==='review'||(phase==='listening'&&!!caption));
+  const status=ready?'Toucher pour envoyer':link==='connecting'?'Connexion…':busy||phase==='waiting'?'Un instant…':speaking?'Toucher pour interrompre':phase==='listening'?'Je t’écoute': 'Toucher pour parler';
   const toggleSettings=()=>{if(!idle) toggle();show(!settings);};
   return <dialog ref={modal} aria-label="Conversation avec OURY" className="oury" data-phase={phase}
     onCancel={e=>{e.preventDefault();if(settings)show(false);else close();}}>
     <div className="oury-wrap">
       <header>
         <button aria-label="Consulter la conversation" onClick={chat}><MessageCircle/></button>
-        <strong>OURY</strong>
+        <strong>OURY{link==='online'?' · Direct':link==='fallback'?' · Secours':''}</strong>
         <button aria-label={settings?'Terminer les réglages':'Voix et personnalité'} onClick={toggleSettings}>{settings?<Check/>:<SlidersHorizontal/>}</button>
       </header>
       <main>
-        <button className="oury-orb" disabled={busy} aria-label={ready?'Envoyer le message':speaking?'Interrompre et reprendre la parole':idle?'Parler à OURY':'Relancer le micro'} onClick={advance}>
+        <button className="oury-orb" disabled={busy} aria-label={ready?'Envoyer le message':speaking?'Interrompre et reprendre la parole':idle?'Parler à OURY':live?'Suspendre le direct':'Relancer le micro'} onClick={advance}>
           <span className="oury-light"><em/><i/><b/></span>
         </button>
         <section role="status">
           <div>{status}</div>
-          <p key={phase}>{caption || (!busy && reply ? reply.replace(/\*\*/g,''):'')}</p>
+          <p key={phase}>{link==='connecting'?'Voix IA · OpenAI via Vercel':caption || (idle&&directAudio?'Voix IA · OpenAI via Vercel':!busy && reply ? reply.replace(/\*\*/g,''):'')}</p>
         </section>
       </main>
       <footer>
@@ -57,20 +59,21 @@ export function Oury({phase,caption,reply,busy,close,chat,toggle,prefs,change,ad
       </footer>
       {settings && <article>
         <h2>Voix et personnalité</h2>
-        <label>Envoi vocal<select value={manual?'manual':'auto'} onChange={e=>setManual(e.target.value==='manual')}>
+        <label>Envoi vocal<select value={manual?'manual':directAudio?'live':'auto'} onChange={e=>setManual(e.target.value==='manual',e.target.value==='auto')}>
+          {eligible&&<option value="live">Conversation en direct</option>}
           <option value="auto">Automatique</option><option value="manual">Après relecture</option></select></label>
         <label>Langue<select value={prefs.lang} onChange={e=>change({...prefs,lang:e.target.value as Preferences['lang'],voice:''})}>
           {Object.entries(languages).map(([key,name])=><option key={key} value={key}>{name}</option>)}</select></label>
-        <label>Voix<select value={prefs.voice} onChange={e=>change({...prefs,voice:e.target.value})}>
+        {!directAudio&&<><label>Voix<select value={prefs.voice} onChange={e=>change({...prefs,voice:e.target.value})}>
           <option value="">Automatique</option>
           {voices.map((v,i)=><option key={i} value={v.voiceURI}>{v.name}</option>)}</select></label>
         <label>Débit<select value={prefs.rate} onChange={e=>change({...prefs,rate:Number(e.target.value)})}>
-          <option value={0.85}>Posé</option><option value={1}>Naturel</option><option value={1.15}>Rapide</option></select></label>
+          <option value={0.85}>Posé</option><option value={1}>Naturel</option><option value={1.15}>Rapide</option></select></label></>}
         <label>Réponses IA<select value={prefs.style} onChange={e=>change({...prefs,style:e.target.value as Preferences['style']})}>
           <option value="Bref">Directes</option><option value="Détaillé">Détaillées</option></select></label>
-        <p>Après relecture, vérifie la transcription puis touche la flèche pour l’envoyer. Touche le micro pour le message suivant.</p>
+        {directAudio?<p>Audio et rapports demandés transmis à OpenAI via Vercel. Lecture seule. Tu peux interrompre OURY en parlant. Wolof et pulaar expérimentaux. Si la connexion échoue, la voix du téléphone prend le relais.</p>:<><p>Après relecture, vérifie la transcription puis touche la flèche pour l’envoyer. Touche le micro pour le message suivant.</p>
         <p>{!voices.length?'Aucune voix correspondante détectée. Essaie le clavier. ':''}Voix de synthèse et reconnaissance selon l’appareil. Wolof et pulaar expérimentaux.</p>
-        <p>Dis « Retiens que… » pour garder une note sur cet appareil, « Mes notes » pour les écouter ou « Oublie la note 1 » pour la retirer.</p>
+        <p>Dis « Retiens que… » pour garder une note sur cet appareil, « Mes notes » pour les écouter ou « Oublie la note 1 » pour la retirer.</p></>}
       </article>}
     </div>
   </dialog>;

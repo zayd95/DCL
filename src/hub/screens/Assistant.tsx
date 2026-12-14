@@ -1,3 +1,4 @@
+import {useLive} from '../brain/useLive';
 import { Oury } from './Oury';
 import { address, briefing, notebook, personality, preferences, priorityRequest, type Preferences } from '../brain/oury';
 import { VoiceSession, spoken, type Phase } from '../brain/voice';
@@ -69,7 +70,15 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
   const turn = useRef<(s:string)=>void>(()=>{});
   const draft = useRef<Draft | undefined>(undefined);
   const context = useRef<{focus?:'caisse'|'depot';sale?:string}>({});
+  const [classic,setClassic]=useState(()=>{
+    try{return localStorage.getItem(prefsKey+'.classic')==='true';}catch{return false;}
+  });
+  const directAudio=!!profile.direction && !manual && !classic;
+  const live=useLive((next,text)=>{setPhase(next);setCaption(text);},
+    (role,text)=>setMessages(prev=>[...prev,{role,text,privateCheck:true}]),
+    ()=>voice.current?.start());
   const stop = () => {
+    live.stop();
     priorities.current=[];
     voice.current?.stop();
     draft.current = undefined;
@@ -318,7 +327,7 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
 
     if(!busy && !preparing && !pending.length) {
       showPanel(true);
-      voice.current?.start();
+      if(directAudio)live.start(prefs);else voice.current?.start();
     }
   };
 
@@ -367,8 +376,16 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
   return (
     <div className="hub-assistant h-full flex flex-col">
       {panel && active && <Oury phase={phase} caption={caption} busy={busy}
-        prefs={prefs} change={updatePrefs} advance={()=>voice.current?.advance()}
-        manual={manual} setManual={value=>{
+        prefs={prefs} change={updatePrefs} link={live.link} eligible={!!profile.direction} directAudio={directAudio}
+        advance={()=>{
+          if(phase==='idle') listen();
+          else if(live.link==='online' && phase==='speaking') live.interrupt();
+          else if(live.link==='online'||live.link==='connecting') stop();
+          else voice.current?.advance();
+        }}
+        manual={manual} setManual={(value,browser)=>{
+          setClassic(browser);
+          try{localStorage.setItem(prefsKey+'.classic',String(browser));}catch{/* session only */}
           setManual(value);
           if(voice.current) voice.current.manual=value;
           try{localStorage.setItem(prefsKey+'.manual',String(value));}catch{/* session only */}
@@ -376,8 +393,8 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
         reply={lastAnswer?.role==='model' ? lastAnswer.text : ''}
         close={()=>{ stop(); showPanel(false); onExit?.(); }}
         chat={()=>{
-          if((phase==='listening'||phase==='review') && caption) setInput(caption);
-          voice.current?.stop(); showPanel(false);
+          if(live.link!=='online' && (phase==='listening'||phase==='review') && caption) setInput(caption);
+          stop(); showPanel(false);
           requestAnimationFrame(()=>inputRef.current?.focus());
         }}
         toggle={listen}/>}
@@ -426,7 +443,7 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
             </div>
 
             <div>
-              <p className="text-caption text-text-secondary px-1 pb-2">OURY · envoi et lecture automatiques</p>
+              <p className="text-caption text-text-secondary px-1 pb-2">{directAudio?'OURY · Voix IA via Vercel et OpenAI':'OURY · Voix du téléphone'}</p>
               <div className="bg-surface-card rounded-2xl overflow-hidden">
                 {TEMPLATES.map((t, i) => (
                   <button key={t.label} disabled={listening} onClick={() => { setInput(t.text); inputRef.current?.focus(); }}
