@@ -9,7 +9,7 @@ export function useLive(update:(phase:Phase,text:string)=>void,
   const [link,setLink]=useState<Link>('off');
   const current=useRef<{stop:()=>void;interrupt:()=>void}|null>(null);
   const stop=()=>{current.current?.stop();setLink('off');};
-  function start(prefs:Preferences){
+  function start(prefs:Preferences,memory:import('./advisor').Memory){
     if(current.current)return;
     const controller=new AbortController();
     const {signal}=controller;
@@ -44,7 +44,7 @@ export function useLive(update:(phase:Phase,text:string)=>void,
         });
       const [stream,setup,mod]=await Promise.all([capture,ticket(),import('./live')]);
       if(signal.aborted)return;
-      call=mod.connectLive({stream,setup,prefs,read:rpc,line,end,
+      call=mod.connectLive({memory,stream,setup,prefs,read:rpc,line,end,
         update:(phase,text)=>{
           if(signal.aborted)return;
           clearTimeout(timer);

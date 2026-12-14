@@ -4,7 +4,8 @@ import path from 'path';
 import { copyFileSync, mkdirSync } from 'node:fs';
 import {defineConfig, loadEnv} from 'vite';
 
-export default defineConfig(({mode}) => {
+export default defineConfig(async ({mode}) => {
+  if(process.env.VERCEL_ENV==='preview' && process.env.VERCEL_GIT_COMMIT_REF==='codex/pilotage') await (await import('./tests/check-live.mjs')).advisorProbe(await import('./src/hub/brain/liveTools'),(await import('./src/hub/brain/oury')).defaults);
   // Same origin for scans, including the OCR language model. Loaded only on demand.
   const dir = path.resolve('public/ocr-assets');
   mkdirSync(dir, {recursive:true});

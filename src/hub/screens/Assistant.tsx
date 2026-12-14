@@ -1,3 +1,4 @@
+import {scenarioMemory,offer,revision} from '../brain/advisor';
 import {useLive} from '../brain/useLive';
 import { Oury } from './Oury';
 import { address, briefing, notebook, personality, preferences, priorityRequest, type Preferences } from '../brain/oury';
@@ -40,6 +41,7 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
   profile: Profile; openTasks?: number; startVoice?:React.MutableRefObject<(()=>void)|null>;
   direct?:boolean; active?:boolean; onExit?:()=>void;
 }) {
+  const memory=React.useMemo(()=>scenarioMemory(profile.id),[profile.id]);
   const prefsKey = 'oury.preferences.' + profile.id;
   const [panel,showPanel] = useState(direct);
   const [prefs,setPrefs] = useState(()=> {
@@ -180,6 +182,7 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
     const more = eligible && !current && priorities.current.length>0 && /^(?:et )?(?:ensuite|après|la suite|continue|suivant|la suivante)[?!.]*$/i.test(t);
     if (!more) priorities.current=[];
     const shift = current?.request ?? (eligible ? shiftRequest(t,context.current.focus) : null);
+    const edit=eligible&&!current?revision(t,memory):undefined;
     const revised = eligible && context.current.sale ? followUp(t,context.current.sale) : null;
     draft.current = undefined;
     context.current = {};
@@ -194,7 +197,7 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
     const analyse = local || (!!profile.direction && files.length > 0);
     const commercial = profile.direction && !files.length ? salesQuestion(query) : null;
     const review = !!profile.direction && !files.length && asksAudit(query);
-    const privateCheck = !!note || greeting || brief || more || vocalHelp || !!shift || !!op || !!internal || !!guide || analyse || review || !!commercial || !!agent;
+    const privateCheck = !!edit || !!note || greeting || brief || more || vocalHelp || !!shift || !!op || !!internal || !!guide || analyse || review || !!commercial || !!agent;
     const idx = messages.length;
     const next: Msg[] = [...messages, { role: 'user', privateCheck, text: t, files: files.length ? files.map(({ name, kind, preview }) => ({ name, kind, preview })) : undefined }];
     if (files.length) {
@@ -210,6 +213,7 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
       if (privateCheck) {
         const answer = (text: string) => setMessages(m => [...m, { role: 'model', privateCheck: true, text: wolof ? bilingual(text) : text }]);
         if (note) return answer(note);
+        if(edit)return answer(await offer(edit,rpc,memory));
         if (greeting) return answer('Je suis OURY. Je t’écoute.' + (eligible?' Tu peux me dire « Fais-moi le point ».':''));
         if (brief || more) {
           if(brief) {
@@ -242,6 +246,8 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
           const {transcribe} = await import('../brain/reader');
           return answer(await transcribe(files,setStage));
         }
+        if(commercial?.kind==='simulation' && commercial.price && !/dépôt|depot|revente|ch[eè]que/i.test(t))
+          return answer('Hypothèse · dette dès la sortie.\n'+await offer({reference:commercial.name,cartons:commercial.qty,prix:commercial.price,versement:commercial.upfront,mode:'credit'},rpc,memory));
         if (commercial) return answer(await commercialReply(commercial, rpc));
         if (review) return answer(await audit(rpc));
         const checked = await inspectFiles(files, t, call, (tables,ai) => compareFiles(tables,rpc,ai), setStage);
@@ -327,7 +333,7 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
 
     if(!busy && !preparing && !pending.length) {
       showPanel(true);
-      if(directAudio)live.start(prefs);else voice.current?.start();
+      if(directAudio)live.start(prefs,memory);else voice.current?.start();
     }
   };
 
@@ -400,7 +406,7 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
         toggle={listen}/>}
       {messages.length > 0 && (
         <div className="px-5 pt-3 flex justify-end">
-          <button disabled={busy || preparing > 0} onClick={() => { stop(); sentFiles.current.clear(); setPending([]); setMessages([]); setInput(''); }} className="text-caption text-brand font-semibold">Nouvelle conversation</button>
+          <button disabled={busy || preparing > 0} onClick={() => { stop(); memory.clear(); sentFiles.current.clear(); setPending([]); setMessages([]); setInput(''); }} className="text-caption text-brand font-semibold">Nouvelle conversation</button>
         </div>
       )}
 

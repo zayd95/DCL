@@ -12,7 +12,7 @@ export function socketOptions(token:string){
 }
 
 export function connectLive(opts:{
-  setup:string;stream:MediaStream;prefs:Preferences;
+  memory:import('./advisor').Memory;setup:string;stream:MediaStream;prefs:Preferences;
   read:Parameters<typeof liveRead>[2];
   update:(phase:Phase,text:string)=>void;
   line:(role:'user'|'model',text:string)=>void;
@@ -62,7 +62,7 @@ export function connectLive(opts:{
       turnDetection:{type:'server-vad',silenceDurationMs:680,prefixPaddingMs:350},
       tools:[liveTool],
     },
-    onToolCall:({toolCall})=>ended?undefined:liveRead(toolCall.toolName,toolCall.args,opts.read),
+    onToolCall:({toolCall})=>ended?undefined:liveRead(toolCall.toolName,toolCall.args,opts.read,opts.memory),
     onError:()=>queueMicrotask(()=>finish(true)),
     onEvent:e=>{
       if(ended)return;
