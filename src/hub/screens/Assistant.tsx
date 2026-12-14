@@ -1,3 +1,4 @@
+import { operation, operationReply } from '../brain/operations';
 import { internalRequest, internalReply } from '../brain/internal';
 import { asksTrade, tradeFiles, tradeGuide } from '../brain/trade';
 import { inspectFiles } from '../brain/documents';
@@ -126,6 +127,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
       return;
     }
     const { query, intent, wolof } = understand(t);
+    const op = profile.direction && !files.length ? operation(t) : null;
     const internal = profile.direction && !files.length ? internalRequest(t) : null;
     const guide = profile.direction && !files.length ? tradeGuide(t) : null;
     const dossier = !!profile.direction && files.length > 0 && asksTrade(t);
@@ -134,7 +136,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
     const analyse = local || (!!profile.direction && files.length > 0);
     const commercial = profile.direction && !files.length ? salesQuestion(query) : null;
     const review = !!profile.direction && !files.length && asksAudit(query);
-    const privateCheck = !!internal || !!guide || analyse || review || !!commercial || !!agent;
+    const privateCheck = !!op || !!internal || !!guide || analyse || review || !!commercial || !!agent;
     const idx = messages.length;
     const next: Msg[] = [...messages, { role: 'user', privateCheck, text: t, files: files.length ? files.map(({ name, kind, preview }) => ({ name, kind, preview })) : undefined }];
     if (files.length) {
@@ -149,6 +151,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
     try {
       if (privateCheck) {
         const answer = (text: string) => setMessages(m => [...m, { role: 'model', privateCheck: true, text: wolof ? bilingual(text) : text }]);
+        if (op) return answer(await operationReply(op, rpc));
         if (internal) return answer(await internalReply(internal, rpc));
         if (guide) return answer(guide);
         if (dossier) return answer(await tradeFiles(files,setStage));
@@ -437,7 +440,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
           <textarea ref={inputRef} value={input} rows={1}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); send(input); } }}
-            placeholder={listening ? 'Je vous écoute…' : pending.length ? (profile.direction ? 'Analyse auto ou « Contrôle dossier »' : 'Analyse auto ou « OCR » en local') : profile.direction ? 'Français, wolof ou document…' : 'Message à DEPOTEK'}
+            placeholder={listening ? 'Je vous écoute…' : pending.length ? (profile.direction ? 'Analyse auto ou « Contrôle dossier »' : 'Analyse auto ou « OCR » en local') : profile.direction ? 'Essayez « Simulations »…' : 'Message à DEPOTEK'}
             enterKeyHint="send"
             className="flex-1 min-w-0 resize-none bg-transparent px-1.5 py-[7px] text-[16px] leading-[22px] text-text-primary placeholder:text-text-muted focus:outline-none" />
           {(input.trim() || pending.length > 0) && !listening ? (

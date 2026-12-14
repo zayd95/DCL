@@ -47,13 +47,16 @@ export function salesQuestion(text: string) {
     /^(?:simulation |simule |le commercial )?(.+?) (?:veut|demande|peut(?: il)? prendre|souhaite prendre|prendrait|:)(?: prendre)? (\d+) cartons?(.*)$/,
   );
   if (ask && !/^(vends|livre|enregistre|sors|donne|facture) /.test(q)) {
-    const price = ask[3].match(
+    const payment = ask[3].match(/[, ]+(?:il |elle )?(?:verse|paie|paye|avance) (\d{1,3}(?: \d{3})+|\d+)(?: f(?:cfa)?| xof)?(?: aujourd hui)?(?: et le reste (?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche))?$/);
+    const terms = payment ? ask[3].slice(0,payment.index) : ask[3];
+    const price = terms.match(
       /^ (?:a|pour) (\d{1,3}(?: \d{3})+|\d+)(?: f(?:cfa)?| xof)?(?: (?:le carton|par carton|l unite|chacun))?$/,
     );
     return {
       kind: 'simulation',
       name: ask[1],
       qty: Number(ask[2]),
+      upfront: payment ? Number(payment[1].replaceAll(' ', '')) : 0,
       price:
         price && !ask[3].startsWith(' pour ')
           ? Number(price[1].replaceAll(' ', ''))
@@ -73,6 +76,16 @@ export function accountAnswer(
   today: string,
 ) {
   const matches = book.accounts.filter((a) => clean(a.name) === q.name);
+  if (matches.length !== 1 && q.kind === 'simulation') {
+    const amount = q.qty * q.price;
+    if (!Number.isSafeInteger(amount) || amount <= 0 || q.qty > 2147483647)
+      return 'Précise la quantité et le prix unitaire en FCFA. ' + example;
+    if (!Number.isSafeInteger(q.upfront) || q.upfront > amount)
+      return 'Versement à vérifier. Séparer une éventuelle avance de la vente.';
+    return '**Simulation hors compte · ' + fmt(amount) + '**\nSi versement confirmé de ' +
+      fmt(q.upfront) + ', reste ' + fmt(amount - q.upfront) +
+      '.\nCompte commercial introuvable ou ambigu. Dette, avance, plafond et stock non vérifiés. Aucune sortie enregistrée.';
+  }
   if (matches.length !== 1)
     return (
       'Compte commercial introuvable ou ambigu. Précise le nom complet enregistré. ' +
@@ -119,7 +132,14 @@ export function accountAnswer(
     const total = q.qty * q.price;
     if (!Number.isSafeInteger(total) || total <= 0 || q.qty > 2147483647)
       return 'Précise la quantité et le prix unitaire en FCFA. ' + example;
-    const exposure = s.balance + s.value + total;
+    if (!Number.isSafeInteger(q.upfront) || q.upfront > total)
+      return 'Versement à vérifier. Séparer une éventuelle avance de la vente.';
+    const net = total - q.upfront;
+    const exposure = s.balance + s.value + net;
+    if (q.upfront) lines.push('Si versement confirmé · ' + fmt(q.upfront) + ' versés · ' + fmt(net) + ' restant sur la vente avant imputation des avances.');
+    if (s.balance > 0 && net > 0)
+      lines.unshift('**Crédit à suspendre** · dette existante à régulariser avant une nouvelle sortie à crédit, même sous plafond.');
+    if (s.entries.some(e=>e.method==='cheque')) lines.push('La simulation suppose les chèques honorés. Confirmer avant décision.');
     if (!Number.isSafeInteger(exposure))
       return 'Montant hors limites. Vérifie le prix et la quantité.';
     lines.unshift(
@@ -134,21 +154,21 @@ export function accountAnswer(
         fmt(Math.max(0, exposure)) +
         (exposure < 0 ? ' · avance restante ' + fmt(-exposure) : ''),
     );
-    if (s.room !== null && total > s.room) {
+    if (s.room !== null && net > s.room) {
       lines.push(
         'Dépassement projeté · ' +
-          fmt(total - s.room) +
-          '. Pour respecter le plafond, encaisser ce montant avant la sortie ou limiter la quantité à ' +
-          Math.max(0, Math.floor(s.room / q.price)) +
+          fmt(net - s.room) +
+          '. Capacité théorique sous plafond seul · ' +
+          Math.max(0, Math.floor((s.room + q.upfront) / q.price)) +
           ' carton' +
-          plural(Math.max(0, Math.floor(s.room / q.price))) +
+          plural(Math.max(0, Math.floor((s.room + q.upfront) / q.price))) +
           '.',
       );
     } else if (s.room !== null)
       lines.push(
-        'Reste sous plafond après sortie · ' + fmt(s.room - total) + '.',
+        'Reste sous plafond après sortie · ' + fmt(s.room - net) + '.',
       );
-    lines.push('Stock non vérifié. Aucune sortie enregistrée.');
+    lines.push('Plafond indicatif. Vérifier le stock et obtenir la décision de la direction. Aucune sortie enregistrée.');
   }
   return lines.join('\n');
 }
