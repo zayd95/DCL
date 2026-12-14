@@ -77,3 +77,10 @@ test('Expiration après trente minutes sans sauvegarde de soldes',async t=>{
  assert.equal(m.get(),undefined);
  assert.equal(store().getItem('oury.scenario.a'),null);
 });
+test('Aucun dépôt supposé avec un produit non spécifié',async()=>{
+ const m=scenarioMemory('fixture',tab());
+ const result=await liveRead(dealTool.name,{reference:deal.name,reprendre:false,cartons:50,prix:15000,versement:100000,mode:'credit',produit:'Non spécifié',site:'Almadies 2'},async<T>()=>book() as T,m);
+ assert.match(result,/Stock non vérifié/);
+ assert.equal(m.get()?.site,undefined);
+ assert.match(result,/40 cartons/);
+});

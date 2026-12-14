@@ -116,7 +116,9 @@ export async function offer(args:Record<string,unknown>,read:Read,memory?:Memory
     return 'Vérifie les cartons, le prix unitaire et le versement en francs CFA.';
   if(previous&&args.produit&&typeof args.produit==='string'&&previous.product&&clean(args.produit)!==clean(previous.product)&&args.prix===undefined)
     return 'Le produit change. Quel prix faut-il retenir pour ce carton ?';
-  const product=args.produit??previous?.product,site=args.site??previous?.site;
+  const placeholder=(v:unknown)=>typeof v==='string'&&/^(?:non (?:specifie|precise|renseigne)|inconnu|aucun|n a|unknown|unspecified)$/.test(clean(v));
+  const product=placeholder(args.produit)?undefined:args.produit??previous?.product;
+  const site=product&&!placeholder(args.site)?args.site??previous?.site:undefined;
   if([product,site].some(x=>x!==undefined&&(typeof x!=='string'||x.length>90)))return 'Précise le produit et le dépôt.';
   const deal:Deal={name,qty,price,mode,upfront,product:product as string|undefined,site:site as string|undefined};
   const book=await read<Snapshot>('rep_snapshot',{});

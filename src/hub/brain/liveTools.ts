@@ -14,7 +14,7 @@ export const liveTool={
   description:'Lecture seule. direction = point global et arbitrages. Ne jamais utiliser pour négocier, calculer un acompte ou une quantité. Pour cela employer simuler_sortie. acheteurs = prospects par produit, marges = DLC et rentabilité, reassort = commandes probables, exposition = capital immobilisé. Priorités du jour, caisse tous dépôts, journal du dépôt, audit, relances commerciales, compte commercial (nom complet), conteneur ou lot (référence exacte). Hier seulement pour caisse et dépôt.',
   parameters:{type:'object' as const,additionalProperties:false,
     properties:{rapport:{type:'string' as const,enum:[...tasks]},reference:{type:'string' as const},hier:{type:'boolean' as const},
-      produit:{type:'string' as const},site:{type:'string' as const,description:'Code dépôt exact'}},
+      produit:{type:'string' as const},site:{type:'string' as const,description:'Code exact seulement si explicitement fourni'}},
     required:['rapport']},
 };
 
@@ -27,7 +27,7 @@ export const dealTool={
       mode:{type:'string' as const,enum:['credit','depot'],description:'credit si dette dès la sortie, depot si dette à la revente. Ne pas deviner.'},
       cartons:{type:'integer' as const},prix:{type:'integer' as const,description:'FCFA par carton'},
       versement:{type:'integer' as const,description:'Somme versée sur cette vente, hors avance au compte. Jamais un chèque en attente.'},
-      produit:{type:'string' as const},site:{type:'string' as const}},required:['reprendre']},
+      produit:{type:'string' as const,description:'Omettre si inconnu'},site:{type:'string' as const,description:'Omettre si non cité. Aucun dépôt par défaut.'}},required:['reprendre']},
 };
 export const toolsForVoice=[dealTool,liveTool];
 

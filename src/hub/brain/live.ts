@@ -1,7 +1,7 @@
 import {Experimental_AbstractRealtimeSession as Session, type Experimental_RealtimeState as State} from 'ai';
 import {gateway} from '@ai-sdk/gateway';
 import type {Preferences} from './oury';
-import {liveInstructions,toolsForVoice,liveRead} from './liveTools';
+import {liveInstructions,toolsForVoice,dealTool,liveRead} from './liveTools';
 import type {Phase} from './voice';
 
 export function socketOptions(token:string){
@@ -18,6 +18,7 @@ export function connectLive(opts:{
   line:(role:'user'|'model',text:string)=>void;
   end:(failed:boolean)=>void;
 }){
+  let calculation='',turn=0;
   let ended=false,started=false,answer='',talking=false,responding=false;
   let idle:ReturnType<typeof setTimeout>;
   const timeout=setTimeout(()=>finish(false),280000);
@@ -49,7 +50,7 @@ export function connectLive(opts:{
       }
       if(key==='isPlaying'){
         talking=!!value;
-        opts.update(talking?'speaking':'listening',answer);
+        opts.update(talking?'speaking':'listening',calculation||answer);
         reset();
       }
     }
@@ -62,24 +63,39 @@ export function connectLive(opts:{
       turnDetection:{type:'server-vad',silenceDurationMs:680,prefixPaddingMs:350},
       tools:toolsForVoice,
     },
-    onToolCall:({toolCall})=>ended?undefined:liveRead(toolCall.toolName,toolCall.args,opts.read,opts.memory),
+    onToolCall:async({toolCall})=>{
+      if(ended)return;
+      const current=turn;
+      const result=await liveRead(toolCall.toolName,toolCall.args,opts.read,{
+        get:opts.memory.get,
+        save:deal=>{if(!ended&&current===turn)opts.memory.save(deal);},
+        clear:opts.memory.clear,
+      });
+      if(ended||current!==turn)return;
+      if(toolCall.toolName===dealTool.name){
+        calculation='Simulation · '+result;
+        opts.line('model',calculation);
+        opts.update('waiting',calculation);
+      }
+      return result;
+    },
     onError:()=>queueMicrotask(()=>finish(true)),
     onEvent:e=>{
       if(ended)return;
       switch(e.type){
-        case 'speech-started':answer='';reset();opts.update('listening','');break;
+        case 'speech-started':turn++;calculation='';answer='';reset();opts.update('listening','');break;
         case 'speech-stopped':reset();opts.update('waiting','');break;
         case 'input-transcription-completed':
           if(e.transcript)opts.line('user',e.transcript);
           if(/^(?:(?:oury|ouri)[, ]+)?(?:stop|arrête le micro|fin de conversation|doy na)[.!? ]*$/i.test(e.transcript.trim()))finish(false);
           break;
         case 'response-created':responding=true;answer='';break;
-        case 'audio-transcript-delta':answer+=e.delta;opts.update('speaking',answer);break;
+        case 'audio-transcript-delta':answer+=e.delta;opts.update('speaking',calculation||answer);break;
         case 'audio-transcript-done':
           answer=e.transcript||answer;
           if(answer)opts.line('model',answer);
           break;
-        case 'response-done':responding=false;if(!talking)opts.update('listening',answer);break;
+        case 'response-done':responding=false;if(!talking)opts.update('listening',calculation||answer);break;
       }
     }
   });
