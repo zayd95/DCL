@@ -16,5 +16,5 @@ if(process.env.VERCEL_ENV==='preview' && process.env.VERCEL_GIT_COMMIT_REF==='co
       ws.onerror=()=>done('error');
       ws.onclose=()=>done('closed');
     });
-  }catch(e){console.log('OURY: preflight',e.name,e.statusCode||'unavailable',!!process.env.VERCEL_OIDC_TOKEN);}
+  }catch(e){console.log('OURY: preflight',e.name,e.statusCode||'unavailable',!!process.env.VERCEL_OIDC_TOKEN,String(e.message).replace(/[A-Za-z0-9_.-]{20,}/g,'...').slice(0,150));}
 }
