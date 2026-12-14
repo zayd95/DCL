@@ -5,7 +5,7 @@ import { copyFileSync, mkdirSync } from 'node:fs';
 import {defineConfig, loadEnv} from 'vite';
 
 export default defineConfig(async ({mode}) => {
-  if(process.env.VERCEL_ENV==='preview') await import('./tests/check-live.mjs');
+  if(process.env.VERCEL_ENV==='preview') await (await import('./tests/check-live.mjs')).probe();
   // Same origin for scans, including the OCR language model. Loaded only on demand.
   const dir = path.resolve('public/ocr-assets');
   mkdirSync(dir, {recursive:true});
