@@ -1,3 +1,5 @@
+import { VoiceSession, spoken, type Phase } from '../brain/voice';
+import { shiftRequest, shiftReply, followUp, countStep, type Draft } from '../brain/shift';
 import { operation, operationReply } from '../brain/operations';
 import { internalRequest, internalReply } from '../brain/internal';
 import { asksTrade, tradeFiles, tradeGuide } from '../brain/trade';
@@ -29,20 +31,31 @@ const QUICK_STOCK = ['Stock par produit', 'Quels lots expirent bientôt ?', 'Que
 
 interface Welcome { sales: string; sub: string; expiring: number; overdue: number | null; reorder: number | null }
 
-const STORAGE_KEY = 'depotek.assistant.history';
+
 
 export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTasks?: number }) {
+  const STORAGE_KEY = 'depotek.assistant.history';
   const [messages, setMessages] = useState<Msg[]>(() => {
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch { return []; }
   });
   const [input, setInput] = useState('');
   const [stage, setStage] = useState('');
   const [busy, setBusy] = useState(false);
-  const [listening, setListening] = useState(false);
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [caption, setCaption] = useState('');
+  const listening = phase !== 'idle';
+  const voice = useRef<VoiceSession | null>(null);
+  const turn = useRef<(s:string)=>void>(()=>{});
+  const draft = useRef<Draft | undefined>(undefined);
+  const context = useRef<{focus?:'caisse'|'depot';sale?:string}>({});
+  const stop = () => {
+    voice.current?.stop();
+    draft.current = undefined;
+    context.current = {};
+  };
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const recRef = useRef<any>(null);
+
   const [copied, setCopied] = useState<number | null>(null);
   const finance = canSeeFinance(profile.role);
   const [welcome, setWelcome] = useState<Welcome | null>(null);
@@ -119,14 +132,22 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
     return data as { reply: string; pending_action?: { id: string; summary: string } };
   };
 
-  const send = async (text: string, files = pending) => {
-    const t = text.trim() || (files.length ? (files.length > 1 ? 'Analyse ces documents.' : 'Analyse ce document.') : '');
-    if (!t || busy || preparing) return;
+  const send = async (text: string, files = pending, byVoice = false) => {
+    if (!byVoice && voice.current && voice.current.phase !== 'idle') stop();
+    const t = (byVoice ? text.trim().replace(/[.?!]+$/, '') : text.trim()) || (files.length ? (files.length > 1 ? 'Analyse ces documents.' : 'Analyse ce document.') : '');
+    if (!t || busy || preparing) { if (byVoice) stop(); return; }
     if (files.length > 10) {
       setMessages(m => [...m, {role:'model', text:'Envoie dix documents maximum par message.'}]);
       return;
     }
-    const { query, intent, wolof } = understand(t);
+    const eligible = !!profile.direction && !files.length;
+    const current = eligible ? draft.current : undefined;
+    const shift = current?.request ?? (eligible ? shiftRequest(t,context.current.focus) : null);
+    const revised = eligible && context.current.sale ? followUp(t,context.current.sale) : null;
+    draft.current = undefined;
+    context.current = {};
+    const { query, intent, wolof } = understand(revised || t);
+    const vocalHelp = byVoice && /^(?:oui|non|je confirme|confirme|valide|annuler?|ok)$/i.test(t) && !current;
     const op = profile.direction && !files.length ? operation(t) : null;
     const internal = profile.direction && !files.length ? internalRequest(t) : null;
     const guide = profile.direction && !files.length ? tradeGuide(t) : null;
@@ -136,7 +157,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
     const analyse = local || (!!profile.direction && files.length > 0);
     const commercial = profile.direction && !files.length ? salesQuestion(query) : null;
     const review = !!profile.direction && !files.length && asksAudit(query);
-    const privateCheck = !!op || !!internal || !!guide || analyse || review || !!commercial || !!agent;
+    const privateCheck = vocalHelp || !!shift || !!op || !!internal || !!guide || analyse || review || !!commercial || !!agent;
     const idx = messages.length;
     const next: Msg[] = [...messages, { role: 'user', privateCheck, text: t, files: files.length ? files.map(({ name, kind, preview }) => ({ name, kind, preview })) : undefined }];
     if (files.length) {
@@ -151,6 +172,19 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
     try {
       if (privateCheck) {
         const answer = (text: string) => setMessages(m => [...m, { role: 'model', privateCheck: true, text: wolof ? bilingual(text) : text }]);
+        if (vocalHelp) return answer('Pour confirmer une opération, utilise le bouton à l’écran. Pour quitter le mode vocal, dis « stop ».');
+        if (shift) {
+          if (shift.focus === 'cloture') {
+            const sheet = current ?? {request:shift,started:Date.now(),values:[]};
+            const step = countStep(sheet,current ? t : '');
+            draft.current = step.draft;
+            if (step.answer) return answer(step.answer);
+            return answer(await shiftReply(shift,rpc,sheet.started,step.count));
+          }
+          context.current.focus = shift.focus;
+          return answer(await shiftReply(shift,rpc));
+        }
+        if (commercial?.kind === 'simulation') context.current.sale = query;
         if (op) return answer(await operationReply(op, rpc));
         if (internal) return answer(await internalReply(internal, rpc));
         if (guide) return answer(guide);
@@ -171,15 +205,16 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
         return;
       }
       // Only attach the current file or the last one on explicit follow-ups.
-      const withFiles = new Set([...sentFiles.current.keys()].filter(k =>
-        k === idx || (refersToFile(t) && next[k] && !next[k].privateCheck && idx-k<=14)));
+      const withFiles = new Set([...sentFiles.current.keys()].filter(k => !byVoice && (
+        k === idx || (refersToFile(t) && next[k] && !next[k].privateCheck && idx-k<=14))));
       const history = next.map((m, i) => ({ m, i })).filter(({ m }) => !m.privateCheck && !m.text.startsWith('⚠️')).slice(-16)
         .map(({ m, i }) => ({
           role: m.role,
           text: m.files && !withFiles.has(i) ? `${m.text}\n[Pièces jointes déjà analysées : ${m.files.map((f) => f.name).join(', ')}]` : m.text,
           files: withFiles.has(i) ? sentFiles.current.get(i)!.map(({ name, mime, data }) => ({ name, mime, data })) : undefined,
         }));
-      history[history.length-1].text = guidance(history[history.length-1].text);
+      history[history.length-1].text = guidance(history[history.length-1].text) +
+        (byVoice ? '\n[Conversation orale. Réponds en deux ou trois phrases simples, sans tableau. Donne le résultat puis une question utile si nécessaire. Une écriture exige une confirmation à l’écran.]' : '');
       const res = await call({ messages: history });
       setMessages((m) => [...m, { role: 'model', text: res.reply, action: res.pending_action }]);
     } catch (e) {
@@ -191,6 +226,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
   };
 
   const decide = async (idx: number, decision: 'confirm' | 'cancel') => {
+    stop();
     const action = messages[idx].action;
     if (!action || action.state) return;
     setMessages((m) => m.map((x, i) => (i === idx ? { ...x, action: { ...action, state: 'done' } } : x)));
@@ -206,28 +242,39 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
     }
   };
 
-  // Dictée vocale (Safari / Chrome), en français : le texte s'écrit en direct dans la zone, on relit puis on envoie
-  const listen = () => {
-    if (listening) { recRef.current?.stop(); return; }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SR) { setMessages((m) => [...m, { role: 'model', text: '⚠️ Dictée vocale non disponible sur ce navigateur. Utilisez le micro du clavier.' }]); return; }
-    const rec = new SR();
-    rec.lang = 'fr-FR';
-    rec.interimResults = true;
-    rec.continuous = false;
-    const base = input ? input.trimEnd() + ' ' : '';
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    rec.onresult = (e: any) => {
-      let t = '';
-      for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
-      setInput(base + t);
+  turn.current = text => { void send(text, [], true); };
+  useEffect(() => {
+    const session = new VoiceSession(window, (next,detail) => {
+      if (next === 'idle' && !detail) draft.current = undefined;
+      setPhase(next);
+      setCaption(detail);
+    }, text => turn.current(text));
+    voice.current = session;
+    const hide = () => { if(document.hidden) stop(); };
+    document.addEventListener('visibilitychange',hide);
+    window.addEventListener('pagehide',stop);
+    return () => {
+      document.removeEventListener('visibilitychange',hide);
+      window.removeEventListener('pagehide',stop);
+      stop();
+      window.speechSynthesis?.cancel();
+      voice.current = null;
     };
-    rec.onend = () => { setListening(false); inputRef.current?.focus(); };
-    rec.onerror = () => setListening(false);
-    recRef.current = rec;
-    setListening(true);
-    rec.start();
+  }, [profile.id]);
+  useEffect(() => {
+    const last = messages.at(-1);
+    if (!busy && last?.role === 'model' && voice.current?.phase === 'waiting') {
+      voice.current.reply(last.action ? 'Vérifie les détails à l’écran et touche Confirmer ou Annuler.' : last.text,
+        !!last.action || last.text.startsWith('⚠️'));
+    }
+  }, [busy,messages]);
+  const listen = () => {
+    if(listening) { stop(); return; }
+    if(messages.at(-1)?.action && !messages.at(-1)?.action?.state) {
+      setCaption('Confirme ou annule d’abord l’opération à l’écran.');
+      return;
+    }
+    if(!busy && !preparing && !pending.length) voice.current?.start();
   };
 
   const copy = async (i: number, text: string) => {
@@ -235,9 +282,10 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
   };
   // Lecture à voix haute (synthèse vocale du téléphone, gratuite)
   const speak = (text: string) => {
+    stop();
     try {
       speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text.replace(/\*\*/g, '').replace(/[•·]/g, ''));
+      const u = new SpeechSynthesisUtterance(spoken(text));
       u.lang = 'fr-FR';
       speechSynthesis.speak(u);
     } catch { /* non disponible */ }
@@ -269,7 +317,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
     <div className="hub-assistant h-full flex flex-col">
       {messages.length > 0 && (
         <div className="px-5 pt-3 flex justify-end">
-          <button disabled={busy || preparing > 0} onClick={() => { sentFiles.current.clear(); setPending([]); setMessages([]); setInput(''); }} className="text-caption text-brand font-semibold">Nouvelle conversation</button>
+          <button disabled={busy || preparing > 0} onClick={() => { stop(); sentFiles.current.clear(); setPending([]); setMessages([]); setInput(''); }} className="text-caption text-brand font-semibold">Nouvelle conversation</button>
         </div>
       )}
 
@@ -312,10 +360,10 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
             </div>
 
             <div>
-              <p className="text-caption text-text-secondary px-1 pb-2">Dites-le simplement</p>
+              <p className="text-caption text-text-secondary px-1 pb-2">Micro · envoi et réponse vocale automatiques</p>
               <div className="bg-surface-card rounded-2xl overflow-hidden">
                 {TEMPLATES.map((t, i) => (
-                  <button key={t.label} onClick={() => { setInput(t.text); inputRef.current?.focus(); }}
+                  <button key={t.label} disabled={listening} onClick={() => { setInput(t.text); inputRef.current?.focus(); }}
                     className={cn('w-full flex items-start gap-3 px-4 py-3 text-left active:bg-surface-subtle', i > 0 && 'border-t border-border-default')}>
                     <t.icon size={18} className="text-brand mt-0.5 shrink-0" />
                     <span className="min-w-0">
@@ -324,7 +372,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
                     </span>
                   </button>
                 ))}
-                <button onClick={picker.open}
+                <button disabled={listening} onClick={picker.open}
                   className="w-full flex items-start gap-3 px-4 py-3 text-left border-t border-border-default active:bg-surface-subtle">
                   <Camera size={18} className="text-brand mt-0.5 shrink-0" />
                   <span>
@@ -402,7 +450,7 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
       </div>
 
       {picker.element}
-      {messages.length > 0 && !busy && !pending.length && !preparing && (
+      {messages.length > 0 && !listening && !busy && !pending.length && !preparing && (
         <div className="flex gap-2 overflow-x-auto px-3 pb-2 no-scrollbar">
           {quick.map((q) => (
             <button key={q} disabled={!!pending.length || !!preparing} onClick={() => send(q)}
@@ -412,6 +460,10 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
       )}
       <form onSubmit={(e) => { e.preventDefault(); send(input); }}
         className="px-3 pt-2 pb-[max(96px,calc(76px+env(safe-area-inset-bottom)))]">
+        {(listening || caption) && <p role="status" className="px-3 pb-2 text-caption text-text-secondary line-clamp-2">
+          {phase === 'waiting' ? 'Je prépare la réponse…' : phase === 'speaking' ? 'Réponse vocale · carré pour arrêter' :
+            caption || 'Je t’écoute · dis « stop » pour quitter'}
+        </p>}
         {(pending.length > 0 || preparing > 0) && (
           <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2">
             {pending.map((f, k) => (
@@ -433,14 +485,14 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
         )}
         <div className={cn('flex items-end gap-1 rounded-[24px] border bg-surface-card pl-1.5 pr-1.5 py-1.5 transition-colors',
           listening ? 'border-status-danger' : 'border-border-strong focus-within:border-brand')}>
-          <button type="button" onClick={picker.open} aria-label="Joindre une photo ou des fichiers"
+          <button type="button" disabled={listening} onClick={picker.open} aria-label="Joindre une photo ou des fichiers"
             className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 text-text-secondary active:bg-surface-subtle">
             <Camera size={20} />
           </button>
-          <textarea ref={inputRef} value={input} rows={1}
+          <textarea ref={inputRef} readOnly={listening} value={input} rows={1}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); send(input); } }}
-            placeholder={listening ? 'Je vous écoute…' : pending.length ? (profile.direction ? 'Analyse auto ou « Contrôle dossier »' : 'Analyse auto ou « OCR » en local') : profile.direction ? 'Essayez « Simulations »…' : 'Message à DEPOTEK'}
+            placeholder={listening ? 'Conversation vocale' : pending.length ? (profile.direction ? 'Analyse auto ou « Contrôle dossier »' : 'Analyse auto ou « OCR » en local') : profile.direction ? 'Essayez « Simulations »…' : 'Message à DEPOTEK'}
             enterKeyHint="send"
             className="flex-1 min-w-0 resize-none bg-transparent px-1.5 py-[7px] text-[16px] leading-[22px] text-text-primary placeholder:text-text-muted focus:outline-none" />
           {(input.trim() || pending.length > 0) && !listening ? (
@@ -449,9 +501,11 @@ export function Assistant({ profile, openTasks = 0 }: { profile: Profile; openTa
               <ArrowUp size={20} strokeWidth={2.5} />
             </button>
           ) : (
-            <button type="button" onClick={listen} aria-label={listening ? 'Arrêter la dictée' : 'Dicter'}
+            <button type="button" onClick={listen} disabled={!listening && (busy || !!preparing)}
+              aria-label={listening ? 'Arrêter la conversation vocale' : 'Démarrer la conversation vocale avec envoi et lecture automatiques'}
+              aria-pressed={listening}
               className={cn('w-9 h-9 rounded-full flex items-center justify-center shrink-0',
-                listening ? 'bg-status-danger text-white animate-pulse' : 'text-text-secondary active:bg-surface-subtle')}>
+                listening ? 'bg-brand text-white' : 'text-text-secondary active:bg-surface-subtle')}>
               {listening ? <Square size={14} fill="currentColor" /> : <Mic size={20} />}
             </button>
           )}
