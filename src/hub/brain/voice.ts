@@ -14,6 +14,15 @@ type VoiceWindow = Window & {
   SpeechSynthesisUtterance?: typeof SpeechSynthesisUtterance;
 };
 
+export function directAudioError(error?:unknown) {
+  const name=error instanceof Error ? error.name : '';
+  if (name==='NotAllowedError'||name==='SecurityError')
+    return 'Micro non autorisé. Vérifie les permissions du navigateur ou passe à l’écrit.';
+  if (name==='NotFoundError'||name==='NotReadableError')
+    return 'Micro indisponible. Vérifie ton appareil ou passe à l’écrit.';
+  return 'La voix en direct est indisponible. Réessaie, utilise la voix de l’appareil ou passe à l’écrit.';
+}
+
 export function spoken(text:string) {
   return text.replace(/\*\*|[•#]/g,'')
     .replace(/^(Aujourd’hui|Hier) · tous dépôts · \d{4}-\d{2}-\d{2}\n([^\n]+?) en espèces · (\d+) versement\(s\)\./,

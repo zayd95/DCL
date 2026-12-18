@@ -198,3 +198,11 @@ test('La lecture bloquée sans événement de fin libère le tour suivant',async
   assert.equal(session.phase,'listening');
   session.stop();
 });
+
+test('Direct reports microphone failures separately from relay failures', async () => {
+  const { directAudioError } = await import('../src/hub/brain/voice');
+  assert.match(directAudioError(new DOMException('test detail', 'NotAllowedError')), /Micro non autorisé/);
+  assert.match(directAudioError(new DOMException('test detail', 'NotFoundError')), /Micro indisponible/);
+  assert.match(directAudioError(), /voix en direct est indisponible/);
+  assert.doesNotMatch(directAudioError(new Error('private test detail')), /private test detail/);
+});

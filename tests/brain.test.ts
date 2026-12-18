@@ -137,7 +137,7 @@ test('Deux lectures simultanées pour trois agents, panne isolée', async () => 
     calls.push(name);
     if (name === 'rep_snapshot') throw Error('offline');
     return [lot] as T;
-  });
+  }, today);
   assert.deepEqual(calls, ['pilot_snapshot', 'rep_snapshot']);
   const out = await result;
   assert.match(out, /Boutique/);

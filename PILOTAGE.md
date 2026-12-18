@@ -142,3 +142,24 @@ versements ne porte pas de dépôt de caisse : ne pas attribuer ces montants à
 FOIRE ou ALMADIES 2 à partir du dépôt d'une marchandise. Pour une clôture
 persistante par dépôt, définir d'abord le circuit de caisse et son responsable,
 puis ajouter l'affectation, les mouvements de caisse et le journal de validation.
+
+### Vérification OURY avant un déchargement
+
+`node --import tsx --test tests/oury-flow.test.ts` initialise les migrations
+dans PostgreSQL embarqué et teste les 13 rapports et la simulation sur deux
+conteneurs fictifs. Le scénario vérifie l'écart réception, le transfert entre
+dépôts, les deux modes de paiement, le solde et l'absence d'écriture assistant.
+Un magasinier ne doit pas pouvoir lire la caisse direction.
+
+Le navigateur distingue « Direct » de la voix de l'appareil. Si le direct ou
+l'autorisation du micro échoue, l'utilisateur doit choisir de relancer, de
+passer à l'écrit ou d'activer la voix de l'appareil. Le micro ne repart pas
+automatiquement dans un autre mode.
+
+Pour valider la voix réelle avant mise en service, utiliser un environnement
+isolé et un compte direction de test (CEO ou Super Admin). Sur téléphone et
+ordinateur, dire le numéro d'un lot fictif, vérifier à l'écran et à l'oreille le
+numéro et le nombre de cartons, relancer sur le dépôt, interrompre puis dire
+« stop ». Valider français et wolof séparément. Le badge Direct et un test avec
+un fournisseur simulé ne prouvent pas à eux seuls l'intelligibilité de l'appel.
+Ne pas tester de saisie sur la base live depuis une préversion.

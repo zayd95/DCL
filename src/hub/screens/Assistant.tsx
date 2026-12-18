@@ -382,7 +382,7 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
   return (
     <div className="hub-assistant h-full flex flex-col">
       {panel && active && <Oury phase={phase} caption={caption} busy={busy}
-        prefs={prefs} change={updatePrefs} link={live.link} eligible={!!profile.direction} directAudio={directAudio}
+        prefs={prefs} change={updatePrefs} link={live.link} eligible={!!profile.direction} directAudio={directAudio} startFallback={live.startFallback}
         advance={()=>{
           if(phase==='idle') listen();
           else if(live.link==='online' && phase==='speaking') live.interrupt();
