@@ -163,3 +163,17 @@ numéro et le nombre de cartons, relancer sur le dépôt, interrompre puis dire
 « stop ». Valider français et wolof séparément. Le badge Direct et un test avec
 un fournisseur simulé ne prouvent pas à eux seuls l'intelligibilité de l'appel.
 Ne pas tester de saisie sur la base live depuis une préversion.
+
+### Carte de facturation OURY (préversion fictive)
+
+La branche `codex/oury-facture-demo` ouvre `/?demo-facture` dans son
+déploiement Preview. Elle utilise un émetteur, un logo, des montants et un
+stock fictifs, en mémoire. Pas de connexion à Supabase, de facture fiscale,
+ni d’envoi automatique. Le PDF porte une mention de démonstration.
+La dictée navigateur, là où disponible, remplit le champ pour relecture.
+
+Essai : partir du brouillon de 5 feuilles, corriger à 4, vérifier que « oui »
+ne valide pas, simuler un changement de stock et vérifier le deuxième aperçu,
+émettre et télécharger, puis retrouver la même facture. L'environnement
+réel reste inchangé ; le raccordement au moteur de facturation et le choix
+des émetteurs et logos officiels sont à valider séparément.

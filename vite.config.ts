@@ -19,6 +19,8 @@ export default defineConfig(({mode}) => {
     plugins: [react(), tailwindcss()],
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
+      __DCL_INVOICE_DEMO__: JSON.stringify(mode === 'development' ||
+        (process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_GIT_COMMIT_REF === 'codex/oury-facture-demo')),
     },
     resolve: {
       alias: {
