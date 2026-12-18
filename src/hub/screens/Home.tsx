@@ -22,9 +22,11 @@ const format = (x: number | null) =>
 function Today({
   finance,
   openJournal,
+  desktop,
 }: {
   finance: boolean;
   openJournal: () => void;
+  desktop: boolean;
 }) {
   const track = React.useRef<HTMLDivElement>(null);
   const [page, setPage] = useState(0);
@@ -105,6 +107,14 @@ function Today({
         : 'smooth',
     });
   }
+  if (desktop) return (
+    <section aria-label="Activité du jour" className="office-day">
+      <div><h2>Activité du jour</h2><button onClick={openJournal}>Ouvrir le journal</button></div>
+      {failed ? <button onClick={() => refresh(retry + 1)}>Chiffres indisponibles · Réessayer</button>
+        : <dl>{metrics.map(({ label, value, icon: Icon }) => <div key={label}><dt><Icon size={16} />{label === 'Encaissé' ? 'Versements saisis' : label}</dt><dd>{value}</dd></div>)}</dl>}
+      <p>Tous dépôts · montants saisis dans DCL</p>
+    </section>
+  );
   return (
     <section
       className="today-summary"
@@ -179,6 +189,7 @@ function Today({
 
 export function Home({
   profile,
+  desktop = false,
   onCount,
   count,
   onOpenSettings,
@@ -187,6 +198,7 @@ export function Home({
   openJournal,
 }: {
   profile: Profile;
+  desktop?: boolean;
   onCount: (n: number) => void;
   count: number;
   onOpenSettings: () => void;
@@ -212,7 +224,8 @@ export function Home({
   return (
     <div className="h-full flex flex-col">
       <div ref={scroll} hidden={!home} className="today h-full overflow-y-auto">
-        <header className="today-between">
+        {desktop && <div className="office-home-title"><span className="office-eyebrow">OPÉRATIONS</span><h1>Préparer la journée</h1><p>Vérifier les alertes, puis ouvrir le journal pour contrôler les mouvements.</p></div>}
+        <header className="today-between office-home-tools">
           <button
             aria-label="Réglages"
             className="today-profile"
@@ -257,10 +270,12 @@ export function Home({
             </button>
           )}
         </header>
+        <div className={desktop && !search.trim() ? "office-home-columns" : "contents"}>
         {active && home && !search.trim() && (
           <Today
             key={profile.role}
             finance={finance}
+            desktop={desktop}
             openJournal={openJournal}
           />
         )}
@@ -273,6 +288,7 @@ export function Home({
             startVoice.current?.();
           }}
         />
+        </div>
       </div>
       {!home && (
         <>

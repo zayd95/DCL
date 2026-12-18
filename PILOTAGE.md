@@ -121,3 +121,24 @@ Les préférences et notes explicites restent dans le stockage local du navigate
 
 #### Relance du micro
 La transcription visible peut être envoyée en touchant la sphère ou la flèche. Sans résultat final, le brouillon reste à relire. Une fin de reconnaissance ou de synthèse manquante déclenche un contrôle de reprise. Le mode « Après relecture » dans les réglages vocaux attend toujours un envoi explicite puis un geste pour le tour suivant. « Écrire à OURY » permet de corriger le brouillon. Le contenu envoyé reste du texte transcrit, sans fichier audio joint.
+
+### Poste de bureau
+
+La même application DCL utilise une navigation de bureau à partir de 1024 px. La
+navigation mobile, les comptes, les droits, les actes métier et la base restent
+inchangés. L'accueil présente « À traiter » et l'activité du jour côte à côte,
+avec accès au journal existant.
+
+Le contrôle de caisse (manager, finance, admin) montre les versements saisis
+par jour de Dakar, par mode et par facture. Il exclut les clients démo et les
+factures annulées. Les espèces sont séparées des chèques, virements et autres
+modes : un paiement saisi n'est pas une confirmation bancaire. Le formulaire
+de versement reste celui de DCL.
+
+Le rapprochement compare uniquement les recettes d'espèces vérifiées et les
+encaissements espèces enregistrés. Il ne calcule pas un solde physique de tiroir,
+ne mémorise pas le montant saisi et ne signe pas de clôture. La table des
+versements ne porte pas de dépôt de caisse : ne pas attribuer ces montants à
+FOIRE ou ALMADIES 2 à partir du dépôt d'une marchandise. Pour une clôture
+persistante par dépôt, définir d'abord le circuit de caisse et son responsable,
+puis ajouter l'affectation, les mouvements de caisse et le journal de validation.
