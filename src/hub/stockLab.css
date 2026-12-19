@@ -1,0 +1,324 @@
+main:has(.intake) {
+  background: radial-gradient(ellipse 130% 480px at 15% -80px, #d8e9fc 0%, transparent 96%), #f6f8fc;
+}
+main:has(.intake) > header {
+  background: transparent;
+  border: 0;
+  font-size: 14px;
+}
+main:has(.intake) > header > div {
+  max-width: 620px;
+  padding: 16px;
+}
+.intake {
+  padding-top: clamp(10px, 3vh, 40px);
+}
+.intake .identity {
+  margin-bottom: 16px;
+}
+.intake button {
+  cursor: pointer;
+}
+.intake button:disabled {
+  cursor: default;
+}
+.intake .switcher,
+.intake .period {
+  display: flex;
+  background: #122f5510;
+  padding: 4px;
+  border-radius: 16px;
+  margin: 20px 0 12px;
+}
+.intake .switcher button,
+.intake .period button {
+  flex: 1;
+  justify-content: center;
+  color: #52657a;
+  font-weight: 560;
+  font-size: 14px;
+  height: 38px;
+  border-radius: 12px;
+}
+.intake [aria-pressed='true']:is(.switcher button, .period button) {
+  background: white;
+  box-shadow: 0 2px 5px #112b4817;
+  color: #102c50;
+}
+.scenarios,
+.intake .upload {
+  background: #ffffffed;
+  border: 1px solid #fff;
+  border-radius: 22px;
+  box-shadow: 0 5px 24px #142e5108;
+}
+.intake .scenarios button {
+  width: 100%;
+  min-height: 58px;
+  padding: 12px 16px;
+  text-align: left;
+  letter-spacing: -0.02em;
+  font-weight: 540;
+  gap: 12px;
+}
+.scenarios button + button {
+  border-top: 1px solid #e9eef4;
+}
+.scenarios svg {
+  width: 20px;
+  height: 20px;
+  color: #215192;
+  flex-shrink: 0;
+  stroke-width: 1.7;
+}
+.scenarios svg:last-child {
+  margin-left: auto;
+  width: 16px;
+  color: #7689a2;
+}
+.intake .pills {
+  gap: 6px;
+  margin: 14px 0;
+}
+.intake > .pills button {
+  padding: 10px 11px;
+  font-size: 13px;
+  gap: 6px;
+}
+.intake .compose {
+  margin-top: 18px;
+  box-shadow: 0 5px 24px #1233590b;
+}
+.locale {
+  display: block;
+  font-size: 12px;
+  color: #415e7e;
+  margin: 10px auto;
+  padding: 6px;
+  background: transparent;
+}
+.intake .upload {
+  padding: 16px;
+  margin: 12px 0;
+}
+.intake .upload button {
+  font-weight: 560;
+  color: #1a5192;
+  font-size: 14px;
+}
+.intake .upload p,
+.intake .lab p {
+  font-size: 14px;
+  line-height: 1.45;
+  color: #4b6077;
+  margin: 8px 0;
+}
+.intake .lab {
+  margin: 10px 0;
+  font-size: 15px;
+  box-shadow: 0 8px 24px #1d426408;
+  font-variant-numeric: tabular-nums;
+}
+.lab .source,
+.lab li,
+.lab .trail div,
+.barrow,
+.lab .follow,
+.stats {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.lab .source {
+  color: #4c6782;
+  font-size: 13px;
+  gap: 6px;
+}
+.lab .source button {
+  margin-left: auto;
+  width: 38px;
+  height: 38px;
+  justify-content: center;
+  border-radius: 50%;
+  background: #f1f5fa;
+  flex-shrink: 0;
+}
+.lab h2 {
+  font-size: 23px;
+  font-weight: 660;
+  letter-spacing: -0.035em;
+  line-height: 1.17;
+  margin: 12px 0;
+}
+.lab ol {
+  margin: 18px 0;
+}
+.lab li {
+  margin: 12px 0;
+  line-height: 1.3;
+}
+.lab li i {
+  font-style: normal;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  background: #eff5fc;
+  color: #1e4b83;
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 600;
+}
+.intake .lab .run {
+  justify-content: center;
+  width: 100%;
+  border-radius: 16px;
+  height: 48px;
+  margin: 14px 0 9px;
+  font-weight: 590;
+}
+.lab details {
+  font-size: 13px;
+  color: #365779;
+  padding: 9px 0;
+}
+.lab summary {
+  cursor: pointer;
+  font-weight: 580;
+}
+.lab .trail div {
+  margin-top: 6px;
+}
+.lab .trail svg {
+  flex-shrink: 0;
+}
+.lab .move,
+.lab .proof {
+  border-top: 1px solid #e3ebf3;
+  padding: 13px 0;
+}
+.lab .move {
+  font-size: 15px;
+}
+.projection,
+.stats {
+  background: linear-gradient(135deg, #edf5ff, #f4f8fd);
+  border-radius: 17px;
+  padding: 14px;
+  margin: 15px 0;
+}
+.lab .projection small,
+.lab table small {
+  text-align: left;
+}
+.barrow {
+  justify-content: space-between;
+  margin: 12px 0 4px;
+}
+.barrow b {
+  display: block;
+  font-size: 24px;
+  letter-spacing: -0.045em;
+  font-weight: 660;
+}
+.miniBars {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 54px;
+}
+.miniBars span {
+  background: #abc8e7;
+  width: 10px;
+  border-radius: 4px;
+}
+.miniBars span:last-child {
+  background: #1c4d80;
+}
+.stats {
+  justify-content: space-between;
+  font-size: 12px;
+}
+.stats b {
+  display: block;
+  font-size: 22px;
+}
+.lab table {
+  width: 100%;
+  text-align: right;
+  font-size: 14px;
+  table-layout: fixed;
+}
+.lab th {
+  font-weight: 540;
+  font-size: 12px;
+  color: #556b85;
+}
+.lab th,
+.lab td {
+  padding: 10px 3px;
+}
+.lab th:first-child,
+.lab td:first-child {
+  text-align: left;
+  width: 41%;
+}
+.lab td {
+  border-top: 1px solid #e4edf6;
+}
+.lab td button {
+  display: block;
+  text-align: left;
+  font-weight: 570;
+}
+.lab .selected {
+  background: #f3f8ff;
+}
+.lab .follow {
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.lab .follow button {
+  background: #edf4fc;
+  color: #194473;
+  font-size: 13px;
+  padding: 11px 13px;
+  border-radius: 22px;
+  font-weight: 530;
+}
+@media (max-width: 400px) {
+  .intake .lab {
+    padding: 14px;
+  }
+  .lab table {
+    font-size: 13px;
+  }
+  .lab th {
+    font-size: 11px;
+  }
+  .intake .scenarios button {
+    font-size: 15px;
+  }
+}
+.intake > .pills {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+.intake > .pills button {
+  flex-direction: column;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  text-align: center;
+  padding: 5px 0;
+  line-height: 1.25;
+  font-size: 12px;
+}
+.intake > .pills svg {
+  width: 21px;
+  height: 21px;
+}
+.intake .readout {
+  font-size: 14px;
+}

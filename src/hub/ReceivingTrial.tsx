@@ -9,7 +9,7 @@ const draftFor=(f:CountForm):Draft=>receiptSchema.parse({...f,lines:f.lines.map(
 const fmt=(n:number)=>new Intl.NumberFormat('fr-FR').format(n);
 const signed=(n:number)=>n>0?'+'+fmt(n):n<0?'−'+fmt(-n):'0';
 const depotName=(code:string)=>code==='ALM2'?'Almadies 2':code==='FOIRE'?'Foire':code;
-const num=(s:string)=>/^\d+$/.test(s.trim())&&Number(s)<=1000000;
+
 const cssInput='w-full rounded-xl border border-border-default bg-surface-card h-11 px-3 text-[16px] focus:border-brand outline-none';
 function Field({children,label}:{children:React.ReactNode;label:string}){
   return <label className="block min-w-0"><span className="block text-caption text-text-secondary mb-1 font-semibold">{label}</span>{children}</label>;
@@ -20,18 +20,20 @@ export default function ReceivingTrial(){
   const [loaded,setLoaded]=useState(false),[count,setCount]=useState<Draft>(()=>draftFor(fixturesForForm[0]));
   const [records,setRecords]=useState<Result[]>([]),[stock,setStock]=useState<DepotStock[]>([]);
   const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('');
+  const [requested,requestDb]=useState(false);
   useEffect(()=>{
+    if(!requested)return;
     let cancelled=false;
     let connection:Awaited<ReturnType<typeof createReceivingTrial>>|undefined;
     queueMicrotask(()=>{if(cancelled)return;void createReceivingTrial().then(c=>{connection=c;if(cancelled){void c.close();return;}db.current=c;setLoaded(true);})
       .catch(()=>{if(!cancelled)setError('La base isolée n’a pas démarré. Recharge la page pour réessayer.');});});
     return ()=>{cancelled=true;if(connection)void connection.close();};
-  },[]);
+  },[requested]);
   const [stage,show]=useState<'start'|'edit'|'review'|'done'>('start');
   const [details,setDetails]=useState(false),[reset,setReset]=useState(0);
   const data=checkDraft(count);
   const restart=()=>{show('start');setReset(x=>x+1);setMessage('');setError('');setDetails(false);};
-  const prepare=(draft:Draft)=>{later(draft);show(checkDraft(draft)?'review':'edit');setDetails(false);};
+  const prepare=(draft:Draft)=>{requestDb(true);later(draft);show(checkDraft(draft)?'review':'edit');setDetails(false);};
   async function pdf(){
     try{
      const {jsPDF}=await import('jspdf');const doc=new jsPDF();let y=24;
@@ -63,11 +65,11 @@ export default function ReceivingTrial(){
     <header className="border-b border-border-default bg-surface-card">
       <div className="mx-auto max-w-5xl px-5 py-4 flex items-center justify-between gap-4">
         <div className="flex items-center gap-2 font-bold tracking-tight"><Box size={19}/> Depotek</div>
-        <span className="text-caption text-text-secondary">Essai · stock temporaire</span>
+        <span className="text-caption text-text-secondary">Préversion · données temporaires</span>
       </div>
     </header>
 
-    <IntakeChat sample={()=>draftFor(fixturesForForm[records.length%2])} prepare={prepare} active={stage!=='start'} reset={reset} stock={()=>setDetails(x=>!x)}>
+    <IntakeChat sample={()=>draftFor(fixturesForForm[records.length%2])} prepare={prepare} active={stage!=='start'} reset={reset} hideStock={()=>setDetails(false)} stock={()=>setDetails(x=>!x)}>
       {stage!=='start'&&<form className="sheet" onSubmit={e=>{e.preventDefault();if(stage==='edit')show('review');else if(stage==='review')void confirm();}}>
         <fieldset disabled={busy}>
          <h2 className="font-semibold">{stage==='edit'?'Complète le comptage':stage==='done'?'Bon de réception':'À confirmer'}</h2>
@@ -119,8 +121,8 @@ export default function ReceivingTrial(){
       </form>}
       {error&&<p role="alert">{error}</p>}
       {details&&<aside className="space-y-4">
-          <section className="p-4 border border-border-default bg-surface-card rounded-2xl" aria-label="Stock d’essai">
-            <h2 className="font-semibold mb-3">Stock d’essai</h2>
+          <section className="p-4 border border-border-default bg-surface-card rounded-2xl" aria-label="Stock des réceptions d’essai">
+            <h2 className="font-semibold mb-3">Stock des réceptions d’essai</h2>
             {['ALM2','FOIRE'].map(code=><div key={code} className="flex items-center justify-between py-1 text-sm"><span>{depotName(code)}</span><strong>{fmt(stock.find(s=>s.depot_code===code)?.qty??0)} cartons</strong></div>)}
           </section>
           <section className="p-4 border border-border-default bg-surface-card rounded-2xl" aria-label="Réceptions enregistrées">

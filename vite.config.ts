@@ -20,7 +20,7 @@ export default defineConfig(({mode}) => {
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
       __RECEPTION_PREVIEW__: JSON.stringify(mode==='development' ||
-        (process.env.VERCEL_ENV==='preview' && ['codex/reception-conteneurs','codex/oury-intake'].includes(process.env.VERCEL_GIT_COMMIT_REF||''))),
+        (process.env.VERCEL_ENV==='preview' && ['codex/reception-conteneurs','codex/oury-intake','codex/oury-science'].includes(process.env.VERCEL_GIT_COMMIT_REF||''))),
       __OURY_INVOICE_PREVIEW__: JSON.stringify(mode==='development' ||
         (process.env.VERCEL_ENV==='preview' && process.env.VERCEL_GIT_COMMIT_REF==='codex/oury-factures')),
       __OURY_CONVERSATION_PREVIEW__: JSON.stringify(mode==='development' ||

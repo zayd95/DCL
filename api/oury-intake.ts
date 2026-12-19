@@ -1,6 +1,7 @@
 import {streamText,Output,transcribe} from 'ai';
 import {gateway} from '@ai-sdk/gateway';
 import type {IncomingMessage,ServerResponse} from 'node:http';
+import {stockQuestion} from '../src/hub/brain/stockQuestion';
 import {receiptSchema} from '../src/hub/brain/intake';
 const no={error:'Lecture indisponible'};
 const rate = new Map<string, { count: number; until: number }>();
@@ -10,7 +11,7 @@ export default async function ouryIntake(req:Req,res:ServerResponse) {
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Content-Type','application/json; charset=utf-8');
   const done=(data:unknown,status=200)=>{res.statusCode=status;res.end(JSON.stringify(data));};
-  if(process.env.VERCEL_ENV!=='preview'||process.env.VERCEL_GIT_COMMIT_REF!=='codex/oury-intake')return done(no,404);
+  if(process.env.VERCEL_ENV!=='preview'||!['codex/oury-intake','codex/oury-science'].includes(process.env.VERCEL_GIT_COMMIT_REF||''))return done(no,404);
   if(req.method!=='POST')return done(no,405);
   if(!req.headers.authorization||!/^Bearer [-\w.]{20,6000}$/.test(req.headers.authorization))return done(no,401);
   const site=req.headers.host;
@@ -46,6 +47,8 @@ export default async function ouryIntake(req:Req,res:ServerResponse) {
       source=(await transcribe({model:gateway.transcription('openai/gpt-4o-transcribe'),audio:Buffer.from(audio,'base64'),maxRetries:0,abortSignal})).text;
       if(!source.trim())throw Error();
       send({transcript:source});
+      const topic=stockQuestion(source);
+      if(topic){send({topic});res.end();return;}
     }
     send({progress:'Identification des lots…'});
     const result=streamText({
