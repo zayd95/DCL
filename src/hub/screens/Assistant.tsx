@@ -1,4 +1,8 @@
-declare const __RECEPTION_PREVIEW__: boolean;
+import { OuryStart, type Mode } from './OuryStart';
+import { StockLab, type Job } from '../StockLab';
+import { inspect, sampleSheet, type Source } from '../brain/stockStudy';
+import { stockQuestion, periodOf, type Topic } from '../brain/stockQuestion';
+import { readSheet } from '../brain/studyFiles';
 import {scenarioMemory,offer,revision} from '../brain/advisor';
 import {useLive} from '../brain/useLive';
 import { coerceRoute, emptyConversation, focusedTurn, recordConversation, replyForTurn, safeReadQuestion, type Location } from '../brain/conversation';
@@ -14,11 +18,11 @@ import { inspectFiles } from '../brain/documents';
 import { runAgents } from '../brain/agents';
 import { understand, guidance, explainError, localRead, refersToFile, bilingual } from '../brain/language';
 import React, { useEffect, useRef, useState } from 'react';
-import { Sheet, Mic, ArrowUp, Check, X, Camera, Search, Copy, Volume2, RotateCcw, Square } from 'lucide-react';
-import { Document, Invoice, Receive, Cash } from '../icons';
+import { Sheet, Mic, ArrowUp, Check, X, Paperclip, Copy, Volume2, RotateCcw, Square } from 'lucide-react';
+import { Document } from '../icons';
 import { supabase, rpc, type Profile, canSeeFinance } from '../supabase';
 import { prepareFile, MAX_TOTAL, type Attachment } from '../attach';
-import { fcfa, useDocPicker } from '../ui';
+import { useDocPicker } from '../ui';
 import { commercialReply, salesQuestion } from '../pilot/commercial';
 import { asksAudit, audit, compareFiles } from '../pilot/chatControl';
 import { cx as cn } from '../cx';
@@ -28,22 +32,11 @@ import { invoicePdf } from '../brain/invoicePdf';
 type FileMeta = Pick<Attachment, 'name' | 'kind' | 'preview'>;
 type Msg = { billing?: BillingTurn; privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
 
-// Phrases modèles : elles remplissent la zone de saisie, il suffit d'ajuster et d'envoyer
-const TEMPLATES = [
-  { icon: Invoice, label: 'Vente', text: 'Vends 20 cartons de cuisse de poulet à Moussa à 15 000' },
-  { icon: Receive, label: 'Réception', text: 'Réception de 400 cartons de foie de bœuf, lot BR-2211, expire le 2027-06-30, chambre viande' },
-  { icon: Cash, label: 'Encaissement', text: 'Moussa a payé 500 000 par Wave' },
-  { icon: Search, label: 'Question', text: 'Quels lots expirent cette semaine ?' },
-];
 const QUICK_FINANCE = ['Briefing du jour', 'Qui me doit de l’argent ?', 'Quelles chambres sont libres ?'];
 const QUICK_STOCK = ['Stock par produit', 'Quels lots expirent bientôt ?', 'Quelles chambres sont libres ?'];
 
-interface Welcome { sales: string; sub: string; expiring: number; overdue: number | null; reorder: number | null }
-
-
-
-export function Assistant({ profile, openTasks = 0, startVoice, direct=false, active=true, onExit, invoiceTrial=false }: {
-  profile: Profile; openTasks?: number; startVoice?:React.MutableRefObject<(()=>void)|null>;
+export function Assistant({ profile, startVoice, direct=false, active=true, onExit, invoiceTrial=false }: {
+  profile: Profile; startVoice?:React.MutableRefObject<(()=>void)|null>;
   direct?:boolean; active?:boolean; onExit?:()=>void; invoiceTrial?:boolean;
 }) {
   const memory=React.useMemo(()=>scenarioMemory(profile.id),[profile.id]);
@@ -66,7 +59,32 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
   const trial = React.useMemo(() => invoiceTrial ? createInvoiceTrial() : null,[invoiceTrial]);
   const [activeQuote,setActiveQuote]=useState<number>();
   const addBilling=(billing:BillingTurn)=>setMessages(m=>[...m,{role:'model',text:billing.text,billing}]);
-  const STORAGE_KEY = 'depotek.assistant.history';
+  const STORAGE_KEY = 'depotek.assistant.history.'+profile.id;
+  const [landing,showHome]=useState(!invoiceTrial);
+  const [mode,setMode]=useState<Mode>('live');
+  const [sheet,setSheet]=useState<Source>();
+  const [job,updateJob]=useState<Job>();
+  const [serial,bump]=useState(0);
+  const [issue,setIssue]=useState('');
+  const purpose=useRef<Topic>('clean');
+  const inventory=useRef<HTMLInputElement>(null);
+  const page=useRef<HTMLDivElement>(null);
+  const home=()=>{showHome(true);updateJob(undefined);setIssue('');page.current?.scrollTo(0,0);};
+  const showThread=()=>{showHome(false);setMode('live');updateJob(undefined);setIssue('');requestAnimationFrame(()=>endRef.current?.scrollIntoView());};
+  const pickSheet=(topic:Topic)=>{purpose.current=topic;inventory.current?.click();};
+  const plan=(topic:Topic,days=7,src=mode==='sample'?inspect(sampleSheet):sheet)=>{
+    if(!src){pickSheet(topic);return;}
+    if(src.supplier&&(topic==='forecast'||topic==='transfer')){
+      setIssue('Pour cette question, sélectionne un inventaire avec les ventes S1 à S4.');return;
+    }
+    setIssue('');bump(n=>n+1);updateJob({src,topic,days});setInput('');page.current?.scrollTo(0,0);
+  };
+  const loadSheet=async(file:File)=>{
+    setIssue('');setPreparing(n=>n+1);setSheet(undefined);updateJob(undefined);setMode('file');
+    try{const src=await readSheet(file);setSheet(src);plan(purpose.current,periodOf(input)||7,src);}
+    catch(err){setIssue(err instanceof Error?err.message:'Lecture impossible.');}
+    finally{setPreparing(n=>n-1);}
+  };
   const [messages, setMessages] = useState<Msg[]>(() => {
     if(invoiceTrial)return [{role:'model',text:'Je peux préparer une facture ou te rendre son PDF. Tout ce que tu fais ici reste fictif.'}];
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch { return []; }
@@ -88,7 +106,7 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
   });
   const directAudio=!!profile.direction && !manual && !classic;
   const live=useLive((next,text)=>{setPhase(next);setCaption(text);},
-    (role,text)=>setMessages(prev=>[...prev,{role,text,privateCheck:true}]),
+    (role,text)=>{showThread();setMessages(prev=>[...prev,{role,text,privateCheck:true}]);},
     ()=>voice.current?.start());
   const stop = () => {
     live.stop();
@@ -102,49 +120,26 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
 
   const [copied, setCopied] = useState<number | null>(null);
   const finance = canSeeFinance(profile.role);
-  const [welcome, setWelcome] = useState<Welcome | null>(null);
-
-  // Petit tableau de bord d'accueil
-  useEffect(() => {
-    if (invoiceTrial || messages.length) return;
-    (async () => {
-      try {
-        const [day, exp, brief] = await Promise.all([
-          rpc<{ sales_count: number; sales_xof: number | null; payments_xof: number | null }>('operations_day', {}),
-          supabase.from('v_stock_lots').select('lot_number', { count: 'exact', head: true })
-            .in('fefo_status', ['EXPIRE', 'CRITIQUE']).is('owner_client_id', null),
-          finance ? rpc<{ overdue_xof: number; reorder: unknown[] }>('daily_briefing', {}) : Promise.resolve(null),
-        ]);
-        setWelcome({
-          sales: finance ? fcfa(day.sales_xof) : String(day.sales_count),
-          sub: finance ? `${day.sales_count} vente${day.sales_count > 1 ? 's' : ''} · encaissé ${fcfa(day.payments_xof)}` : 'ventes aujourd’hui',
-          expiring: exp.count ?? 0,
-          overdue: brief ? Number(brief.overdue_xof) : null,
-          reorder: brief ? brief.reorder.length : null,
-        });
-      } catch { /* l'accueil reste simple */ }
-    })();
-  }, [messages.length, finance, invoiceTrial]);
-
   // Pièces jointes : préparées tout de suite (photo réduite, Excel → tableau), envoyées avec le message
   const [pending, setPending] = useState<Attachment[]>([]);
   const [preparing, setPreparing] = useState(0);
   // Contenu des fichiers déjà envoyés (en mémoire seulement) : l'assistant peut répondre aux questions de suite
   const sentFiles = useRef<Map<number, Attachment[]>>(new Map());
   const addFile = async (file: File) => {
-    setPreparing((n) => n + 1);
+    setIssue('');setPreparing((n) => n + 1);
     try {
       const a = await prepareFile(file);
       setPending((p) => {
         const total = p.reduce((s, x) => s + x.size, 0) + a.size;
         if (total > MAX_TOTAL) {
-          setMessages((m) => [...m, { role: 'model', text: `⚠️ ${a.name} : trop de fichiers en une fois (16 Mo max). Envoyez-les en deux fois.` }]);
+          queueMicrotask(()=>setIssue('Limite de 16 Mo par message. Joins les fichiers en deux fois.'));
           return p;
         }
         return [...p, a];
       });
       inputRef.current?.focus();
     } catch (e) {
+      showThread();
       setMessages((m) => [...m, { role: 'model', text: `⚠️ ${explainError(e)}` }]);
     } finally {
       setPreparing((n) => n - 1);
@@ -188,6 +183,12 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
     const original = (byVoice ? text.trim().replace(/[.?!]+$/, '') : text.trim()) || (files.length ? (files.length > 1 ? 'Analyse ces documents.' : 'Analyse ce document.') : '');
     const t = !files.length ? address(original) || original : original;
     if (!t || busy || preparing) { if (byVoice) stop(); return; }
+    if(!trial && !byVoice && mode!=='live'){
+      const topic=stockQuestion(t) || (job && periodOf(t)?job.topic:null);
+      if(!topic){setIssue('Choisis une analyse de stock ou reviens sur Depotek pour une autre question.');return;}
+      plan(topic,periodOf(t)||job?.days||7);return;
+    }
+    if(!trial)showThread();
     if(trial){
       setMessages(m=>[...m,{role:'user',text:t}]);setInput('');
       const billing=trial.turn(t);
@@ -376,7 +377,7 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
     };
   }, [profile.id]);
   useEffect(() => {
-    if(!active){stop();showPanel(false);}
+    if(!active){stop();showPanel(false);window.speechSynthesis?.cancel();}
   },[active]);
   useEffect(() => {
     const last = messages.at(-1);
@@ -435,7 +436,34 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
 
   const quick = profile.direction ? ['Brief direction', 'Brief commercial', 'Audit'] : finance ? QUICK_FINANCE : QUICK_STOCK;
   const lastAnswer = messages.at(-1);
-  const first = profile.full_name?.split(' ')[0] || '';
+  const localStudy=landing&&mode!=='live';
+  const openPicker=()=>localStudy?pickSheet(stockQuestion(input)||'clean'):picker.open();
+  const [dictating,setDictating]=useState(false);
+  const recognition=useRef<{abort:()=>void;stop:()=>void}|null>(null);
+  useEffect(()=>{
+    if(!active||!localStudy)setDictating(false);
+    return ()=>{const current=recognition.current;recognition.current=null;current?.abort();};
+  },[active,localStudy]);
+  const dictateStudy=()=>{
+    if(recognition.current){recognition.current.stop();return;}
+    try{
+      const w=window as any;
+      const Speech=w.SpeechRecognition||w.webkitSpeechRecognition;
+      const rec=new Speech();
+      rec.lang=prefs.lang;
+      setIssue('');
+      let words='';
+      rec.onresult=(event:any)=>{words=event.results[0][0].transcript;};
+      rec.onend=()=>{
+        if(recognition.current!==rec)return;
+        recognition.current=null;setDictating(false);
+        if(!words){setIssue('Je n’ai rien entendu. Réessaie ou utilise le clavier.');return;}
+        setInput(words);void send(words,[]);
+      };
+      recognition.current=rec;setDictating(true);rec.start();
+    }catch{recognition.current=null;setDictating(false);setIssue('Utilise la dictée du clavier sur ce navigateur.');}
+  };
+  const locked=busy||listening||dictating||!!preparing||!!pending.length;
 
   return (
     <div className="hub-assistant h-full flex flex-col">
@@ -462,85 +490,25 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
           requestAnimationFrame(()=>inputRef.current?.focus());
         }}
         toggle={listen}/>}
-      {messages.length > 0 && (
-        <div className="px-5 pt-3 flex justify-end">
-          <button disabled={busy || preparing > 0} onClick={() => { trial?.resetChat(); setActiveQuote(undefined); stop(); memory.clear(); conversation.current=emptyConversation(); sentFiles.current.clear(); setPending([]); setMessages(trial ? [{role:'model',text:'Tu veux préparer une facture ou récupérer un PDF ?'}] : []); setInput(''); }} className="text-caption text-brand font-semibold">Nouvelle conversation</button>
+      {!landing && messages.length > 0 && (
+        <div className="px-5 pt-3 flex justify-between">
+          {!trial&&<button className="text-caption text-brand font-semibold" disabled={locked} onClick={home}>Accueil OURY</button>}
+          <button disabled={busy || preparing > 0} onClick={() => { if(!trial)home(); trial?.resetChat(); setActiveQuote(undefined); stop(); memory.clear(); conversation.current=emptyConversation(); sentFiles.current.clear(); setPending([]); setMessages(trial ? [{role:'model',text:'Tu veux préparer une facture ou récupérer un PDF ?'}] : []); setInput(''); }} className="text-caption text-brand font-semibold">Nouvelle conversation</button>
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto px-4 space-y-3 pb-4">
-        {messages.length === 0 && (
-          <div className="pt-4 space-y-4">
-            <div className="px-1">
-              <p className="text-title font-bold text-text-primary">Bonjour{first ? ` ${first}` : ''}</p>
-              <p className="text-caption text-text-secondary">
-                {new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Africa/Dakar' })}
-              </p>
-            </div>
-
-            {typeof __RECEPTION_PREVIEW__!=='undefined'&&__RECEPTION_PREVIEW__&&!invoiceTrial&&
-              <a className="block rounded-2xl bg-surface-card px-4 py-3 font-semibold" href={profile.direction?'?reception-essai=ia':'?reception-essai'}>Stock et réception avec OURY · Essai</a>}
-            <div className="grid grid-cols-2 bg-surface-card rounded-2xl overflow-hidden divide-x divide-border-default">
-              <div className="px-4 py-3">
-                <p className="text-caption text-text-secondary">Aujourd’hui</p>
-                <p className="hub-amount">{welcome?.sales ?? '—'}</p>
-                <p className="text-label text-text-muted">{welcome?.sub ?? ''}</p>
-              </div>
-              <div className="px-4 py-3">
-                <p className="text-caption text-text-secondary">À traiter</p>
-                <p className={cn('text-body font-semibold tabular-nums', openTasks > 0 ? 'text-status-danger' : 'text-text-primary')}>{openTasks}</p>
-                <p className="text-micro text-text-muted">à valider</p>
-              </div>
-            </div>
-            <div className="bg-surface-card rounded-2xl overflow-hidden">
-              {[
-                { label: 'Lots à écouler (≤ 15 j)', value: welcome ? String(welcome.expiring) : '—', alert: (welcome?.expiring ?? 0) > 0, q: 'Quels lots expirent bientôt ?' },
-                ...(finance ? [
-                  { label: 'Créances en retard', value: welcome?.overdue != null ? fcfa(welcome.overdue) : '—', alert: (welcome?.overdue ?? 0) > 0, q: 'Qui me doit de l’argent ?' },
-                  { label: 'Produits à commander', value: welcome?.reorder != null ? String(welcome.reorder) : '—', alert: (welcome?.reorder ?? 0) > 0, q: 'Qu’est-ce que je dois commander ?' },
-                ] : []),
-              ].map((r, i) => (
-                <button key={r.label} onClick={() => send(r.q)}
-                  className={cn('w-full flex items-center justify-between px-4 py-3 text-left active:bg-surface-subtle', i > 0 && 'border-t border-border-default')}>
-                  <span className="text-body text-text-primary">{r.label}</span>
-                  <span className={cn('text-body font-semibold tabular-nums', r.alert ? 'text-status-danger' : 'text-text-muted')}>{r.value}</span>
-                </button>
-              ))}
-            </div>
-
-            <div>
-              <p className="text-caption text-text-secondary px-1 pb-2">{directAudio?'OURY · Voix IA via Vercel et OpenAI':'OURY · Voix du téléphone'}</p>
-              <div className="bg-surface-card rounded-2xl overflow-hidden">
-                {TEMPLATES.map((t, i) => (
-                  <button key={t.label} disabled={listening} onClick={() => { setInput(t.text); inputRef.current?.focus(); }}
-                    className={cn('w-full flex items-start gap-3 px-4 py-3 text-left active:bg-surface-subtle', i > 0 && 'border-t border-border-default')}>
-                    <t.icon size={18} className="text-brand mt-0.5 shrink-0" />
-                    <span className="min-w-0">
-                      <span className="block text-caption font-semibold text-text-primary">{t.label}</span>
-                      <span className="block text-caption text-text-muted">« {t.text} »</span>
-                    </span>
-                  </button>
-                ))}
-                <button disabled={listening} onClick={picker.open}
-                  className="w-full flex items-start gap-3 px-4 py-3 text-left border-t border-border-default active:bg-surface-subtle">
-                  <Camera size={18} className="text-brand mt-0.5 shrink-0" />
-                  <span>
-                    <span className="block text-caption font-semibold text-text-primary">Documents et dossiers</span>
-                    <span className="block text-caption text-text-muted">{profile.direction ? 'Sans fichier, écrivez « Contrôle dossier » dans le chat.' : 'Factures, bons de livraison, reçus, Excel'}</span>
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              {quick.map((q) => (
-                <button key={q} disabled={!!pending.length || !!preparing} onClick={() => send(q)}
-                  className="rounded-full bg-surface-card border border-border-default px-3 py-1.5 text-caption text-text-primary">{q}</button>
-              ))}
-            </div>
-          </div>
-        )}
-        {messages.map((m, i) => {
+      <div ref={page} className="flex-1 min-h-0 overflow-y-auto px-4 space-y-3 pb-4">
+        {landing&&<div className="intake oury-start">
+          {job?<StockLab key={serial} job={job} update={updateJob} close={home}/>:
+            <OuryStart profile={profile} mode={mode} change={m=>{setMode(m);setIssue('');}}
+              disabled={locked} ask={q=>void send(q)} study={t=>plan(t)} filename={sheet?.sheet.name}
+              openFile={()=>pickSheet(stockQuestion(input)||'clean')} resume={messages.length&&!locked?showThread:undefined}/>}
+          {issue&&<p role="alert">{issue}</p>}
+          {localStudy&&!!preparing&&<div className="reading" role="status">Lecture du fichier…</div>}
+          <input hidden type="file" aria-label="Inventaire local" ref={inventory} accept=".csv,.tsv,.xls,.xlsx,.ods"
+            onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void loadSheet(file);}}/>
+        </div>}
+        {!landing&&messages.map((m, i) => {
           const isErr = m.role === 'model' && m.text.startsWith('⚠️');
           const isLast = i === messages.length - 1;
           return (
@@ -613,12 +581,13 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
         <div ref={endRef} />
       </div>
 
+      {!landing&&issue&&<p role="alert" className="px-4 text-caption text-status-danger">{issue}</p>}
       {picker.element}
       {trial && messages.length <= 1 && <div className="flex flex-wrap gap-2 px-4 pb-2">
         <button className="rounded-full bg-surface-card border border-border-default px-3 py-1.5 text-caption" onClick={()=>send(trialExample)}>Essayer avec un nouveau client</button>
         <button className="rounded-full bg-surface-card border border-border-default px-3 py-1.5 text-caption" onClick={()=>send('PDF '+trialNumber)}>Récupérer un PDF existant</button>
       </div>}
-      {!trial && messages.length > 0 && !listening && !busy && !pending.length && !preparing && (
+      {!landing && !trial && messages.length > 0 && !listening && !busy && !pending.length && !preparing && (
         <div className="flex gap-2 overflow-x-auto px-3 pb-2 no-scrollbar">
           {quick.map((q) => (
             <button key={q} disabled={!!pending.length || !!preparing} onClick={() => send(q)}
@@ -653,14 +622,14 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
         )}
         <div className={cn('flex items-end gap-1 rounded-[24px] border bg-surface-card pl-1.5 pr-1.5 py-1.5 transition-colors',
           listening ? 'border-status-danger' : 'border-border-strong focus-within:border-brand')}>
-          {!trial && <button type="button" disabled={listening} onClick={picker.open} aria-label="Joindre une photo ou des fichiers"
+          {!trial && <button type="button" disabled={listening||dictating||!!preparing||busy} onClick={openPicker} aria-label={localStudy?'Joindre un inventaire':'Joindre une photo ou des fichiers'}
             className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 text-text-secondary active:bg-surface-subtle">
-            <Camera size={20} />
+            <Paperclip size={21} />
           </button>}
-          <textarea ref={inputRef} readOnly={listening} value={input} rows={1}
+          <textarea ref={inputRef} aria-label="Message à OURY" readOnly={listening||dictating} value={input} rows={1}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); send(input); } }}
-            placeholder={trial ? "Écris à OURY…" : listening ? 'Conversation vocale' : pending.length ? (profile.direction ? 'Analyse auto ou « Contrôle dossier »' : 'Analyse auto ou « OCR » en local') : profile.direction ? 'Essayez « Simulations »…' : 'Message à DEPOTEK'}
+            placeholder={dictating?'Je t’écoute…':localStudy ? "Question sur cet inventaire…" : trial ? "Écris à OURY…" : listening ? 'Conversation vocale' : pending.length ? (profile.direction ? 'Analyse auto ou « Contrôle dossier »' : 'Analyse auto ou « OCR » en local') : 'Écrire à OURY…'}
             enterKeyHint="send"
             className="flex-1 min-w-0 resize-none bg-transparent px-1.5 py-[7px] text-[16px] leading-[22px] text-text-primary placeholder:text-text-muted focus:outline-none" />
           {(input.trim() || pending.length > 0) && !listening ? (
@@ -669,12 +638,12 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
               <ArrowUp size={20} strokeWidth={2.5} />
             </button>
           ) : !trial && (
-            <button type="button" onClick={listen} disabled={!listening && (busy || !!preparing)}
-              aria-label={listening ? 'Arrêter la conversation vocale' : 'Démarrer la conversation vocale avec envoi et lecture automatiques'}
-              aria-pressed={listening}
+            <button type="button" onClick={localStudy?dictateStudy:listen} disabled={!listening && (busy || !!preparing)}
+              aria-label={localStudy?(dictating?'Arrêter la dictée':'Dicter une question'):listening ? 'Arrêter la conversation vocale' : 'Démarrer la conversation vocale avec envoi et lecture automatiques'}
+              aria-pressed={listening||dictating}
               className={cn('w-9 h-9 rounded-full flex items-center justify-center shrink-0',
                 listening ? 'bg-brand text-white' : 'text-text-secondary active:bg-surface-subtle')}>
-              {listening ? <Square size={14} fill="currentColor" /> : <Mic size={20} />}
+              {listening||dictating ? <Square size={14} fill="currentColor" /> : <Mic size={20} />}
             </button>
           )}
         </div>

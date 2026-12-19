@@ -11,7 +11,7 @@ export default async function ouryIntake(req:Req,res:ServerResponse) {
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Content-Type','application/json; charset=utf-8');
   const done=(data:unknown,status=200)=>{res.statusCode=status;res.end(JSON.stringify(data));};
-  if(process.env.VERCEL_ENV!=='preview'||!['codex/oury-intake','codex/oury-science'].includes(process.env.VERCEL_GIT_COMMIT_REF||''))return done(no,404);
+  if(process.env.VERCEL_ENV!=='preview'||!['codex/oury-intake','codex/oury-science','codex/oury-home'].includes(process.env.VERCEL_GIT_COMMIT_REF||''))return done(no,404);
   if(req.method!=='POST')return done(no,405);
   if(!req.headers.authorization||!/^Bearer [-\w.]{20,6000}$/.test(req.headers.authorization))return done(no,401);
   const site=req.headers.host;

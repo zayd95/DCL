@@ -208,7 +208,7 @@ export function Home({
 }) {
   const direct = new URLSearchParams(window.location.search).has('oury');
   const startVoice = React.useRef<(() => void) | null>(null);
-  const [view, set] = useState<'today' | 'chat' | 'pilot'>(direct ? 'chat' : 'today');
+  const [view, set] = useState<'today' | 'chat' | 'pilot'>('chat');
   const [directOpen, setDirectOpen] = useState(direct);
   const [search, setSearch] = useState('');
   const scroll = React.useRef<HTMLDivElement>(null);
@@ -217,7 +217,7 @@ export function Home({
   useEffect(() => {
     if (!homeTap) return;
     setDirectOpen(false);
-    set('today');
+    set('chat');
     setSearch('');
     if (scroll.current) scroll.current.scrollTop = 0;
   }, [homeTap]);
@@ -225,6 +225,7 @@ export function Home({
     <div className="h-full flex flex-col">
       <div ref={scroll} hidden={!home} className="today h-full overflow-y-auto">
         {desktop && <div className="office-home-title"><span className="office-eyebrow">OPÉRATIONS</span><h1>Préparer la journée</h1><p>Vérifier les alertes, puis ouvrir le journal pour contrôler les mouvements.</p></div>}
+        <button className="back-oury" onClick={()=>set('chat')}><ChevronLeft size={18}/>OURY</button>
         <header className="today-between office-home-tools">
           <button
             aria-label="Réglages"
@@ -290,29 +291,23 @@ export function Home({
         />
         </div>
       </div>
-      {!home && (
-        <>
-          <div className="today-back">
-            <button onClick={() => set('today')}>
-              <ChevronLeft size={21} />
-              Accueil
-            </button>
-            <b>{view === 'chat' ? 'OURY' : 'Pilotage'}</b>
-          </div>
-          {view === 'chat' ? (
-            <div className="flex-1 min-h-0">
-              <Assistant key={profile.id} profile={profile} openTasks={count} startVoice={startVoice}
-                active={active} direct={directOpen} onExit={() => {setDirectOpen(false); set('today');}} />
-            </div>
-          ) : (
-            finance && (
-              <div className="flex-1 overflow-y-auto px-4 pt-2 pb-28">
-                <Pilot key={profile.id} profile={profile} />
-              </div>
-            )
-          )}
-        </>
-      )}
+      <div className={view==='chat'?'oury-home flex flex-col h-full min-h-0':'hidden'}>
+        <header className="oury-bar">
+          <button onClick={onOpenSettings} aria-label="Réglages du compte"><Avatar name={profile.full_name} url={profile.avatar_url} size={38}/></button>
+          <b><i aria-hidden="true"/>OURY</b>
+          <button className="oury-tasks" onClick={()=>set('today')}>À traiter{count>0&&<span>{count>99?'99+':count}</span>}</button>
+        </header>
+        <div className="flex-1 min-h-0">
+          <Assistant key={profile.id} profile={profile} startVoice={startVoice}
+            active={active&&view==='chat'} direct={directOpen} onExit={()=>setDirectOpen(false)} />
+        </div>
+      </div>
+      {view==='pilot'&&finance&&<>
+        <div className="today-back"><button onClick={()=>set('today')}><ChevronLeft size={21}/>Suivi</button><b>Pilotage</b></div>
+        <div className="flex-1 overflow-y-auto px-4 pt-2 pb-28">
+          <Pilot key={profile.id} profile={profile} />
+        </div>
+      </>}
     </div>
   );
 }
