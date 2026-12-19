@@ -1,0 +1,26 @@
+.intake{max-width:620px;margin:auto;padding:clamp(24px,7vh,80px) 16px 36px;color:#112945;font:16px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;overflow-wrap:anywhere}
+.intake .identity,.intake .pills,.intake .compose,.intake button{display:flex;align-items:center;gap:9px}
+.intake .identity{font-size:14px;font-weight:720;letter-spacing:.07em;margin-bottom:24px}
+.intake .identity i{border-radius:100%;width:33px;height:33px;background:linear-gradient(160deg,#1844a1 15%,#88bafa 47%,#f9feff 60%,#5289e7);box-shadow:0 4px 16px #32579220}
+.intake small{display:block;font-size:12px;color:#52667c;letter-spacing:0;font-weight:450;text-align:center}
+.intake .identity small{margin-left:auto}
+.intake h1{font-size:clamp(28px,6vw,36px);letter-spacing:-.045em;font-weight:680;line-height:1.1;margin:0 0 12px}
+.intake>p{color:#51657b;max-width:420px}
+.intake .pills{flex-wrap:wrap;margin:22px 0}
+.intake .pills button,.intake .compose,.intake .sheet,.intake .reading{border:1px solid #dfe7f1;background:white;border-radius:24px;box-shadow:0 3px 15px #23466806}
+.intake .pills button,.intake .manual{font-size:14px;font-weight:550;padding:11px 14px}
+.intake .sheet,.intake .reading{padding:18px;margin:16px 0}
+.intake .pills svg{width:17px;height:17px}
+.intake .compose{padding:7px;border-radius:36px;margin:32px 0 10px}
+.intake .compose input{min-width:0;flex:1;outline:none}
+.intake .compose:focus-within{border-color:#5686cd}
+.intake .compose button{justify-content:center;width:44px;height:44px;border-radius:50%}
+.intake .compose button:last-child,.intake button.primary{background:#102e54;color:white}
+.intake button:disabled{opacity:.5}
+.intake button:active{transform:scale(.98)}
+.intake .manual{margin:6px auto;color:#415d80}
+.intake .bubble{background:#e1eeff;padding:11px 16px;border-radius:19px 19px 4px 19px;margin:16px 0 16px auto;max-width:90%;width:fit-content}
+.intake [role=alert]{color:#962f1b}
+.intake .reading:after{content:'';display:block;height:9px;background:linear-gradient(100deg,#edf2fc 20%,#cddff9 50%,#edf2fc 80%);background-size:200%;border-radius:9px;margin-top:12px;animation:intakeLoad 1.4s infinite}
+@keyframes intakeLoad{to{background-position:200%}}
+@media(prefers-reduced-motion:reduce){.intake .reading:after{animation:none}}

@@ -1,3 +1,4 @@
+declare const __RECEPTION_PREVIEW__: boolean;
 import {scenarioMemory,offer,revision} from '../brain/advisor';
 import {useLive} from '../brain/useLive';
 import { coerceRoute, emptyConversation, focusedTurn, recordConversation, replyForTurn, safeReadQuestion, type Location } from '../brain/conversation';
@@ -477,6 +478,8 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
               </p>
             </div>
 
+            {typeof __RECEPTION_PREVIEW__!=='undefined'&&__RECEPTION_PREVIEW__&&!invoiceTrial&&
+              <a className="block rounded-2xl bg-surface-card px-4 py-3 font-semibold" href={profile.direction?'?reception-essai=ia':'?reception-essai'}>Réception avec OURY · Essai</a>}
             <div className="grid grid-cols-2 bg-surface-card rounded-2xl overflow-hidden divide-x divide-border-default">
               <div className="px-4 py-3">
                 <p className="text-caption text-text-secondary">Aujourd’hui</p>
