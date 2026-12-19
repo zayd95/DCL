@@ -197,3 +197,25 @@ porte un logo fictif et la mention Document non valable. Les règles de
 validation et les fichiers de production n'ont pas été modifiés. Le passage
 au stockage réel nécessitera une émission atomique sous les rôles existants,
 avec idempotence, rapprochement des factures et identité émetteur vérifiée.
+
+### Préversion : réception contrôlée de conteneurs
+`?reception-essai` sur le déploiement réservé à `codex/reception-conteneurs`.
+La page ouvre un PostgreSQL éphémère dans le navigateur (PGlite), initialise
+des données fictives et appelle la même fonction SQL que celle du test
+d'intégration. Aucun appel Supabase ni accès aux stocks réels. Recharger
+efface les saisies de l'essai.
+
+La migration 23 est un candidat **non appliqué en production** : une
+réception finale par conteneur, plusieurs lignes carton possibles, dépôt,
+B/L, prévu et compté par lot. L'unique confirmation enregistre la fiche
+et les mouvements dans la même transaction. Une visite répétée de la
+même fiche renvoie le reçu, sans mouvement ; une fiche différente pour
+le même conteneur est refusée. Un lot à zéro est tracé sans entrée de
+stock. La DLC est requise lorsque des cartons entrent en stock.
+Les réceptions partielles, cartons rejetés, corrections d’une réception
+validée et rapprochement d’anciennes entrées nécessitent un traitement
+distinct. Avant mise en service, raccorder la fonction au formulaire
+authentifié, contrôler les droits par dépôt, et empêcher un double
+chemin d'entrée avec les anciennes saisies/imports pour les conteneurs
+pris en charge. Ne jamais utiliser ce mode comme preuve de gate-out,
+de dédouanement ou de paiement.
