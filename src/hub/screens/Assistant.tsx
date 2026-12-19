@@ -1,3 +1,5 @@
+import {useRepDesk} from './useRepDesk';
+import type {RepAnswer} from '../brain/repDesk';
 import {negotiation} from '../brain/negotiation';
 import {useWork} from './useWork';
 import {missing,titles,type Feedback,type Work} from '../brain/work';
@@ -34,7 +36,7 @@ import { amount, createInvoiceTrial, trialExample, trialNumber, type BillingTurn
 import { invoicePdf } from '../brain/invoicePdf';
 
 type FileMeta = Pick<Attachment, 'name' | 'kind' | 'preview'>;
-type Msg = { work?:Work; billing?: BillingTurn; privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
+type Msg = { rep?:RepAnswer; work?:Work; billing?: BillingTurn; privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
 
 const QUICK_FINANCE = ['Briefing du jour', 'Qui me doit de l’argent ?', 'Quelles chambres sont libres ?'];
 const QUICK_STOCK = ['Stock par produit', 'Quels lots expirent bientôt ?', 'Quelles chambres sont libres ?'];
@@ -44,9 +46,10 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
   direct?:boolean; active?:boolean; onExit?:()=>void; invoiceTrial?:boolean;
 }) {
   const desk=useWork(profile,active);
+  const reps=useRepDesk(profile,desk.scope,active&&!invoiceTrial);
   const offers=React.useMemo(()=>negotiation(desk.scope),[desk.scope]);
   const saved=React.useMemo(()=>continuity(desk.scope),[desk.scope]);
-  const memory=React.useMemo(()=>scenarioMemory(desk.scope,()=>localStorage,7*86400000),[desk.scope]);
+  const memory=React.useMemo(()=>scenarioMemory(desk.scope,()=>localStorage,7*86400000),[desk.scope,reps.version]);
   const prefsKey = 'oury.preferences.' + profile.id;
   const [panel,showPanel] = useState(direct);
   const [prefs,setPrefs] = useState(()=> {
@@ -119,7 +122,14 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
   const live=useLive((next,text)=>{setPhase(next);setCaption(text);},
     (role,text)=>{showThread();setMessages(prev=>[...prev,{role,text,privateCheck:true}]);},
     ()=>voice.current?.start(),
-    text=>{
+    async (text,valid)=>{
+      if(reps.matches(text)){
+        const rep=await reps.turn(text,valid);
+        if(!valid())return '';
+        showThread();
+        setMessages(prev=>[...prev,{role:'model',text:rep.text,rep,privateCheck:true}]);
+        return rep.text;
+      }
       const result=desk.turn(text);
       if(!result)return '';
       showThread();
@@ -226,6 +236,17 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       setMessages(prev=>[...prev,{role:'user',text:t,privateCheck:true},{role:'model',...result,privateCheck:true}]);
       setInput('');
     };
+    if(!files.length&&!current&&reps.matches(t)&&(!desk.focused()||/commercial|versement|a versé|a pris/i.test(t)||reps.prior?.kind)){
+      setBusy(true);
+      setStage('Vérification du compte commercial…');
+      setInput('');
+      try{
+        const rep=await reps.turn(t);
+        if(rep.plan)desk.pause();
+        setMessages(prev=>[...prev,{role:'user',text:t,privateCheck:true},{role:'model',text:rep.text,rep,privateCheck:true}]);
+      }finally{setStage('');setBusy(false);}
+      return;
+    }
     const negotiationTurn=eligible&&!current&&(!desk.focused()||/veut|demande|simulation/i.test(t))?offers.text(t):undefined;
     if(negotiationTurn){
       desk.pause();
@@ -237,7 +258,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
         offers.clear();memory.clear();return localAnswer({text:'Simulation oubliée.'});
       }
       if(eligible&&/^oublie (?:le |mon )?contexte[.!?]*$/i.test(t)){
-        offers.clear();memory.clear();saved.cash.put();saved.topic.put();conversation.current=emptyConversation();
+        reps.forget();offers.clear();memory.clear();saved.cash.put();saved.topic.put();conversation.current=emptyConversation();
         context.current={};desk.pause();
         return localAnswer({text:'Contexte de consultation, simulation et comptage effacés. Les brouillons et notes restent disponibles.'});
       }
@@ -480,7 +501,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     el.style.height = Math.min(el.scrollHeight, 132) + 'px';
   }, [input]);
 
-  const quick = profile.direction ? ['Brief direction', 'Brief commercial', 'Audit'] : finance ? QUICK_FINANCE : QUICK_STOCK;
+  const quick = profile.direction ? ['Mes commerciaux', 'Brief direction', 'Audit'] : finance ? QUICK_FINANCE : QUICK_STOCK;
   const lastAnswer = messages.at(-1);
   const localStudy=landing&&mode!=='live';
   const openPicker=()=>localStudy?pickSheet(stockQuestion(input)||'clean'):picker.open();
@@ -549,6 +570,12 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
             <OuryStart profile={profile} mode={mode} change={m=>{setMode(m);setIssue('');}}
               disabled={locked} ask={q=>void send(q)} study={t=>plan(t)} filename={sheet?.sheet.name}
               openFile={()=>pickSheet(stockQuestion(input)||'clean')} resume={messages.length&&!locked?showThread:undefined}/>}
+          {!trial&&mode==='live'&&finance&&<div className="oury-drafts">
+            {reps.prior&&<button disabled={locked} onClick={()=>void send('Reprends le dossier commercial',[])}>
+              <RotateCcw size={15}/><span>{reps.prior.kind?'Reprendre':'Revoir'} · {reps.prior.name||'Nouveau commercial'}</span>
+            </button>}
+            {reps.alert&&<button disabled={locked} onClick={()=>void send('Commerciaux en retard',[])}><span>{reps.alert}</span></button>}
+          </div>}
           {!trial&&mode==='live'&&profile.direction&&saved.cash.get()&&<div className="oury-drafts"><button disabled={locked} onClick={()=>void send('Reprends le comptage',[])}><RotateCcw size={15}/>Reprendre · Comptage de caisse</button></div>}
           {!trial&&mode==='live'&&profile.direction&&offers.get()&&<div className="oury-drafts"><button disabled={locked} onClick={()=>void send('Reprends la simulation',[])}><RotateCcw size={15}/>Reprendre · Simulation · {offers.get()?.reference}</button></div>}
           {!trial&&mode==='live'&&desk.rows.length>0&&<div className="oury-drafts">
@@ -560,6 +587,10 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
           {localStudy&&!!preparing&&<div className="reading" role="status">Lecture du fichier…</div>}
           <input hidden type="file" aria-label="Inventaire local" ref={inventory} accept=".csv,.tsv,.xls,.xlsx,.ods"
             onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void loadSheet(file);}}/>
+        </div>}
+        {!trial&&reps.status&&<div className="text-caption text-text-secondary" role="status">
+          {reps.status}
+          {reps.conflict&&<div className="oury-review"><button onClick={()=>void reps.resolve.current('local')}>Cet appareil</button><button onClick={()=>void reps.resolve.current('remote')}>Version synchronisée</button></div>}
         </div>}
         {!landing&&messages.map((m, i) => {
           const isErr = m.role === 'model' && m.text.startsWith('⚠️');
@@ -580,9 +611,15 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
                   </div>
                 )}
                 {m.role === 'user' ? m.text : <RichText text={m.text} />}
+                {m.rep&&!messages.slice(i+1).some(v=>v.rep)&&<div className="oury-review">
+                  {m.rep.plan&&!m.rep.plan.undecided&&(!['sold','return'].includes(m.rep.plan.kind||'')||m.rep.plan.parent)&&(!m.rep.plan.kind||JSON.stringify(reps.prior)===JSON.stringify(m.rep.plan))&&
+                    <button disabled={locked||reps.conflict} onClick={()=>reps.review(m.rep!.plan!)}>{m.rep.plan.kind?'Vérifier dans Créances':'Voir le compte'}</button>}
+                  {m.rep.options?.map(q=><button disabled={locked} key={q} onClick={()=>void send(q,[])}>{q}</button>)}
+                  {m.rep.plan?.kind&&<button disabled={locked} onClick={()=>void send('Abandonne le dossier commercial',[])}>Abandonner</button>}
+                </div>}
                 {m.work&&desk.rows.some(r=>r.id===m.work!.id)&&!messages.slice(i+1).some(row=>row.work?.id===m.work!.id)&&(
                   <div className="oury-review">
-                    {!missing(m.work)&&<button disabled={locked||desk.checking} onClick={()=>void desk.review(m.work!)}>{desk.checking?'Vérification…':'Vérifier dans Opérations'}</button>}
+                    {!missing(m.work)&&<button disabled={locked||desk.checking||reps.conflict} onClick={()=>void desk.review(m.work!)}>{desk.checking?'Vérification…':'Vérifier dans Opérations'}</button>}
                     <button disabled={locked||desk.checking} onClick={()=>void send('Annule le brouillon de '+m.work!.kind,[])}>Abandonner</button>
                     {desk.issue&&<p role="alert">{desk.issue}</p>}
                   </div>

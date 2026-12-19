@@ -1,3 +1,6 @@
+import {preset,repMemory,type RepPlan} from '../brain/repDesk';
+import {workScope} from '../brain/work';
+import type {Profile} from '../supabase';
 import React, { useEffect, useState } from 'react';
 import { rpc } from '../supabase';
 import {
@@ -28,7 +31,9 @@ const modes = [
   value,
   label: ['Espèces', 'Wave', 'Orange Money', 'Virement', 'Chèque', 'Autre'][i],
 }));
-export function Commercials() {
+export function Commercials({initial,consume,profile}:{initial?:RepPlan;consume?:()=>void;profile:Profile}) {
+  const memory=repMemory(workScope(profile));
+  const [source,setSource]=useState<RepPlan>();
   const [data, setData] = useState<Snapshot | null>(null),
     [id, select] = useState(''),
     [kind, form] = useState<Kind | null>(null);
@@ -47,7 +52,20 @@ export function Commercials() {
   useEffect(() => {
     load();
   }, []);
+  useEffect(()=>{
+    if(!initial||!data)return;
+    consume?.();
+    try{
+      if(initial.id&&!data.accounts.some(a=>a.id===initial.id&&a.name===initial.name))throw Error('Compte changé ou introuvable.');
+      if(initial.kind){
+        if(JSON.stringify(memory.get())!==JSON.stringify(initial))throw Error('Brouillon modifié. Reprends le dossier dans OURY.');
+        set(preset(initial,data));form(initial.kind);setSource(initial);
+      }
+      select(initial.id);
+    }catch(e){fail((e as Error).message);}
+  },[initial,data]);
   function start(k: Kind | null, parent = '') {
+    setSource(undefined);
     set({ parent, due: day(7), method: 'especes' });
     fail('');
     form(k);
@@ -85,6 +103,7 @@ export function Commercials() {
     wait(true);
     fail('');
     try {
+      if(source&&JSON.stringify(memory.get())!==JSON.stringify(source))throw Error('Brouillon remplacé ou expiré. Reprends-le dans OURY.');
       const account = await rpc<string>('rep_post', {
         p: {
           ...v,
@@ -95,6 +114,8 @@ export function Commercials() {
           ceiling: v.ceiling || 0,
         },
       });
+      if(source&&JSON.stringify(memory.get())===JSON.stringify(source))memory.put();
+      setSource(undefined);
       select(account);
       form(null);
       setData(null);
@@ -116,6 +137,7 @@ export function Commercials() {
     );
   return (
     <>
+      {!kind&&error&&<ErrorNote error={error}/>}
       {!a ? (
         <>
           <Card>
@@ -290,6 +312,8 @@ export function Commercials() {
           ) : (
             <>
               <b>{a?.name}</b>
+              {source&&<p className="text-caption text-text-secondary">Brouillon OURY · vérifie le bon et les montants avant de confirmer.{source.lot?' Lot demandé '+source.lot+'.':''}{source.site?' Dépôt demandé '+source.site+'.':''}</p>}
+              {v.method==='cheque'&&<p className="text-caption text-status-danger">La validation réduit la dette. Vérifie la compensation bancaire avant de confirmer.</p>}
               {outgoing && (
                 <>
                   <Field label="Produit · lot · conteneur · dépôt">

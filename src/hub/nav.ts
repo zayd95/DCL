@@ -1,3 +1,4 @@
+import type {RepPlan} from './brain/repDesk';
 import { createContext, useContext } from 'react';
 
 /** Navigation entre écrans : ouvre une opération pré-remplie (ex. « Réception ici » depuis une chambre). */
@@ -5,6 +6,7 @@ export type OpForm = 'vente' | 'reception' | 'encaissement' | 'transfert' | 'dep
 export interface PendingOp { form: OpForm; preset: Record<string, string>; n: number }
 export type SettingsPanel = 'profile' | 'team' | 'depots' | 'rooms' | 'products' | 'clients' | 'notifications' | 'demo';
 export const NavContext = createContext<{
+  openCommercial?: (plan:RepPlan)=>void;
   openOp: (form: OpForm, preset?: Record<string, string>) => void;
   openSettings: (panel?: SettingsPanel) => void;
 }>({ openOp: () => undefined, openSettings: () => undefined });

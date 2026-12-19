@@ -93,7 +93,14 @@ test('OURY: two independent logistics files, exact accounts, every report and no
     assert.match(proposal,/Commercial Témoin.*Simulation uniquement/s);
     assert.match(proposal,/160[\s\u202f]*000/);
     assert.match(await operationReply(operation('Transfert Foire 30 envoyés 28 reçus')!,read),/2 cartons à justifier/);
+    // The assistant can synchronize only its own private slots, never those of another user.
+    await db.exec("insert into oury_memory(slot,revision,payload) values ('rep',gen_random_uuid(),'{}');");
+    assert.equal((await db.query("update oury_memory set payload=null,revision=gen_random_uuid() where slot='rep' returning slot")).rows.length,1);
+    await assert.rejects(db.exec("insert into oury_memory(slot,revision,payload) values ('transcript',gen_random_uuid(),'{}')"));
+    await assert.rejects(db.exec(`insert into oury_memory(owner_id,slot,revision) values ('${worker}','work',gen_random_uuid())`));
     await asUser(worker);
+    assert.equal((await db.query("select * from oury_memory")).rows.length,0);
+    await assert.rejects(db.exec("insert into oury_memory(slot,revision) values ('rep',gen_random_uuid())"));
     assert.match(await ask('caisse'),/indisponibles/);
     await db.exec('reset role');
     assert.equal(await hash(), before, 'Read-only assistant did not change stock, invoices, or payments');

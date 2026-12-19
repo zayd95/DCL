@@ -7,6 +7,7 @@ import {
   FileSpreadsheet,
   History,
   Wallet,
+  Users,
   ScanLine,
 } from 'lucide-react';
 import { Starters } from '../StockLab';
@@ -52,6 +53,7 @@ export function OuryStart({
       ? { icon: Wallet, question: 'Qui me doit de l’argent ?' }
       : { icon: ScanLine, question: 'Quelles chambres sont libres ?' },
   ];
+  if(finance)items.push({icon:Users,question:"Mes commerciaux"});
   return (
     <>
       <h1>Que veux-tu vérifier ?</h1>

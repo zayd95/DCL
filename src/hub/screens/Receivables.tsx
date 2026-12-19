@@ -1,3 +1,4 @@
+import type {RepPlan} from '../brain/repDesk';
 import { Commercials } from './Commercials';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Phone, MessageCircle, Plus, Pencil, NotebookPen } from 'lucide-react';
@@ -29,8 +30,8 @@ const BUCKETS: { key: string; label: string; color: string }[] = [
   { key: '31-60j', label: '31–60 j', color: 'var(--hub-overdue)' }, { key: '60j+', label: '+60 j', color: 'var(--color-status-danger)' },
 ];
 
-export function Receivables({ profile }: { profile: Profile }) {
-  const [commercial, switchChannel] = useState(false);
+export function Receivables({ profile,initial,consume }: { profile: Profile;initial?:RepPlan;consume?:()=>void }) {
+  const [commercial, switchChannel] = useState(!!initial);
   const [view, setView] = useState<'clients' | 'factures'>('clients');
   const [filter, setFilter] = useState<'tous' | 'retard' | 'limite'>('tous');
   const [rows, setRows] = useState<ClientBalance[]>([]);
@@ -139,7 +140,7 @@ export function Receivables({ profile }: { profile: Profile }) {
         <button aria-pressed={!commercial} onClick={()=>{switchChannel(false); load();}}>Clients directs</button>
         <button aria-pressed={commercial} onClick={()=>switchChannel(true)}>Commerciaux</button>
       </div>
-      {commercial ? <Commercials /> : <>
+      {commercial ? <Commercials initial={initial} consume={consume} profile={profile} /> : <>
       {notice && <p className="rounded-2xl bg-surface-card text-caption px-4 py-3" onClick={() => setNotice(null)}>
         <span className="text-status-success font-semibold">Fait · </span>{notice}</p>}
 

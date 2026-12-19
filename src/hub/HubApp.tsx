@@ -1,3 +1,4 @@
+import type {RepPlan} from './brain/repDesk';
 import React, { useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { ChevronLeft, X, Play, Settings2, Wallet, Monitor } from 'lucide-react';
@@ -36,6 +37,10 @@ export default function HubApp() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsPanel, setSettingsPanel] = useState<{ p?: SettingsPanel; n: number }>({ n: 0 });
   const openSettings = (p?: SettingsPanel) => { setSettingsPanel({ p, n: Date.now() }); setSettingsOpen(true); };
+  const [commercial,selectCommercial]=useState<RepPlan>();
+  const openCommercial=(plan:RepPlan)=>{
+    showLayer('main');setSettingsOpen(false);setTab('creances');selectCommercial(plan);
+  };
   const [pendingOp, setPendingOp] = useState<PendingOp | null>(null);
   const openOp = (form: OpForm, preset: Record<string, string> = {}) => {
     showLayer('main'); setSettingsOpen(false); setTab('operations'); setPendingOp({ form, preset, n: Date.now() });
@@ -71,7 +76,7 @@ export default function HubApp() {
   }, []);
 
   useEffect(() => {
-    setTab('accueil');setPendingOp(null);setSettingsOpen(false);setOpenTasks(0);showLayer('main');
+    setTab('accueil');selectCommercial(undefined);setPendingOp(null);setSettingsOpen(false);setOpenTasks(0);showLayer('main');
   }, [session?.user.id]);
 
   useEffect(() => {
@@ -138,11 +143,11 @@ export default function HubApp() {
 
   const navigate = (next: Tab) => {
     showLayer('main');
-    setPendingOp(null); setTab(next); setSettingsOpen(false);
+    selectCommercial(undefined); setPendingOp(null); setTab(next); setSettingsOpen(false);
   };
 
   return (
-    <NavContext.Provider value={{ openOp, openSettings }}>
+    <NavContext.Provider value={{ openOp, openSettings,openCommercial }}>
     <div className={cn('hub-shell hub-stage fixed inset-0 flex justify-center', desktop && 'office-shell')}>
       {desktop && <aside className="office-rail">
         <div className="office-brand"><span><Parcel size={20} /></span><div><b>Depotek</b><small>OURY DIALLO SARL</small></div></div>
@@ -159,7 +164,7 @@ export default function HubApp() {
         <Home key={profile.id} profile={profile} count={openTasks} onCount={setOpenTasks}
           layer={layer} show={showLayer} chat={tab === 'accueil'} active={!settingsOpen} onOpenSettings={() => openSettings()}>
           {tab === 'stock' && <Stock profile={profile} />}
-          {tab === 'creances' && finance && <Receivables profile={profile} />}
+          {tab === 'creances' && finance && <Receivables profile={profile} initial={commercial} consume={()=>selectCommercial(undefined)} />}
           {tab === 'operations' && <Operations profile={profile} pending={pendingOp} />}
           {desktop && tab === 'caisse' && finance && <CashDesk key={profile.id} />}
         </Home>

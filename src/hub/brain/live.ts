@@ -14,7 +14,7 @@ export function socketOptions(token:string){
 
 export function connectLive(opts:{
   offers?:ReturnType<typeof import('./negotiation').negotiation>;
-  draft?:(text:string)=>string;
+  draft?:(text:string,valid:()=>boolean)=>string|Promise<string>;
   memory:import('./advisor').Memory;setup:string;stream:MediaStream;prefs:Preferences;
   read:Parameters<typeof liveRead>[2];
   update:(phase:Phase,text:string)=>void;
@@ -76,7 +76,9 @@ export function connectLive(opts:{
         if(typeof phrase!=='string'||!phrase.trim()||phrase.length>450||turn===0)return 'Précise la demande.';
         if(drafted!==current){
           drafted=current;
-          lastResult=opts.draft?.(phrase)||'Précise le type de brouillon et la valeur à changer.';
+          const value=await opts.draft?.(phrase,()=>!ended&&current===turn);
+          if(ended||current!==turn)return;
+          lastResult=value||'Précise le type de brouillon et la valeur à changer.';
           calculation=lastResult;
           opts.update('waiting',calculation);
         }
