@@ -163,3 +163,20 @@ numéro et le nombre de cartons, relancer sur le dépôt, interrompre puis dire
 « stop ». Valider français et wolof séparément. Le badge Direct et un test avec
 un fournisseur simulé ne prouvent pas à eux seuls l'intelligibilité de l'appel.
 Ne pas tester de saisie sur la base live depuis une préversion.
+
+### OURY conversationnel — préversion direction
+
+La branche `codex/oury-conversation` active la continuité de sujet dans le
+chat OURY existant. En lecture seule : conteneur, lot et répartition par dépôt,
+caisse (aujourd'hui/hier), priorités et journal. Deux références explicites
+restent distinctes. Tester « Où en sont les conteneurs QAAB1234567 et
+QAAB1234568 ? », « le premier », « et l'autre ? » avec des fiches fictives.
+Un conteneur reçu dans DCL ne prouve pas la sortie du port.
+
+Pour une formulation libre qui n'est ni une action ni un document, le
+classificateur Vercel n'obtient que la question et une référence ciblée. Il
+ne voit pas les résultats métier. DCL vérifie les références et répond
+avec ses propres lectures. Une référence inventée est rejetée. La route
+exige le rôle direction, reste limitée à cette préversion et n'écrit rien.
+Une limite de temps et un repli conservent l'assistant existant.
+La carte facture et la validation vocale réelle restent des chantiers distincts.

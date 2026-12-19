@@ -1,5 +1,7 @@
 import {scenarioMemory,offer,revision} from '../brain/advisor';
 import {useLive} from '../brain/useLive';
+import { coerceRoute, emptyConversation, focusedTurn, recordConversation, replyForTurn, safeReadQuestion, type Location } from '../brain/conversation';
+declare const __OURY_CONVERSATION_PREVIEW__: boolean;
 import { Oury } from './Oury';
 import { address, briefing, notebook, personality, preferences, priorityRequest, type Preferences } from '../brain/oury';
 import { VoiceSession, spoken, type Phase } from '../brain/voice';
@@ -72,6 +74,8 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
   const turn = useRef<(s:string)=>void>(()=>{});
   const draft = useRef<Draft | undefined>(undefined);
   const context = useRef<{focus?:'caisse'|'depot';sale?:string}>({});
+  const conversation = useRef(emptyConversation());
+  useEffect(()=>{conversation.current=emptyConversation();},[profile.id]);
   const [classic,setClassic]=useState(()=>{
     try{return localStorage.getItem(prefsKey+'.classic')==='true';}catch{return false;}
   });
@@ -165,6 +169,13 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
     return data as { reply: string; pending_action?: { id: string; summary: string } };
   };
 
+  const byDepot = async (reference:string):Promise<Location[]> => {
+    const {data,error}=await supabase.from('v_stock_lots')
+      .select('lot_id,depot_code,quantity,unit_type').eq('lot_number',reference)
+      .is('owner_client_id',null).gt('quantity',0).order('depot_code').limit(31);
+    if(error||!data)throw Error('Détail par dépôt indisponible.');
+    return data as Location[];
+  };
   const send = async (text: string, files = pending, byVoice = false) => {
     if (!byVoice && voice.current && voice.current.phase !== 'idle') stop();
     const original = (byVoice ? text.trim().replace(/[.?!]+$/, '') : text.trim()) || (files.length ? (files.length > 1 ? 'Analyse ces documents.' : 'Analyse ce document.') : '');
@@ -176,6 +187,8 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
     }
     const eligible = !!profile.direction && !files.length;
     const current = eligible ? draft.current : undefined;
+    const focus = __OURY_CONVERSATION_PREVIEW__ && eligible && !current
+      ? focusedTurn(t,conversation.current) : null;
     const note = !files.length && !current ? notebook(t,profile.id) : null;
     const greeting = !current && !files.length && /^(?:salut|bonjour|hey|oury|ouri|tu es là|tu m.entends|qui es[- ]tu)[?! .]*$/i.test(t);
     const brief = eligible && !current && priorityRequest(t);
@@ -197,7 +210,7 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
     const analyse = local || (!!profile.direction && files.length > 0);
     const commercial = profile.direction && !files.length ? salesQuestion(query) : null;
     const review = !!profile.direction && !files.length && asksAudit(query);
-    const privateCheck = !!edit || !!note || greeting || brief || more || vocalHelp || !!shift || !!op || !!internal || !!guide || analyse || review || !!commercial || !!agent;
+    const privateCheck = !!focus || !!edit || !!note || greeting || brief || more || vocalHelp || !!shift || !!op || !!internal || !!guide || analyse || review || !!commercial || !!agent;
     const idx = messages.length;
     const next: Msg[] = [...messages, { role: 'user', privateCheck, text: t, files: files.length ? files.map(({ name, kind, preview }) => ({ name, kind, preview })) : undefined }];
     if (files.length) {
@@ -212,6 +225,12 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
     try {
       if (privateCheck) {
         const answer = (text: string) => setMessages(m => [...m, { role: 'model', privateCheck: true, text: wolof ? bilingual(text) : text }]);
+        if (focus) {
+          conversation.current=recordConversation(t,conversation.current,focus);
+          return answer(await replyForTurn(focus,rpc,byDepot));
+        }
+        if (shift && shift.focus !== 'cloture')
+          conversation.current=recordConversation(t,conversation.current,{route:{kind:shift.focus,yesterday:shift.yesterday}});
         if (note) return answer(note);
         if(edit)return answer(await offer(edit,rpc,memory));
         if (greeting) return answer('Je suis OURY. Je t’écoute.' + (eligible?' Tu peux me dire « Fais-moi le point ».':''));
@@ -258,6 +277,31 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
           {role:'model', text:res.reply, action:res.pending_action}]);
         return;
       }
+      // Preview: the LLM classifies only a consultation; DCL remains the source of the result.
+      if (__OURY_CONVERSATION_PREVIEW__ && eligible && safeReadQuestion(t)) {
+        const route = await (async () => {
+          try {
+            const token=(await supabase.auth.getSession()).data.session?.access_token;
+            if(!token)return null;
+            const response=await fetch('/api/oury-route',{method:'POST',
+              headers:{authorization:'Bearer '+token,'content-type':'application/json'},
+              body:JSON.stringify({text:t,last:conversation.current.last}),
+              signal:AbortSignal.timeout(6000)});
+            if(!response.ok)return null;
+            const result=await response.json();
+            const proposed=result?.route?.route;
+            return coerceRoute(proposed,t,conversation.current.last);
+          }catch{return null;}
+        })();
+        if(route){
+          conversation.current=recordConversation(t,conversation.current,route);
+          const answer=await replyForTurn(route,rpc,byDepot);
+          setMessages(m=>[...m.map((item,i)=>i===idx?{...item,privateCheck:true}:item),
+            {role:'model',privateCheck:true,text:answer}]);
+          return;
+        }
+      }
+      conversation.current={...conversation.current,last:null};
       // Only attach the current file or the last one on explicit follow-ups.
       const withFiles = new Set([...sentFiles.current.keys()].filter(k => !byVoice && (
         k === idx || (refersToFile(t) && next[k] && !next[k].privateCheck && idx-k<=14))));
@@ -406,7 +450,7 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
         toggle={listen}/>}
       {messages.length > 0 && (
         <div className="px-5 pt-3 flex justify-end">
-          <button disabled={busy || preparing > 0} onClick={() => { stop(); memory.clear(); sentFiles.current.clear(); setPending([]); setMessages([]); setInput(''); }} className="text-caption text-brand font-semibold">Nouvelle conversation</button>
+          <button disabled={busy || preparing > 0} onClick={() => { stop(); memory.clear(); conversation.current=emptyConversation(); sentFiles.current.clear(); setPending([]); setMessages([]); setInput(''); }} className="text-caption text-brand font-semibold">Nouvelle conversation</button>
         </div>
       )}
 
