@@ -76,11 +76,11 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
 
   const docPicker = useDocPicker((f) => scanDoc(f));
   const scanDoc = async (file: File) => {
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setDone(null);
     try {
       await uploadDocument(profile.id, file);
-      setForm(null);
-      setDone('Document envoyé. DEPOTEK le lit et prépare la réception : validez-la dans DEPOTEK › À traiter.');
+      setForm(current => current === 'reception' ? null : current);
+      setDone('Document reçu. Vérifiez la proposition dans « À traiter ».');
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
@@ -265,7 +265,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
     ? [
       { label: 'Ventes', value: fcfa(day.sales_xof), sub: `${day.sales_count} facture${day.sales_count > 1 ? 's' : ''}` },
       { label: 'Encaissé', value: fcfa(day.payments_xof), sub: 'paiements reçus' },
-      { label: 'Marge', value: fcfa(day.margin_xof), sub: day.sales_xof ? `${Math.round((Number(day.margin_xof) / Number(day.sales_xof)) * 100)} %` : '—' },
+      { label: 'Marge', value: day.margin_xof == null ? '—' : fcfa(day.margin_xof), sub: day.sales_xof && day.margin_xof != null ? `${Math.round((Number(day.margin_xof) / Number(day.sales_xof)) * 100)} %` : '—' },
       { label: 'Mouvements', value: `+${qty(day.qty_in)} / −${qty(day.qty_out)}`, sub: `${day.receptions_count} réception${day.receptions_count > 1 ? 's' : ''}` },
     ]
     : [
@@ -277,7 +277,9 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
 
   return (
     <Screen title="Opérations"
+      right={<button disabled={busy} className="hub-scan" onClick={docPicker.open}><Camera size={18} />{busy && !form ? 'Envoi…' : 'Scanner'}</button>}
       subtitle={new Date(Date.now() - dayOffset * 86400000).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Africa/Dakar' })}>
+      {!form && <ErrorNote error={error}/>}
       {done && <p className="rounded-2xl bg-surface-card text-text-primary text-caption px-4 py-3" onClick={() => setDone(null)}><span className="text-status-success font-semibold">Fait · </span>{done}</p>}
 
       <div className="hub-segments">
@@ -300,9 +302,9 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
       </div>
 
       {primary.length > 0 && (
-        <div className="flex gap-3">
+        <div className="operation-actions flex gap-3">
           {primary.map(({ key, label, icon: Icon }, i) => (
-            <button key={key} onClick={() => openForm(key)}
+            <button key={key} disabled={busy} onClick={() => openForm(key)}
               className={cx('flex-1 rounded-2xl py-3.5 flex items-center justify-center gap-2 text-body font-semibold active:opacity-80 transition',
                 i === 0 ? 'bg-brand text-white' : 'bg-surface-card text-brand')}>
               <Icon size={18} />{label}
@@ -315,7 +317,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
         <p className="hub-section-title">Autres opérations</p>
         <div className="bg-surface-card rounded-2xl overflow-hidden">
           {secondary.map(({ key, label, icon: Icon }, i) => (
-            <button key={key} onClick={() => openForm(key)}
+            <button key={key} disabled={busy} onClick={() => openForm(key)}
               className="w-full flex items-center gap-3 pl-4 active:bg-surface-subtle transition">
               <span className="hub-glyph"><Icon size={15} /></span>
               <span className={cx('flex-1 flex items-center justify-between py-3 pr-4 text-left', i > 0 && 'border-t border-border-default')}>

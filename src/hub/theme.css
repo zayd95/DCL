@@ -1,18 +1,18 @@
 /* Shared by the Supabase hub only. Keep the gradient on the viewport, never
    behind inputs or across scrolling lists. */
 .hub-shell {
-  --color-brand: #104cb6;
-  --color-brand-dark: #0b2b56;
-  --color-brand-ink: #0b2342;
-  --color-brand-tint: #e4efff;
-  --color-surface-page: #e8f1fb;
+  --color-brand: #184572;
+  --color-brand-dark: #102e54;
+  --color-brand-ink: #112945;
+  --color-brand-tint: #e7effa;
+  --color-surface-page: #f6f8fc;
   --color-surface-card: #fff;
   --color-surface-subtle: #edf3fa;
   --color-text-primary: var(--color-brand-ink);
-  --color-text-secondary: #36516d;
-  --color-text-muted: #506782;
-  --color-border-default: #dce7f3;
-  --color-border-strong: #b1c6dd;
+  --color-text-secondary: #415b76;
+  --color-text-muted: #52667c;
+  --color-border-default: #e4ebf4;
+  --color-border-strong: #cedbeb;
   --color-border-focus: var(--color-brand);
   --color-status-info: var(--color-brand);
   --color-status-info-bg: var(--color-brand-tint);
@@ -24,18 +24,19 @@
   --color-status-danger-bg: #ffeaee;
   --hub-late: #eca131;
   --hub-overdue: #d46328;
-  --hub-panel-radius: 23px;
-  --hub-shadow: 0 5px 18px #153b6910;
+  --hub-panel-radius: 22px;
+  --hub-shadow: 0 5px 24px #142e5108;
   --hub-glass: rgba(245, 251, 255, 0.78);
   --hub-sky:
-    radial-gradient(ellipse 88% 49% at 20% 0%, #6faaf0, transparent 96%),
-    linear-gradient(164deg, #a8d5ff 2%, #c5e0fc 38%, #e8f1fb 73%, #dae8fa);
+    radial-gradient(ellipse 125% 55% at 14% 0%, #d7e9fd, transparent), var(--color-surface-page);
+  --hub-track: #122f5510;
+  --hub-accent: #1c5087;
+  --hub-selected: 0 2px 5px #112b4817;
   --text-body: 0.94rem;
   --text-caption: 0.8125rem;
   --text-label: 0.75rem;
   --text-micro: 0.72rem;
-  font-family:
-    -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
   color: var(--color-text-primary);
   font-variant-numeric: tabular-nums;
 }
@@ -48,8 +49,7 @@
   background: var(--hub-sky);
 }
 .hub-gate {
-  padding-block: max(28px, env(safe-area-inset-top))
-    max(28px, env(safe-area-inset-bottom));
+  padding-block: max(28px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-bottom));
 }
 .hub-shell :is(button, a, input, textarea, select, summary):focus-visible {
   outline: 3px solid var(--color-brand);
@@ -67,18 +67,18 @@
   padding-bottom: calc(102px + env(safe-area-inset-bottom));
 }
 .hub-heading {
-  padding-top: max(24px, calc(env(safe-area-inset-top) + 8px));
-  padding-bottom: 18px;
+  padding: clamp(10px, 4vh, 44px) 16px 18px;
 }
 .hub-heading h1 {
-  font-size: clamp(27px, 8vw, 34px);
+  font-size: clamp(28px, 6vw, 36px);
+  font-weight: 680;
   line-height: 1.14;
   letter-spacing: -0.045em;
 }
 .hub-heading p {
-  color: var(--color-brand-dark);
-  margin-top: 5px;
-  font-size: 14px;
+  margin-top: 7px;
+  color: var(--color-text-muted);
+  font-size: 15px;
 }
 .hub-heading > button {
   min-height: 44px;
@@ -110,7 +110,7 @@
 .hub-stack > .bg-surface-card,
 .hub-panel,
 .hub-assistant .bg-surface-card.rounded-2xl,
-.activity-card,
+.queue-list,
 .dp .pcard,
 .dp .ledger {
   background: var(--color-surface-card);
@@ -139,22 +139,23 @@
   display: flex;
   padding: 4px;
   gap: 3px;
-  background: var(--hub-glass);
-  border-radius: 18px;
+  background: var(--hub-track);
+  border-radius: 16px;
 }
 .hub-segments button {
   flex: 1;
   min-height: 40px;
   padding: 6px;
-  border-radius: 14px;
-  color: var(--color-brand-dark);
+  border-radius: 12px;
+  color: var(--color-text-muted);
   font-size: 14px;
   font-weight: 600;
   letter-spacing: -0.2px;
 }
 .hub-segments button[aria-pressed='true'] {
-  background: var(--color-brand-dark);
-  color: white;
+  background: white;
+  color: var(--color-brand-dark);
+  box-shadow: var(--hub-selected);
 }
 .hub-totals {
   display: grid;
@@ -198,16 +199,9 @@
   min-height: 46px;
   border-radius: 15px;
 }
-.hub-shell .today-back button,
+.hub-shell .oury-back,
 .hub-return {
   color: var(--color-brand-dark);
-}
-.hub-shell .today-back b {
-  font-size: 18px;
-  letter-spacing: -0.45px;
-}
-.hub-shell .today-back {
-  padding-top: max(10px, env(safe-area-inset-top));
 }
 @media (max-width: 359px) {
   .hub-stack {
@@ -260,5 +254,154 @@
   z-index: 170;
   inset: auto 0 0;
   height: calc(94px + env(safe-area-inset-bottom));
-  background: linear-gradient(transparent, #dceaf9 85%);
+  background: linear-gradient(transparent, var(--color-surface-page) 85%);
+}
+.oury-workspace {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.workspace-pane {
+  flex: 1;
+  min-height: 0;
+}
+.workspace-pane[hidden] {
+  display: none;
+}
+.oury-bar {
+  width: 100%;
+  margin-inline: auto;
+  max-width: 1000px;
+  flex-shrink: 0;
+}
+.oury-bar .oury-back {
+  font-size: 14px;
+  font-weight: 570;
+  gap: 2px;
+}
+.oury-bar button {
+  cursor: pointer;
+}
+.hub-shell button:not(:disabled) {
+  cursor: pointer;
+}
+.hub-shell button.bg-brand,
+.hub-shell .hub-button.bg-brand {
+  background: var(--color-brand-dark);
+}
+.hub-shell .hub-button,
+.hub-shell .hub-scan,
+.hub-heading > button {
+  border-radius: 16px;
+}
+.hub-shell .hub-sheet {
+  background: linear-gradient(#f4f8fd, #fff 155px);
+  box-shadow: 0 15px 56px #11294518;
+}
+.hub-sheet > div:first-child h2 {
+  font-size: 21px;
+  letter-spacing: -0.035em;
+  line-height: 1.22;
+}
+.hub-sheet > div:first-child button {
+  color: var(--color-brand);
+  font-size: 14px;
+}
+.hub-shell :is(input, textarea, select).border {
+  border-color: var(--color-border-strong);
+  border-radius: 14px;
+  background: white;
+}
+.hub-shell :is(input, textarea, select).border:focus {
+  border-color: var(--hub-accent);
+  box-shadow: 0 0 0 3px #1c508716;
+}
+.hub-shell .hub-stack {
+  overflow-wrap: anywhere;
+}
+.hub-shell .hub-heading > div {
+  min-width: 0;
+}
+.hub-stack .hub-glyph {
+  background: transparent;
+  color: var(--hub-accent);
+  width: 22px;
+}
+.hub-glyph svg {
+  width: 20px;
+  height: 20px;
+}
+.hub-stack .hub-glyph + span {
+  min-height: 56px;
+}
+.hub-scan {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #ffffffd9;
+  box-shadow: var(--hub-shadow);
+  color: var(--color-brand);
+  font-weight: 600;
+  font-size: 14px;
+}
+.operation-actions > button {
+  border-radius: 16px;
+  box-shadow: var(--hub-shadow);
+}
+.hub-settings .hub-return {
+  width: 100%;
+  max-width: 1000px;
+  margin-inline: auto;
+  padding-inline: 14px;
+}
+.hub-gate form > div:first-child {
+  width: 62px;
+  height: 62px;
+  border-radius: 21px;
+  background: var(--color-brand-dark);
+  box-shadow: var(--hub-shadow);
+  margin-bottom: 14px;
+}
+.hub-gate form > div:first-child svg {
+  width: 31px;
+}
+.hub-gate h1 {
+  text-transform: none;
+  letter-spacing: -0.045em;
+  font-weight: 680;
+}
+.hub-shell .dp .pcard,
+.hub-shell .dp .ledger,
+.hub-shell .dp .plan {
+  border-radius: var(--hub-panel-radius);
+  box-shadow: var(--hub-shadow);
+  border: 0;
+  background: white;
+}
+.hub-shell .dp h2,
+.hub-shell .dp h3 {
+  font-weight: 660;
+}
+.hub-shell .dp button,
+.hub-shell .dp select {
+  min-height: 42px;
+}
+.hub-shell .dp :is(input, select) {
+  max-width: 100%;
+  min-width: 0;
+}
+@media (min-width: 1024px) {
+  .office-content .oury-bar {
+    padding-inline: 32px;
+  }
+  .office-content:has(.oury-home:not([hidden])) .oury-bar {
+    max-width: 660px;
+    padding-inline: 16px;
+  }
+  .office-shell .hub-settings .hub-return {
+    padding-inline: 32px;
+  }
+  .office-shell .hub-screen .hub-segments {
+    max-width: 100%;
+  }
 }

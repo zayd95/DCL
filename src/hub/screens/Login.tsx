@@ -46,7 +46,7 @@ export function Login() {
         <div className="w-20 h-20 bg-brand text-white rounded-[2rem] flex items-center justify-center mx-auto mb-6 border border-white/20">
           <Parcel size={40} />
         </div>
-        <h1 className="text-display font-black tracking-tighter uppercase text-center">DEPOTEK</h1>
+        <h1 className="text-display font-black tracking-tighter uppercase text-center">Depotek</h1>
         <p className="text-caption font-bold text-text-secondary uppercase tracking-[0.2em] text-center mb-8">Hub froid ODS</p>
 
         <button type="button" onClick={google} disabled={busy}

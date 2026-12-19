@@ -1,14 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CircleAlert, ChevronDown } from 'lucide-react';
-import { Scan, Cash, Invoice, Voice, Receive, Expiry, Document } from '../icons';
-import {
-  supabase,
-  rpc,
-  canSeeFinance,
-  type Profile,
-  uploadDocument,
-} from '../supabase';
-import { Badge, Empty, ErrorNote, useDocPicker } from '../ui';
+import { CircleAlert, ChevronDown, Search, X, CheckCheck, Clock3 } from 'lucide-react';
+import { Cash, Expiry, Document } from '../icons';
+import { supabase, rpc, type Profile } from '../supabase';
+import { Badge, ErrorNote, Screen } from '../ui';
 import { cx } from '../cx';
 import { taskSummary, showPrioritySale } from './taskSummary';
 import { canOpenOp } from './Operations';
@@ -67,8 +61,7 @@ function shortcut(t: Task): {
   preset: Record<string, string>;
 } | null {
   const k = t.dedupe_key ?? '';
-  if (k.startsWith('compte:'))
-    return { label: 'Valider le compte', form: 'team', preset: {} };
+  if (k.startsWith('compte:')) return { label: 'Valider le compte', form: 'team', preset: {} };
   const part = (i: number) => k.split(':')[i] ?? '';
   if (k.startsWith('sanschambre:'))
     return {
@@ -88,8 +81,7 @@ function shortcut(t: Task): {
       form: 'completer',
       preset: { lot_id: part(1) },
     };
-  if (k.startsWith('chambre:'))
-    return { label: 'Transférer du stock', form: 'transfert', preset: {} };
+  if (k.startsWith('chambre:')) return { label: 'Transférer du stock', form: 'transfert', preset: {} };
   if (k.startsWith('location:'))
     return {
       label: 'Gérer la location',
@@ -97,62 +89,81 @@ function shortcut(t: Task): {
       preset: { contract: part(1) },
     };
   if (t.kind === 'creance') {
-    const client = t.title
-      .replace(/^(Relancer|Promesse non tenue :)\s+/, '')
-      .trim();
+    const client = t.title.replace(/^(Relancer|Promesse non tenue :)\s+/, '').trim();
     return { label: 'Encaisser', form: 'encaissement', preset: { client } };
   }
-  if (showPrioritySale(t))
-    return { label: 'Vendre en priorité', form: 'vente', preset: {} };
+  if (showPrioritySale(t)) return { label: 'Vendre en priorité', form: 'vente', preset: {} };
   return null;
 }
 
-/** Fil « À traiter » : tout ce que le moteur a détecté ou préparé, avec validation en un clic. */
+type Filter = 'open' | 'urgent' | 'history';
+const PAGE = 20;
 export function Inbox({
   profile,
   onCount,
-  assistant,
-  search,
+  visible,
+  closed,
 }: {
-  search: string;
-  assistant: () => void;
   profile: Profile;
   onCount: (n: number) => void;
+  visible: boolean;
+  closed: boolean;
 }) {
+  const [filter, choose] = useState<Filter>('open');
+  const [input, change] = useState('');
+  const search = input.trim();
+  const history = filter === 'history';
   const [expanded, expand] = useState<string | null>(null);
-  const [limit, setLimit] = useState(4);
+  const [limit, setLimit] = useState(PAGE);
   const [total, setTotal] = useState(0);
   const sequence = useRef(0);
-  const [ready, setReady] = useState(false);
   const [failed, fail] = useState(false);
-  const [open, setOpen] = useState<Task[]>([]);
-  const [done, setDone] = useState<Task[]>([]);
-  const [showDone, setShowDone] = useState(false);
+  const [rows, setRows] = useState<Task[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [scanMsg, setScanMsg] = useState<string | null>(null);
   const { openOp, openSettings } = useNav();
-
-  const [loadedSearch, setLoadedSearch] = useState('');
+  const key = JSON.stringify([filter, search]);
+  const [loaded, setLoaded] = useState('');
+  const current = visible && loaded === key;
   useEffect(() => {
-    setLimit(4);
+    setLimit(PAGE);
     expand(null);
-    setShowDone(false);
     fail(false);
-  }, [search]);
+    setError(null);
+  }, [key]);
+  useEffect(() => {
+    if (closed) {
+      choose('open');
+      change('');
+      expand(null);
+      setLimit(PAGE);
+      setLoaded('');
+      fail(false);
+      setError(null);
+    }
+  }, [closed]);
   const load = useCallback(async () => {
     const request = ++sequence.current;
-    let pending = supabase
-      .from('tasks')
-      .select('*', { count: 'exact' })
-      .eq('status', 'ouverte');
+    // The badge always counts the full open queue, even when viewing a subset.
+    if (!visible || filter !== 'open' || search) {
+      const head = await supabase
+        .from('tasks')
+        .select('id', { count: 'exact', head: true })
+        .eq('status', 'ouverte');
+      if (request !== sequence.current) return;
+      if (!head.error && head.count != null) onCount(head.count);
+      if (!visible) return;
+    }
+    let pending = supabase.from('tasks').select('*', { count: 'exact' });
+    pending = history ? pending.neq('status', 'ouverte') : pending.eq('status', 'ouverte');
+    if (filter === 'urgent') pending = pending.eq('severity', 'critical');
     // Keep user punctuation out of the PostgREST filter expression.
     const words = search.normalize('NFC').match(/[\p{L}\p{N}]+/gu) ?? [];
     if (search && !words.length) {
-      setOpen([]);
+      setRows([]);
+      fail(false);
       setTotal(0);
-      setReady(true);
-      setLoadedSearch(search);
+      setLoaded(key);
       return;
     }
     if (words.length) {
@@ -169,34 +180,19 @@ export function Inbox({
         ].join(','),
       );
     }
-    const [o, d] = await Promise.all([
-      pending
-        .order('severity', { ascending: false })
-        .order('created_at', { ascending: false })
-        .order('id')
-        .limit(limit),
-      search
-        ? null
-        : supabase
-            .from('tasks')
-            .select('*')
-            .neq('status', 'ouverte')
-            .order('decided_at', { ascending: false })
-            .limit(15),
-    ]);
+    const query = history
+      ? pending.order('decided_at', { ascending: false })
+      : pending.order('severity', { ascending: false }).order('created_at', { ascending: false });
+    const result = await query.order('id').limit(limit);
     if (request !== sequence.current) return;
-    fail(!!o.error || !!d?.error);
-    if (o.error || d?.error) return;
-    setReady(true);
-    const count = o.count ?? o.data?.length ?? 0;
-    setOpen((o.data ?? []) as Task[]);
+    fail(!!result.error);
+    if (result.error) return;
+    const count = result.count ?? result.data?.length ?? 0;
+    setRows((result.data ?? []) as Task[]);
+    setLoaded(key);
     setTotal(count);
-    setLoadedSearch(search);
-    if (!search) {
-      setDone((d?.data ?? []) as Task[]);
-      onCount(count);
-    }
-  }, [onCount, limit, search]);
+    if (filter === 'open' && !search) onCount(count);
+  }, [search, limit, onCount, history, filter, key, visible]);
 
   const reload = useRef(load);
   useEffect(() => {
@@ -212,11 +208,7 @@ export function Inbox({
   useEffect(() => {
     const ch = supabase
       .channel('tasks')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'tasks' },
-        () => reload.current(),
-      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, () => reload.current())
       .subscribe();
     return () => {
       supabase.removeChannel(ch);
@@ -240,124 +232,65 @@ export function Inbox({
     }
   };
 
-  const scan = async (file: File) => {
-    setScanMsg('Envoi du document…');
-    setError(null);
-    try {
-      await uploadDocument(profile.id, file);
-    } catch (e) {
-      setScanMsg(null);
-      setError((e as Error).message);
-      return;
-    }
-    setScanMsg('Document reçu. La saisie sera proposée ici.');
-    setTimeout(() => setScanMsg(null), 8000);
-  };
-  const picker = useDocPicker(scan);
-  const finance = canSeeFinance(profile.role);
-  const actions = [
-    { icon: Scan, label: 'Scanner', run: picker.open },
-    { icon: Invoice, label: 'Facturer', run: () => openOp('vente') },
-    finance
-      ? {
-          icon: Cash,
-          label: 'Encaisser',
-          run: () => openOp('encaissement'),
-        }
-      : {
-          icon: Receive,
-          label: 'Recevoir',
-          run: () => openOp('reception'),
-        },
-    { icon: Voice, label: 'OURY', run: assistant },
-  ];
-
-  const current = loadedSearch === search && ready;
   return (
-    <div className="today-inbox">
-      {picker.element}
-
-      {!search && (
-        <div className="today-fast">
-          {actions.map(({ icon: Icon, label, run }) => (
-            <button key={label} aria-label={label === 'OURY' ? 'Parler à OURY, activer le micro' : undefined} onClick={run}>
-              <span>
-                <Icon size={26} />
-              </span>
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
-      <section className="activity-card">
-        {scanMsg && (
-          <p role="status" className="text-body">
-            {scanMsg}
+    <Screen
+      title="À traiter"
+      right={current && total > 0 ? <span className="queue-total">{total}</span> : undefined}
+    >
+      <div className="hub-segments" role="group" aria-label="Filtrer les alertes">
+        {(['open', 'urgent', 'history'] as Filter[]).map((f, i) => (
+          <button key={f} aria-pressed={filter === f} onClick={() => choose(f)}>
+            {['En cours', 'Urgences', 'Historique'][i]}
+          </button>
+        ))}
+      </div>
+      <div className="queue-search">
+        <Search size={19} />
+        <input
+          type="search"
+          placeholder={history ? 'Rechercher dans l’historique' : 'Rechercher une alerte'}
+          aria-label="Rechercher dans les alertes"
+          value={input}
+          maxLength={80}
+          onChange={(e) => change(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') change('');
+            if (e.key === 'Enter') e.currentTarget.blur();
+          }}
+        />
+        {input && (
+          <button aria-label="Effacer la recherche" onClick={() => change('')}>
+            <X size={17} />
+          </button>
+        )}
+      </div>
+      <ErrorNote error={error} />
+      <section className="queue-list bg-surface-card" aria-label="Liste des alertes">
+        {failed ? (
+          <button className="more-tasks" onClick={load}>
+            Actualisation impossible · Réessayer
+          </button>
+        ) : !current ? (
+          <p className="queue-blank" role="status">
+            Chargement…
           </p>
-        )}
-        <ErrorNote error={error} />
-        <div className="today-between queue-title">
-          <h2>
-            {search ? 'Alertes trouvées' : 'À traiter'}{' '}
-            {current && open.length > 0 && <span>{total}</span>}
-          </h2>
-          {!search && done.length > 0 && (
-            <button
-              aria-expanded={showDone}
-              onClick={() => setShowDone(!showDone)}
-            >
-              Historique{' '}
-              <ChevronDown size={14} className={cx(showDone && 'rotate-180')} />
-            </button>
-          )}
-        </div>
-        {!search &&
-          showDone &&
-          done.map((t) => (
-            <div
-              key={t.id}
-              className="flex items-start justify-between gap-3 px-1 py-2 border-b border-border-default"
-            >
-              <div className="min-w-0">
-                <p className="text-body text-text-secondary truncate">
-                  {t.title}
-                </p>
-                {t.status === 'echec' && (
-                  <p className="text-caption text-status-danger">
-                    {t.result?.error}
-                  </p>
-                )}
-              </div>
-              <Badge
-                tone={
-                  t.status === 'validee' || t.status === 'resolue'
-                    ? 'ok'
-                    : t.status === 'echec'
-                      ? 'danger'
-                      : 'muted'
-                }
-              >
-                {STATUS_LABEL[t.status] ?? t.status}
-              </Badge>
-            </div>
-          ))}
-        {failed && (
-          <button onClick={load}>Actualisation impossible · Réessayer</button>
-        )}
-        {!current && !failed && <p role="status">Chargement…</p>}
-        {current && !failed && !open.length && (
-          <Empty>
+        ) : !rows.length ? (
+          <p className="queue-blank" role="status">
+            {search ? <Search /> : history ? <Clock3 /> : <CheckCheck />}
             {search
-              ? 'Aucune alerte en cours ne correspond.'
-              : 'Tout est à jour.'}
-          </Empty>
-        )}
-        {current && (
-          <div className="today-list">
-            {open.map((t) => {
+              ? 'Aucun résultat.'
+              : history
+                ? 'Aucune alerte traitée.'
+                : filter === 'urgent'
+                  ? 'Aucune urgence.'
+                  : 'Tout est à jour.'}
+          </p>
+        ) : (
+          <>
+            {rows.map((t) => {
               const active = expanded === t.id;
               const summary = taskSummary(t);
-              const sc = !t.action && shortcut(t);
+              const sc = !history && !t.action && shortcut(t);
               const Icon =
                 t.kind === 'creance'
                   ? Cash
@@ -366,53 +299,60 @@ export function Inbox({
                     : t.kind === 'document'
                       ? Document
                       : CircleAlert;
-              const quick =
-                sc && (sc.form === 'team' || canOpenOp(profile.role, sc.form));
+              const quick = sc && (sc.form === 'team' || canOpenOp(profile.role, sc.form));
               return (
-                <div key={t.id} className="today-row">
+                <div key={t.id} className="queue-row">
                   <button
                     className="task-open"
                     aria-expanded={active}
                     onClick={() => expand(active ? null : t.id)}
                   >
-                    <span className="task-icon">
+                    <span className={cx('task-icon', !history && t.severity === 'critical' && 'urgent')}>
                       <Icon size={22} />
                     </span>
                     <span className="task-body">
                       <b>{summary?.title || t.title}</b>
                       <span
-                        className={cx(
-                          'task-caption',
-                          t.severity === 'critical' && 'urgent',
-                        )}
+                        className={cx('task-caption', !history && t.severity === 'critical' && 'urgent')}
                       >
-                        {t.severity === 'critical' && 'Urgent · '}
-                        {summary
-                          ? summary.detail
-                          : (KIND_LABEL[t.kind] ?? t.kind)}
+                        {!history && t.severity === 'critical' && 'Urgent · '}
+                        {summary ? summary.detail : (KIND_LABEL[t.kind] ?? t.kind)}
                       </span>
                     </span>
-                    {summary?.value && (
-                      <span className="task-value">{summary.value}</span>
+                    {history ? (
+                      <Badge
+                        tone={
+                          t.status === 'echec'
+                            ? 'danger'
+                            : t.status === 'validee' || t.status === 'resolue'
+                              ? 'ok'
+                              : 'muted'
+                        }
+                      >
+                        {STATUS_LABEL[t.status] ?? t.status}
+                      </Badge>
+                    ) : (
+                      summary?.value && <span className="task-value">{summary.value}</span>
                     )}
+                    <ChevronDown size={16} className={cx('task-toggle', active && 'rotate-180')} />
                   </button>
                   {active && (
                     <div className="task-details">
                       <span>
-                        {KIND_LABEL[t.kind] ?? t.kind} · {ago(t.created_at)}
+                        {KIND_LABEL[t.kind] ?? t.kind} ·{' '}
+                        {ago(history && t.decided_at ? t.decided_at : t.created_at)}
                       </span>
                       {summary && summary.title !== t.title && <b>{t.title}</b>}
                       <p>{t.body}</p>
+                      {history && t.result?.error && <p role="alert">{t.result.error}</p>}
                     </div>
                   )}
-                  {active && (
+                  {active && !history && (
                     <div className="task-buttons">
                       {quick && (
                         <button
                           onClick={() =>
-                            sc.form === 'team'
-                              ? openSettings('team')
-                              : openOp(sc.form, sc.preset)
+                            sc.form === 'team' ? openSettings('team') : openOp(sc.form, sc.preset)
                           }
                         >
                           {sc.label}
@@ -423,16 +363,10 @@ export function Inbox({
                           WhatsApp
                         </a>
                       )}
-                      <button
-                        disabled={busy !== null}
-                        onClick={() => decide(t, 'valider')}
-                      >
+                      <button disabled={busy !== null} onClick={() => decide(t, 'valider')}>
                         {t.action ? 'Valider' : 'Noté'}
                       </button>
-                      <button
-                        disabled={busy !== null}
-                        onClick={() => decide(t, 'refuser')}
-                      >
+                      <button disabled={busy !== null} onClick={() => decide(t, 'refuser')}>
                         {t.action ? 'Refuser' : 'Écarter'}
                       </button>
                     </div>
@@ -440,26 +374,15 @@ export function Inbox({
                 </div>
               );
             })}
-            {open.length < total && (
-              <button
-                className="more-tasks"
-                onClick={() => setLimit(open.length + 20)}
-              >
-                {total - open.length > 20
-                  ? 'Afficher 20 de plus'
-                  : total - open.length === 1
-                    ? 'Voir la dernière'
-                    : 'Voir les ' + (total - open.length) + ' autres'}
+
+            {rows.length < total && (
+              <button className="more-tasks" onClick={() => setLimit(limit + PAGE)}>
+                Afficher la suite ({total - rows.length})
               </button>
             )}
-            {open.length > 4 && (
-              <button className="more-tasks" onClick={() => setLimit(4)}>
-                Réduire
-              </button>
-            )}
-          </div>
+          </>
         )}
       </section>
-    </div>
+    </Screen>
   );
 }

@@ -8,7 +8,7 @@ import { Avatar } from './ui';
 import { supabase, rpc, type Profile, canSeeFinance } from './supabase';
 import { cx as cn } from './cx';
 import { Login } from './screens/Login';
-import { Home } from './screens/Home';
+import { Home, type Layer } from './screens/Home';
 import { Stock } from './screens/Stock';
 import { Receivables } from './screens/Receivables';
 import { Operations } from './screens/Operations';
@@ -31,19 +31,20 @@ export default function HubApp() {
     query.addEventListener('change', update);
     return () => query.removeEventListener('change', update);
   }, []);
-  const [homeTap, tapHome] = useState(0);
+  const [layer, showLayer] = useState<Layer>('main');
   const [openTasks, setOpenTasks] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsPanel, setSettingsPanel] = useState<{ p?: SettingsPanel; n: number }>({ n: 0 });
   const openSettings = (p?: SettingsPanel) => { setSettingsPanel({ p, n: Date.now() }); setSettingsOpen(true); };
   const [pendingOp, setPendingOp] = useState<PendingOp | null>(null);
   const openOp = (form: OpForm, preset: Record<string, string> = {}) => {
-    setSettingsOpen(false); setTab('operations'); setPendingOp({ form, preset, n: Date.now() });
+    showLayer('main'); setSettingsOpen(false); setTab('operations'); setPendingOp({ form, preset, n: Date.now() });
   };
   const [demo, setDemo] = useState<{ step: number; text: string; ok: boolean; done: boolean } | null>(null);
   const demoStop = React.useRef(false);
 
   const runDemo = async () => {
+    showLayer('main');
     demoStop.current = false;
     setSettingsOpen(false);
     for (let i = 0; i < DEMO_STEPS.length; i++) {
@@ -70,7 +71,7 @@ export default function HubApp() {
   }, []);
 
   useEffect(() => {
-    setTab('accueil');setPendingOp(null);setSettingsOpen(false);setOpenTasks(0);tapHome(0);
+    setTab('accueil');setPendingOp(null);setSettingsOpen(false);setOpenTasks(0);showLayer('main');
   }, [session?.user.id]);
 
   useEffect(() => {
@@ -136,7 +137,7 @@ export default function HubApp() {
   ];
 
   const navigate = (next: Tab) => {
-    if (next === 'accueil') tapHome(n => n + 1);
+    showLayer('main');
     setPendingOp(null); setTab(next); setSettingsOpen(false);
   };
 
@@ -145,26 +146,23 @@ export default function HubApp() {
     <div className={cn('hub-shell hub-stage fixed inset-0 flex justify-center', desktop && 'office-shell')}>
       {desktop && <aside className="office-rail">
         <div className="office-brand"><span><Parcel size={20} /></span><div><b>Depotek</b><small>OURY DIALLO SARL</small></div></div>
-        <span className="office-eyebrow"><Monitor size={14} /> POSTE DE BUREAU</span>
+        <span className="office-eyebrow"><Monitor size={14} /> ESPACE DE TRAVAIL</span>
         <nav aria-label="Navigation bureau">
-          {tabs.filter(t => t.show).map(t => <button key={t.id} aria-current={tab === t.id ? 'page' : undefined} onClick={() => navigate(t.id)}>
+          {tabs.filter(t => t.show).map(t => <button key={t.id} aria-current={layer === 'main' && tab === t.id ? 'page' : undefined} onClick={() => navigate(t.id)}>
             {t.icon}<span>{t.label}</span>
           </button>)}
-          {finance && <button aria-current={tab === 'caisse' ? 'page' : undefined} onClick={() => navigate('caisse')}><Wallet size={22} /><span>Contrôle de caisse</span></button>}
+          {finance && <button aria-current={layer === 'main' && tab === 'caisse' ? 'page' : undefined} onClick={() => navigate('caisse')}><Wallet size={22} /><span>Contrôle de caisse</span></button>}
         </nav>
         <button className="office-settings-link" onClick={() => openSettings()}><Settings2 size={19} /><span>Réglages</span></button>
       </aside>}
       <div className={cn('relative w-full h-full overflow-hidden', desktop ? 'office-content' : 'max-w-[480px]')}>
-        <div className={cn('h-full', tab !== 'accueil' && 'hidden')}>
-          <Home profile={profile} count={openTasks} onCount={setOpenTasks}
-            key={profile.id} desktop={desktop} active={tab === 'accueil' && !settingsOpen} homeTap={homeTap} openJournal={() => { setPendingOp(null); setTab('operations'); }} onOpenSettings={() => openSettings()} />
-        </div>
-        {tab === 'stock' && <Stock profile={profile} />}
-        {tab === 'creances' && finance && <Receivables profile={profile} />}
-        {tab === 'operations' && <Operations profile={profile} pending={pendingOp} />}
-        {desktop && tab === 'caisse' && finance && <CashDesk key={profile.id} />}
-
-        {/* Réglages : ouverts depuis le profil de l'accueil, par-dessus les onglets */}
+        <Home key={profile.id} profile={profile} count={openTasks} onCount={setOpenTasks}
+          layer={layer} show={showLayer} chat={tab === 'accueil'} active={!settingsOpen} onOpenSettings={() => openSettings()}>
+          {tab === 'stock' && <Stock profile={profile} />}
+          {tab === 'creances' && finance && <Receivables profile={profile} />}
+          {tab === 'operations' && <Operations profile={profile} pending={pendingOp} />}
+          {desktop && tab === 'caisse' && finance && <CashDesk key={profile.id} />}
+        </Home>
         {settingsOpen && (
           <div className="hub-settings absolute inset-0 z-[300] flex flex-col">
             <button onClick={() => setSettingsOpen(false)}
@@ -196,8 +194,8 @@ export default function HubApp() {
 
         {!desktop && <nav aria-label="Navigation principale" className="hub-dock absolute flex items-center z-[180]">
           {tabs.filter((t) => t.show).map((t) => (
-            <button key={t.id} aria-current={tab===t.id ? 'page' : undefined} onClick={() => navigate(t.id)}
-              className={cn('relative flex flex-col items-center gap-1 px-1 min-w-0 flex-1', tab === t.id ? 'text-brand' : 'text-text-secondary')}>
+            <button key={t.id} aria-current={layer === 'main' && tab===t.id ? 'page' : undefined} onClick={() => navigate(t.id)}
+              className={cn('relative flex flex-col items-center gap-1 px-1 min-w-0 flex-1', layer === 'main' && tab === t.id ? 'text-brand' : 'text-text-secondary')}>
               <span className="dock-mark">
                 {t.icon}
               </span>

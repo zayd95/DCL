@@ -1,65 +1,283 @@
 /* Desktop only; the existing mobile layout keeps its dock and sizing. */
-.hub-stage.office-shell { justify-content: stretch; background: #f4f6f9; }
-.office-shell > .office-content { background: #f4f6f9; flex: 1; min-width: 0; }
-.office-rail { flex: 0 0 228px; display: flex; flex-direction: column; background: #fff; border-right: 1px solid #dce4ee; padding: 25px 15px 18px; gap: 13px; }
-.office-brand { display: flex; gap: 11px; align-items: center; padding: 0 9px 23px; }
-.office-brand > span { background: #0b2b56; color: #fff; width: 39px; height: 39px; border-radius: 11px; display: grid; place-items: center; }
-.office-brand b, .office-brand small { display:block; }
-.office-brand b { font-size: 19px; line-height: 1.25; letter-spacing: -.035em; }
-.office-brand small, .office-eyebrow { color: #536982; font-size: 10px; font-weight: 750; letter-spacing: .12em; }
-.office-eyebrow { display: inline-flex; align-items: center; gap: 7px; }
-.office-rail > .office-eyebrow { padding: 0 10px; }
-.office-rail nav { display: grid; gap: 4px; }
-.office-rail button { display: flex; align-items: center; gap: 11px; text-align: left; padding: 8px 10px; min-height: 45px; border-radius: 8px; font-size: 13px; font-weight: 650; color: #405873; cursor: pointer; }
-.office-rail button svg { flex: none; width: 19px; height: 19px; }
-.office-rail button:hover, .office-rail button[aria-current] { background: #e7f0ff; color: #12499f; }
-.office-rail button small { margin-left: auto; font-weight: 750; }
-.office-settings-link { margin-top: auto; }
-.office-shell .today, .office-shell .hub-screen { padding: 29px clamp(24px, 3vw, 48px); max-width: 1440px; margin-inline: auto; }
-.office-shell .hub-screen .hub-heading { padding: 0 0 18px; }
-.office-shell .hub-screen .hub-stack { padding-inline: 0; }
-.office-shell .hub-settings { background: #f4f6f9; }
-.office-shell .hub-overlay { align-items: center; }
-.office-shell .hub-sheet { max-width: 640px; border-radius: 18px; }
-.office-shell .today-inbox { margin: 0; min-width: 0; }
-.office-home-title h1, .office-cash h1 { font-weight: 760; letter-spacing: -.045em; font-size: clamp(28px, 3vw, 39px); line-height: 1.1; margin: 6px 0; }
-.office-home-title p, .office-cash-head p { color: #47617c; font-size: 14px; }
-.office-shell .office-home-tools { margin-top: 20px; max-width: 680px; }
-.office-home-columns { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(235px, 1fr); align-items: start; gap: 20px; margin: 22px 0 0; }
-.office-home-columns > .today-inbox { grid-row: 1; grid-column: 1; }
-.office-home-columns > .office-day { grid-row: 1; grid-column: 2; }
-.office-shell .activity-card, .office-day, .office-panel { background: #fff; border: 1px solid #dce4ee; border-radius: 14px; box-shadow: none; }
-.office-shell .today-fast { gap: 8px; }
-.office-day, .office-panel { padding: 19px; }
-.office-day > div, .office-cash-head, .office-ledger-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
-.office-day h2, .office-panel h2 { font-size: 16px; font-weight: 750; letter-spacing: -.025em; }
-.office-day button, .office-more { color: #174e9e; font-size: 13px; font-weight: 700; cursor: pointer; }
-.office-day dl, .office-panel dl { margin: 12px 0; }
-.office-day dl div, .office-panel dl div { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #e6edf4; }
-.office-day dt { display: flex; align-items: center; gap: 7px; }
-.office-day dt, .office-panel dt { color: #405873; font-size: 13px; }
-.office-day dd, .office-panel dd { text-align: right; font-weight: 720; font-size: 14px; }
-.office-day p, .office-panel p { color: #516984; font-size: 12px; line-height: 1.5; }
-.office-cash { overflow-y: auto; height: 100%; margin: auto; padding: 36px clamp(24px, 3vw, 48px) 60px; max-width: 1440px; }
-.office-primary { background: #134ca5; color: white; display: inline-flex; padding: 10px 14px; align-items: center; gap: 8px; border-radius: 8px; white-space: nowrap; font-size: 13px; font-weight: 700; cursor: pointer; }
-.office-toolbar { margin: 21px 0 15px; display: flex; align-items: center; gap: 13px; flex-wrap: wrap; }
-.office-toolbar label, .office-ledger label, .office-count { color: #405873; font-size: 13px; font-weight: 650; }
-.office-toolbar input, .office-ledger select, .office-count input { padding: 7px 9px; background: #fff; border: 1px solid #bfcfe1; border-radius: 7px; margin-left: 5px; }
-.office-scope, .office-state { color: #516984; font-size: 13px; }
-.office-icon { color: #174e9e; display: grid; place-items: center; width: 34px; height: 34px; background: #e7f0ff; border-radius: 8px; cursor: pointer; }
-.office-cash-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.office-count { display: grid; gap: 6px; }
-.office-count input { margin: 0; max-width: 240px; }
-.office-panel output { display: block; font-size: 15px; font-weight: 750; margin: 11px 0; }
-.office-ledger { margin-top: 16px; }
-.office-ledger small { margin-left: 4px; color: #536982; font-weight: 550; }
-.office-table-scroll { overflow-x: auto; }
-.office-ledger table { width: 100%; margin-top: 10px; font-size: 13px; text-align: left; }
-.office-ledger th, .office-ledger td { padding: 10px 8px; border-bottom: 1px solid #e6edf4; }
-.office-ledger th { color: #405873; font-weight: 680; }
-.office-ledger th:last-child, .office-ledger td:last-child { text-align: right; white-space: nowrap; }
-.office-more { margin-top: 12px; }
-.office-shell > .office-content::after { display: none; }
-.office-shell .today { width: 100%; }
-.office-shell .today-search, .office-shell .today-pilot { background: #fff; border: 1px solid #dce4ee; box-shadow: none; }
-.office-shell .today-fast button > span { border-radius: 11px; }
+.hub-stage.office-shell {
+  justify-content: stretch;
+  background: #f4f6f9;
+}
+.office-shell > .office-content {
+  background: var(--hub-sky);
+  flex: 1;
+  min-width: 0;
+}
+.office-rail {
+  flex: 0 0 228px;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border-right: 1px solid #dce4ee;
+  padding: 25px 15px 18px;
+  gap: 13px;
+}
+.office-brand {
+  display: flex;
+  gap: 11px;
+  align-items: center;
+  padding: 0 9px 23px;
+}
+.office-brand > span {
+  background: #0b2b56;
+  color: #fff;
+  width: 39px;
+  height: 39px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+}
+.office-brand b,
+.office-brand small {
+  display: block;
+}
+.office-brand b {
+  font-size: 19px;
+  line-height: 1.25;
+  letter-spacing: -0.035em;
+}
+.office-brand small,
+.office-eyebrow {
+  color: #536982;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+}
+.office-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.office-rail > .office-eyebrow {
+  padding: 0 10px;
+}
+.office-rail nav {
+  display: grid;
+  gap: 4px;
+}
+.office-rail button {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  text-align: left;
+  padding: 11px 13px;
+  min-height: 45px;
+  border-radius: 15px;
+  font-size: 13px;
+  font-weight: 650;
+  color: #405873;
+  cursor: pointer;
+}
+.office-rail button svg {
+  flex: none;
+  width: 19px;
+  height: 19px;
+}
+.office-rail button:hover,
+.office-rail button[aria-current] {
+  background: var(--color-brand-tint);
+  color: var(--color-brand-dark);
+}
+.office-rail button small {
+  margin-left: auto;
+  font-weight: 750;
+}
+.office-settings-link {
+  margin-top: auto;
+}
+.office-shell .hub-screen,
+.office-cash {
+  padding: 0 32px 52px;
+  max-width: 1000px;
+  margin-inline: auto;
+}
+.office-shell .hub-screen .hub-heading {
+  padding-inline: 0;
+}
+.office-shell .hub-screen .hub-stack {
+  padding-inline: 0;
+}
+.office-shell .hub-overlay {
+  align-items: center;
+}
+.office-shell .hub-sheet {
+  max-width: 640px;
+  border-radius: 24px;
+}
+.office-cash h1 {
+  font-weight: 680;
+  letter-spacing: -0.045em;
+  font-size: 36px;
+  line-height: 1.12;
+  margin-bottom: 7px;
+}
+.office-cash-head p {
+  color: var(--color-text-muted);
+  font-size: 15px;
+}
+.office-panel {
+  background: white;
+  border-radius: var(--hub-panel-radius);
+  box-shadow: var(--hub-shadow);
+  padding: 20px;
+}
+.office-cash-head,
+.office-ledger-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.office-panel h2 {
+  font-size: 17px;
+  font-weight: 660;
+  letter-spacing: -0.025em;
+}
+.office-more {
+  color: var(--color-brand);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.office-panel dl {
+  margin: 12px 0;
+}
+.office-panel dl div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--color-border-default);
+}
+.office-panel dt {
+  color: var(--color-text-secondary);
+  font-size: 14px;
+}
+.office-panel dd {
+  text-align: right;
+  font-weight: 650;
+  font-size: 15px;
+}
+.office-panel p {
+  color: var(--color-text-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.office-cash {
+  overflow-y: auto;
+  height: 100%;
+  padding-top: 36px;
+}
+.office-primary {
+  background: var(--color-brand-dark);
+  color: white;
+  display: inline-flex;
+  padding: 10px 14px;
+  align-items: center;
+  gap: 8px;
+  border-radius: 15px;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.office-toolbar {
+  margin: 21px 0 15px;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  flex-wrap: wrap;
+}
+.office-toolbar label,
+.office-ledger label,
+.office-count {
+  color: #405873;
+  font-size: 13px;
+  font-weight: 650;
+}
+.office-toolbar input,
+.office-ledger select,
+.office-count input {
+  padding: 7px 9px;
+  background: #fff;
+  border: 1px solid #bfcfe1;
+  border-radius: 7px;
+  margin-left: 5px;
+}
+.office-scope,
+.office-state {
+  color: #516984;
+  font-size: 13px;
+}
+.office-icon {
+  color: #174e9e;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  background: var(--color-brand-tint);
+  border-radius: 15px;
+  cursor: pointer;
+}
+.office-cash-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.office-count {
+  display: grid;
+  gap: 6px;
+}
+.office-count input {
+  margin: 0;
+  max-width: 240px;
+}
+.office-panel output {
+  display: block;
+  font-size: 15px;
+  font-weight: 750;
+  margin: 11px 0;
+}
+.office-ledger {
+  margin-top: 16px;
+}
+.office-ledger small {
+  margin-left: 4px;
+  color: #536982;
+  font-weight: 550;
+}
+.office-table-scroll {
+  overflow-x: auto;
+}
+.office-ledger table {
+  width: 100%;
+  margin-top: 10px;
+  font-size: 13px;
+  text-align: left;
+}
+.office-ledger th,
+.office-ledger td {
+  padding: 10px 8px;
+  border-bottom: 1px solid #e6edf4;
+}
+.office-ledger th {
+  color: #405873;
+  font-weight: 680;
+}
+.office-ledger th:last-child,
+.office-ledger td:last-child {
+  text-align: right;
+  white-space: nowrap;
+}
+.office-more {
+  margin-top: 12px;
+}
+.office-shell > .office-content::after {
+  display: none;
+}
