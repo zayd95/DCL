@@ -1,3 +1,7 @@
+import {negotiation} from '../brain/negotiation';
+import {useWork} from './useWork';
+import {missing,titles,type Feedback,type Work} from '../brain/work';
+import {continuity,countCorrection,countInput} from '../brain/continuity';
 import { OuryStart, type Mode } from './OuryStart';
 import { StockLab, type Job } from '../StockLab';
 import { inspect, sampleSheet, type Source } from '../brain/stockStudy';
@@ -10,7 +14,7 @@ declare const __OURY_CONVERSATION_PREVIEW__: boolean;
 import { Oury } from './Oury';
 import { address, briefing, notebook, personality, preferences, priorityRequest, type Preferences } from '../brain/oury';
 import { VoiceSession, spoken, type Phase } from '../brain/voice';
-import { shiftRequest, shiftReply, followUp, countStep, type Draft } from '../brain/shift';
+import { shiftRequest, shiftReply, followUp, countStep } from '../brain/shift';
 import { operation, operationReply } from '../brain/operations';
 import { internalRequest, internalReply } from '../brain/internal';
 import { asksTrade, tradeFiles, tradeGuide } from '../brain/trade';
@@ -30,7 +34,7 @@ import { amount, createInvoiceTrial, trialExample, trialNumber, type BillingTurn
 import { invoicePdf } from '../brain/invoicePdf';
 
 type FileMeta = Pick<Attachment, 'name' | 'kind' | 'preview'>;
-type Msg = { billing?: BillingTurn; privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
+type Msg = { work?:Work; billing?: BillingTurn; privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
 
 const QUICK_FINANCE = ['Briefing du jour', 'Qui me doit de l’argent ?', 'Quelles chambres sont libres ?'];
 const QUICK_STOCK = ['Stock par produit', 'Quels lots expirent bientôt ?', 'Quelles chambres sont libres ?'];
@@ -39,7 +43,10 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
   profile: Profile; startVoice?:React.MutableRefObject<(()=>void)|null>;
   direct?:boolean; active?:boolean; onExit?:()=>void; invoiceTrial?:boolean;
 }) {
-  const memory=React.useMemo(()=>scenarioMemory(profile.id),[profile.id]);
+  const desk=useWork(profile,active);
+  const offers=React.useMemo(()=>negotiation(desk.scope),[desk.scope]);
+  const saved=React.useMemo(()=>continuity(desk.scope),[desk.scope]);
+  const memory=React.useMemo(()=>scenarioMemory(desk.scope,()=>localStorage,7*86400000),[desk.scope]);
   const prefsKey = 'oury.preferences.' + profile.id;
   const [panel,showPanel] = useState(direct);
   const [prefs,setPrefs] = useState(()=> {
@@ -97,22 +104,32 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
   const listening = phase !== 'idle';
   const voice = useRef<VoiceSession | null>(null);
   const turn = useRef<(s:string)=>void>(()=>{});
-  const draft = useRef<Draft | undefined>(undefined);
+
   const context = useRef<{focus?:'caisse'|'depot';sale?:string}>({});
   const conversation = useRef(emptyConversation());
-  useEffect(()=>{conversation.current=emptyConversation();},[profile.id]);
+  useEffect(()=>{conversation.current=saved.topic.get()??emptyConversation();},[saved]);
+  const remember=(value:ReturnType<typeof emptyConversation>)=>{
+    conversation.current=value;
+    saved.topic.put(value);
+  };
   const [classic,setClassic]=useState(()=>{
     try{return localStorage.getItem(prefsKey+'.classic')==='true';}catch{return false;}
   });
   const directAudio=!!profile.direction && !manual && !classic;
   const live=useLive((next,text)=>{setPhase(next);setCaption(text);},
     (role,text)=>{showThread();setMessages(prev=>[...prev,{role,text,privateCheck:true}]);},
-    ()=>voice.current?.start());
+    ()=>voice.current?.start(),
+    text=>{
+      const result=desk.turn(text);
+      if(!result)return '';
+      showThread();
+      setMessages(prev=>[...prev,{role:'model',...result,privateCheck:true}]);
+      return result.text;
+    });
   const stop = () => {
     live.stop();
     priorities.current=[];
     voice.current?.stop();
-    draft.current = undefined;
     context.current = {};
   };
   const endRef = useRef<HTMLDivElement>(null);
@@ -182,7 +199,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     if (!byVoice && voice.current && voice.current.phase !== 'idle') stop();
     const original = (byVoice ? text.trim().replace(/[.?!]+$/, '') : text.trim()) || (files.length ? (files.length > 1 ? 'Analyse ces documents.' : 'Analyse ce document.') : '');
     const t = !files.length ? address(original) || original : original;
-    if (!t || busy || preparing) { if (byVoice) stop(); return; }
+    if (!t || busy || desk.checking || preparing) { if (byVoice) stop(); return; }
     if(!trial && !byVoice && mode!=='live'){
       const topic=stockQuestion(t) || (job && periodOf(t)?job.topic:null);
       if(!topic){setIssue('Choisis une analyse de stock ou reviens sur Depotek pour une autre question.');return;}
@@ -201,18 +218,43 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       return;
     }
     const eligible = !!profile.direction && !files.length;
-    const current = eligible ? draft.current : undefined;
-    const focus = __OURY_CONVERSATION_PREVIEW__ && eligible && !current
-      ? focusedTurn(t,conversation.current) : null;
+    const count=eligible?saved.cash.get():undefined;
+    const cashResume=/^(?:reprends|continue|on reprend) (?:le |la )?(?:comptage|clôture|cloture)(?: de caisse)?[.!?]*$/i.test(t);
+    const amountText=countInput(t);
+    const current=count&&(cashResume||!/carton|lot |prix |produit |brouillon|facture/.test(amountText)&&/^(?:[0-9]|corrige|annule|abandonne|retour|non |non,|finalement |en fait |plutot |reviens en arriere|laisse tomber|stop)/.test(amountText))?count:undefined;
+    const localAnswer=(result:Feedback)=>{
+      setMessages(prev=>[...prev,{role:'user',text:t,privateCheck:true},{role:'model',...result,privateCheck:true}]);
+      setInput('');
+    };
+    const negotiationTurn=eligible&&!current&&(!desk.focused()||/veut|demande|simulation/i.test(t))?offers.text(t):undefined;
+    if(negotiationTurn){
+      desk.pause();
+      memory.clear();
+      if('question'in negotiationTurn)return localAnswer({text:negotiationTurn.question});
+    }
+    if(!files.length&&!current&&!negotiationTurn){
+      if(eligible&&/^oublie (?:ma |la |notre )?(?:dernière )?simulation[.!?]*$/i.test(t)){
+        offers.clear();memory.clear();return localAnswer({text:'Simulation oubliée.'});
+      }
+      if(eligible&&/^oublie (?:le |mon )?contexte[.!?]*$/i.test(t)){
+        offers.clear();memory.clear();saved.cash.put();saved.topic.put();conversation.current=emptyConversation();
+        context.current={};desk.pause();
+        return localAnswer({text:'Contexte de consultation, simulation et comptage effacés. Les brouillons et notes restent disponibles.'});
+      }
+      if(cashResume)return localAnswer({text:'Aucun comptage récent dans cet onglet. Dis « clôture de caisse » pour commencer.'});
+      const result=desk.turn(t);
+      if(result)return localAnswer(result);
+    }
+    const focus = eligible && !current
+      ? focusedTurn(t,saved.topic.get()??emptyConversation()) : null;
     const note = !files.length && !current ? notebook(t,profile.id) : null;
     const greeting = !current && !files.length && /^(?:salut|bonjour|hey|oury|ouri|tu es là|tu m.entends|qui es[- ]tu)[?! .]*$/i.test(t);
     const brief = eligible && !current && priorityRequest(t);
     const more = eligible && !current && priorities.current.length>0 && /^(?:et )?(?:ensuite|après|la suite|continue|suivant|la suivante)[?!.]*$/i.test(t);
     if (!more) priorities.current=[];
     const shift = current?.request ?? (eligible ? shiftRequest(t,context.current.focus) : null);
-    const edit=eligible&&!current?revision(t,memory):undefined;
+    const edit=negotiationTurn&&'args' in negotiationTurn?negotiationTurn.args:eligible&&!current?revision(t,memory):undefined;
     const revised = eligible && context.current.sale ? followUp(t,context.current.sale) : null;
-    draft.current = undefined;
     context.current = {};
     const { query, intent, wolof } = understand(revised || t);
     const vocalHelp = byVoice && /^(?:oui|non|je confirme|confirme|valide|annuler?|ok)$/i.test(t) && !current;
@@ -241,11 +283,11 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       if (privateCheck) {
         const answer = (text: string) => setMessages(m => [...m, { role: 'model', privateCheck: true, text: wolof ? bilingual(text) : text }]);
         if (focus) {
-          conversation.current=recordConversation(t,conversation.current,focus);
+          remember(recordConversation(t,conversation.current,focus));
           return answer(await replyForTurn(focus,rpc,byDepot));
         }
         if (shift && shift.focus !== 'cloture')
-          conversation.current=recordConversation(t,conversation.current,{route:{kind:shift.focus,yesterday:shift.yesterday}});
+          remember(recordConversation(t,conversation.current,{route:{kind:shift.focus,yesterday:shift.yesterday}}));
         if (note) return answer(note);
         if(edit)return answer(await offer(edit,rpc,memory));
         if (greeting) return answer('Je suis OURY. Je t’écoute.' + (eligible?' Tu peux me dire « Fais-moi le point ».':''));
@@ -262,10 +304,15 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
         if (shift) {
           if (shift.focus === 'cloture') {
             const sheet = current ?? {request:shift,started:Date.now(),values:[]};
-            const step = countStep(sheet,current ? t : '');
-            draft.current = step.draft;
-            if (step.answer) return answer(step.answer);
-            return answer(await shiftReply(shift,rpc,sheet.started,step.count));
+            const correction=current&&countCorrection(sheet,t);
+            const step=countStep(correction||sheet,current&&!cashResume&&!correction?amountText:'');
+            if(step.answer){
+              saved.cash.put(step.draft);
+              return answer((correction?'Montant corrigé. ':'')+step.answer);
+            }
+            const report=await shiftReply(shift,rpc,sheet.started,step.count);
+            saved.cash.put();
+            return answer(report);
           }
           context.current.focus = shift.focus;
           return answer(await shiftReply(shift,rpc));
@@ -358,7 +405,6 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
   turn.current = text => { void send(text, [], true); };
   React.useLayoutEffect(() => {
     const session = new VoiceSession(window, (next,detail) => {
-      if (next === 'idle' && !detail && !session.manual) draft.current = undefined;
       setPhase(next);
       setCaption(detail);
     }, text => turn.current(text));
@@ -392,7 +438,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
 
     if(!busy && !preparing && !pending.length) {
       showPanel(true);
-      if(directAudio)live.start(prefs,memory);else voice.current?.start();
+      if(directAudio&&!saved.cash.get())live.start(prefs,memory,offers);else voice.current?.start();
     }
   };
 
@@ -463,7 +509,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       recognition.current=rec;setDictating(true);rec.start();
     }catch{recognition.current=null;setDictating(false);setIssue('Utilise la dictée du clavier sur ce navigateur.');}
   };
-  const locked=busy||listening||dictating||!!preparing||!!pending.length;
+  const locked=busy||desk.checking||listening||dictating||!!preparing||!!pending.length;
 
   return (
     <div className="hub-assistant h-full flex flex-col">
@@ -493,7 +539,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       {!landing && messages.length > 0 && (
         <div className="px-5 pt-3 flex justify-between">
           {!trial&&<button className="text-caption text-brand font-semibold" disabled={locked} onClick={home}>Accueil OURY</button>}
-          <button disabled={busy || preparing > 0} onClick={() => { if(!trial)home(); trial?.resetChat(); setActiveQuote(undefined); stop(); memory.clear(); conversation.current=emptyConversation(); sentFiles.current.clear(); setPending([]); setMessages(trial ? [{role:'model',text:'Tu veux préparer une facture ou récupérer un PDF ?'}] : []); setInput(''); }} className="text-caption text-brand font-semibold">Nouvelle conversation</button>
+          <button disabled={busy || preparing > 0} onClick={() => { if(!trial)home(); trial?.resetChat(); setActiveQuote(undefined); stop(); desk.pause(); conversation.current=saved.topic.get()??emptyConversation(); sentFiles.current.clear(); setPending([]); setMessages(trial ? [{role:'model',text:'Tu veux préparer une facture ou récupérer un PDF ?'}] : []); setInput(''); }} className="text-caption text-brand font-semibold">Nouvelle conversation</button>
         </div>
       )}
 
@@ -503,6 +549,13 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
             <OuryStart profile={profile} mode={mode} change={m=>{setMode(m);setIssue('');}}
               disabled={locked} ask={q=>void send(q)} study={t=>plan(t)} filename={sheet?.sheet.name}
               openFile={()=>pickSheet(stockQuestion(input)||'clean')} resume={messages.length&&!locked?showThread:undefined}/>}
+          {!trial&&mode==='live'&&profile.direction&&saved.cash.get()&&<div className="oury-drafts"><button disabled={locked} onClick={()=>void send('Reprends le comptage',[])}><RotateCcw size={15}/>Reprendre · Comptage de caisse</button></div>}
+          {!trial&&mode==='live'&&profile.direction&&offers.get()&&<div className="oury-drafts"><button disabled={locked} onClick={()=>void send('Reprends la simulation',[])}><RotateCcw size={15}/>Reprendre · Simulation · {offers.get()?.reference}</button></div>}
+          {!trial&&mode==='live'&&desk.rows.length>0&&<div className="oury-drafts">
+            {desk.rows.map(w=><button key={w.id} disabled={locked} onClick={()=>void send('Reprends '+titles[w.kind],[])}>
+              <RotateCcw size={15}/><span>Reprendre · {titles[w.kind]}{w.values.client||w.values.product?' · '+(w.values.client||w.values.product):''}</span>
+            </button>)}
+          </div>}
           {issue&&<p role="alert">{issue}</p>}
           {localStudy&&!!preparing&&<div className="reading" role="status">Lecture du fichier…</div>}
           <input hidden type="file" aria-label="Inventaire local" ref={inventory} accept=".csv,.tsv,.xls,.xlsx,.ods"
@@ -527,6 +580,13 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
                   </div>
                 )}
                 {m.role === 'user' ? m.text : <RichText text={m.text} />}
+                {m.work&&desk.rows.some(r=>r.id===m.work!.id)&&!messages.slice(i+1).some(row=>row.work?.id===m.work!.id)&&(
+                  <div className="oury-review">
+                    {!missing(m.work)&&<button disabled={locked||desk.checking} onClick={()=>void desk.review(m.work!)}>{desk.checking?'Vérification…':'Vérifier dans Opérations'}</button>}
+                    <button disabled={locked||desk.checking} onClick={()=>void send('Annule le brouillon de '+m.work!.kind,[])}>Abandonner</button>
+                    {desk.issue&&<p role="alert">{desk.issue}</p>}
+                  </div>
+                )}
                 {m.billing?.action && trial && (() => {
                   const p=m.billing.action;
                   return <section className="mt-2 border-t border-border-default pt-2 min-w-0" aria-label="Récapitulatif facture">

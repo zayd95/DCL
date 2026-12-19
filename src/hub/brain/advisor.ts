@@ -1,3 +1,4 @@
+import {numbers} from './spokenNumbers';
 import {summary,type Snapshot} from '../screens/repLedger';
 import {fmt} from '../pilot/decisions';
 import {runAgents} from './agents';
@@ -82,8 +83,8 @@ export async function direction(read:Read){
     (r.status==='fulfilled'?[r.value].flat().join(' ').slice(0,2200):'Indisponible, ne pas supposer zéro.')).join('\n');
 }
 
-// Cache only scenario inputs for this tab. Never cache account balances, audio or reports.
-export function scenarioMemory(id:string,storage:()=>Pick<Storage,'getItem'|'setItem'|'removeItem'>=()=>sessionStorage){
+// Cache only scenario inputs for the caller’s selected storage and lifetime. Never cache account balances, audio or reports.
+export function scenarioMemory(id:string,storage:()=>Pick<Storage,'getItem'|'setItem'|'removeItem'>=()=>sessionStorage,lifetime=30*60000){
   const key='oury.scenario.'+id;
   let latest:{deal:Deal;until:number}|undefined;
   function clear(){latest=undefined;try{storage().removeItem(key);}catch{/* private mode */}}
@@ -93,7 +94,7 @@ export function scenarioMemory(id:string,storage:()=>Pick<Storage,'getItem'|'set
     return latest.deal;
   }
   function save(deal:Deal){
-    latest={deal,until:Date.now()+30*60000};
+    latest={deal,until:Date.now()+lifetime};
     try{storage().setItem(key,JSON.stringify(latest));}catch{/* in memory only */}
   }
   return {get,save,clear};
@@ -102,7 +103,7 @@ export type Memory=ReturnType<typeof scenarioMemory>;
 export async function offer(args:Record<string,unknown>,read:Read,memory?:Memory){
   if(args.reprendre!==true)memory?.clear();
   const previous=args.reprendre===true?memory?.get():undefined;
-  if(args.reprendre===true&&!previous)return 'Aucune simulation récente dans cet onglet. Précise le commercial, la quantité et le prix.';
+  if(args.reprendre===true&&!previous)return 'Aucune simulation récente sur cet appareil. Précise le commercial, la quantité et le prix.';
   const name=args.reference??previous?.name;
   if(typeof name!=='string'||!clean(name)||name.length>90)return 'Quel commercial exactement ?';
   if(previous&&clean(name)!==clean(previous.name)){
@@ -134,7 +135,7 @@ export async function offer(args:Record<string,unknown>,read:Read,memory?:Memory
 
 export function revision(text:string,memory:Memory){
   if(!memory.get()||/\d[.,]\d|[-−+]\s*\d/.test(text))return;
-  const q=clean(text).replace('s il ','si il ').replace('s elle ','si elle ');
+  const q=numbers(clean(text)).replace(/^(?:non |corrige |en fait |finalement |plutot )+/, '').replace(/^(?:le )?prix (?:est )?/, 'a ').replace(/^(?:le )?versement /,'verse ').replace('s il ','si il ').replace('s elle ','si elle ');
   if(/^(?:reprends|recommence|rappelle moi) (?:la |ma |notre )?(?:derniere )?simulation$/.test(q))return {reprendre:true};
   const match=q.match(/^(?:et |plutot |finalement )?(?:si |pour )?(?:(?:il|elle) )?(verse|paie|paye|a)? ?(\d{1,3}(?: \d{3})+|\d+)(?: (cartons?|f|fcfa|francs cfa))?$/);
   if(!match)return;

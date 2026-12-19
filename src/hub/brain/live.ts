@@ -1,7 +1,8 @@
+import {spokenTurn} from './continuity';
 import {Experimental_AbstractRealtimeSession as Session, type Experimental_RealtimeState as State} from 'ai';
 import {gateway} from '@ai-sdk/gateway';
 import type {Preferences} from './oury';
-import {liveInstructions,toolsForVoice,dealTool,liveRead} from './liveTools';
+import {liveInstructions,toolsForVoice,dealTool,liveRead,workTool} from './liveTools';
 import type {Phase} from './voice';
 
 export function socketOptions(token:string){
@@ -12,20 +13,23 @@ export function socketOptions(token:string){
 }
 
 export function connectLive(opts:{
+  offers?:ReturnType<typeof import('./negotiation').negotiation>;
+  draft?:(text:string)=>string;
   memory:import('./advisor').Memory;setup:string;stream:MediaStream;prefs:Preferences;
   read:Parameters<typeof liveRead>[2];
   update:(phase:Phase,text:string)=>void;
   line:(role:'user'|'model',text:string)=>void;
   end:(failed:boolean)=>void;
 }){
-  let calculation='',turn=0;
+  const transcript=spokenTurn();
+  let calculation='',turn=0,drafted=-1,lastResult='';
   let ended=false,started=false,answer='',talking=false,responding=false;
   let idle:ReturnType<typeof setTimeout>;
   const timeout=setTimeout(()=>finish(false),280000);
   const reset=()=>{clearTimeout(idle);idle=setTimeout(()=>finish(false),90000);};
   function finish(failed:boolean){
     if(ended)return;
-    ended=true;
+    ended=true;transcript.stop();
     clearTimeout(timeout);clearTimeout(idle);
     opts.stream.getTracks().forEach(track=>track.stop());
     session.disconnect();
@@ -66,7 +70,27 @@ export function connectLive(opts:{
     onToolCall:async({toolCall})=>{
       if(ended)return;
       const current=turn;
-      const result=await liveRead(toolCall.toolName,toolCall.args,opts.read,{
+      if(toolCall.toolName===workTool.name){
+        const phrase=await transcript.read();
+        if(ended||turn!==current)return;
+        if(typeof phrase!=='string'||!phrase.trim()||phrase.length>450||turn===0)return 'Précise la demande.';
+        if(drafted!==current){
+          drafted=current;
+          lastResult=opts.draft?.(phrase)||'Précise le type de brouillon et la valeur à changer.';
+          calculation=lastResult;
+          opts.update('waiting',calculation);
+        }
+        return lastResult;
+      }
+      const attempt=toolCall.toolName===dealTool.name&&toolCall.args&&typeof toolCall.args==='object'?opts.offers?.spoken(toolCall.args as Record<string,unknown>):undefined;
+      if(attempt&&'question' in attempt){
+        if(opts.offers?.get())opts.memory.clear();
+        calculation=attempt.question;
+        opts.line('model',calculation);
+        opts.update('waiting',calculation);
+        return calculation;
+      }
+      const result=await liveRead(toolCall.toolName,attempt&&'args'in attempt?attempt.args:toolCall.args,opts.read,{
         get:opts.memory.get,
         save:deal=>{if(!ended&&current===turn)opts.memory.save(deal);},
         clear:opts.memory.clear,
@@ -83,9 +107,11 @@ export function connectLive(opts:{
     onEvent:e=>{
       if(ended)return;
       switch(e.type){
-        case 'speech-started':turn++;calculation='';answer='';reset();opts.update('listening','');break;
-        case 'speech-stopped':reset();opts.update('waiting','');break;
+        case 'speech-started':transcript.start(e.itemId);turn++;calculation='';answer='';reset();opts.update('listening','');break;
+        case 'audio-committed':transcript.bind(e.itemId);break;
+        case 'speech-stopped':transcript.bind(e.itemId);reset();opts.update('waiting','');break;
         case 'input-transcription-completed':
+          transcript.complete(e.itemId,e.transcript);
           if(e.transcript)opts.line('user',e.transcript);
           if(/^(?:(?:oury|ouri)[, ]+)?(?:stop|arrête le micro|fin de conversation|doy na)[.!? ]*$/i.test(e.transcript.trim()))finish(false);
           break;

@@ -1,3 +1,4 @@
+import {workspace,workScope} from '../brain/work';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ChevronRight, Camera } from 'lucide-react';
 import { Receive, Invoice, Transfer, Cash, Inventory, RoomExit, Rental, Relocate, AddClient, EditMark, type HubIcon } from '../icons';
@@ -139,7 +140,11 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
   const n = (s?: string) => (s ? Number(s.replace(',', '.')) : undefined);
   const int = (s?: string) => (s ? Math.round(Number(s.replace(/\s/g, ''))) : undefined);
 
+  const desk=workspace(workScope(profile));
+  const currentDraft=()=>!v.ouryWork||desk.list().some(w=>w.id===v.ouryWork && w.kind===form);
+  const finishDraft=()=>{if(v.ouryWork)desk.remove(v.ouryWork);};
   const submit = async () => {
+    if(!currentDraft()){setError('Brouillon remplacé ou expiré. Reviens dans OURY.');return;}
     setBusy(true); setError(null);
     try {
       let msg = '';
@@ -224,7 +229,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
           break;
         }
       }
-      setDone(msg); setForm(null); reloadRooms(); loadDay();
+      finishDraft(); setDone(msg); setForm(null); reloadRooms(); loadDay();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -361,8 +366,9 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
       {docPicker.element}
       <Sheet open={form !== null} title={title} onClose={() => setForm(null)}>
         {form === 'vente' && (
-          <InvoiceForm profile={profile} initialClient={v.client}
-            onDone={(r) => { setForm(null); setDone(`Facture ${r.invoice_number} créée : ${fcfa(r.total_xof)}. Retrouvez-la dans Créances › Factures.`); loadDay(); }} />
+          <InvoiceForm key={v.ouryWork} profile={profile} initialClient={v.client}
+            initial={v.ouryWork?v:undefined} currentDraft={currentDraft}
+            onDone={(r) => { finishDraft(); setForm(null); setDone(`Facture ${r.invoice_number} créée : ${fcfa(r.total_xof)}. Retrouvez-la dans Créances › Factures.`); loadDay(); }} />
         )}
 
         {form === 'reception' && <>
@@ -382,7 +388,8 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
           </div>
           <Field label="Date d’expiration"><Input type="date" value={v.expiry ?? ''} onChange={set('expiry')} /></Field>
           <Field label="Marchandise d’un locataire (optionnel)"><Select options={clientOpts} value={v.owner ?? ''} onChange={set('owner')} /></Field>
-          <Field label="Chambre froide"><Select options={receptionRooms} value={v.room ?? ''} onChange={set('room')} /></Field>
+          {v.ouryWork&&<Field label="Dépôt"><Select options={depotOpts} value={v.depot} onChange={e=>setV({...v,depot:e.target.value,room:''})}/></Field>}
+          <Field label="Chambre froide"><Select options={v.ouryWork?receptionRooms.filter(opt=>rooms.some(r=>r.room_id===opt.value&&r.depot_code===v.depot)):receptionRooms} value={v.room ?? ''} onChange={set('room')} /></Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Coût unitaire"><Input inputMode="decimal" value={v.cost ?? ''} onChange={set('cost')} /></Field>
             <Field label="Devise"><Select options={[{ value: 'XOF', label: 'FCFA' }, { value: 'EUR', label: 'EUR' }, { value: 'USD', label: 'USD' }]}
@@ -494,7 +501,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
 
         {form !== 'vente' && <>
           <ErrorNote error={error} />
-          <Button className="w-full" disabled={busy || !ready(form, v)} onClick={submit}>{busy ? '…' : 'Valider'}</Button>
+          <Button className="w-full" disabled={busy || !ready(form, v) || !!v.ouryWork && form==='reception' && !v.depot} onClick={submit}>{busy ? '…' : 'Valider'}</Button>
         </>}
       </Sheet>
     </Screen>

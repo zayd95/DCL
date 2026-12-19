@@ -23,7 +23,8 @@ export const waNumber = (phone: string) => {
 };
 
 /** Nouvelle facture : plusieurs produits, contrôle en direct du stock, du prix de revient, de la marge et du crédit. */
-export function InvoiceForm({ profile, initialClient, onDone }: {
+export function InvoiceForm({ profile, initialClient, initial, currentDraft, onDone }: {
+  initial?: Record<string,string>; currentDraft?:()=>boolean;
   profile: Profile; initialClient?: string; onDone: (r: { invoice_id: string; invoice_number: string; total_xof: number }) => void;
 }) {
   const finance = canSeeFinance(profile.role);
@@ -32,8 +33,8 @@ export function InvoiceForm({ profile, initialClient, onDone }: {
   const [clients, setClients] = useState<{ name: string }[]>([]);
   const [depots, setDepots] = useState<{ code: string; name: string }[]>([]);
   const [client, setClient] = useState(initialClient ?? '');
-  const [depot, setDepot] = useState('');
-  const [lines, setLines] = useState<Line[]>([{ product: '', qty: '', price: '' }]);
+  const [depot, setDepot] = useState(initial?.depot??'');
+  const [lines, setLines] = useState<Line[]>([{ product: initial?.product??'', qty: initial?.qty??'', price: initial?.price??'' }]);
   const [dueDays, setDueDays] = useState('');
   const [notes, setNotes] = useState('');
   const [force, setForce] = useState(false);
@@ -70,6 +71,7 @@ export function InvoiceForm({ profile, initialClient, onDone }: {
   const blocked = !!quote && !quote.ok;
 
   const submit = async () => {
+    if(currentDraft&&!currentDraft()){setError('Brouillon remplacé ou expiré. Reviens dans OURY.');return;}
     setBusy(true); setError(null);
     try {
       const r = await rpc<{ invoice_id: string; invoice_number: string; total_xof: number }>('create_sale', {
@@ -129,7 +131,7 @@ export function InvoiceForm({ profile, initialClient, onDone }: {
       </button>
 
       <div className="grid grid-cols-2 gap-3">
-        {depots.length > 1 && <Field label="Entrepôt (optionnel)"><Select options={depots.map((d) => ({ value: d.code, label: d.name }))} value={depot} onChange={(e) => setDepot(e.target.value)} /></Field>}
+        {(initial||depots.length > 1) && <Field label="Entrepôt (optionnel)"><Select options={depots.map((d) => ({ value: d.code, label: d.name }))} value={depot} onChange={(e) => setDepot(e.target.value)} /></Field>}
         <Field label="Paiement à (jours)"><Input inputMode="numeric" value={dueDays} onChange={(e) => setDueDays(e.target.value)} placeholder={String(quote?.terms_days ?? 0)} /></Field>
       </div>
       <Field label="Note sur la facture"><Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Bon de commande n°…" /></Field>

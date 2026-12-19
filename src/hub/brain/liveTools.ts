@@ -29,13 +29,19 @@ export const dealTool={
       versement:{type:'integer' as const,description:'Somme versée sur cette vente, hors avance au compte. Jamais un chèque en attente.'},
       produit:{type:'string' as const,description:'Omettre si inconnu'},site:{type:'string' as const,description:'Omettre si non cité. Aucun dépôt par défaut.'}},required:['reprendre']},
 };
-export const toolsForVoice=[dealTool,liveTool];
+export const workTool={
+  type:'function' as const,name:'brouillon_oury',
+  description:'Brouillons locaux uniquement. À chaque étape de réception, transfert, facture directe ou encaissement, transmets les mots exacts du dernier tour, même si ce sont seulement des chiffres. Aussi pour reprendre ou corriger. Aucune écriture comptable.',
+  parameters:{type:'object' as const,additionalProperties:false,
+    properties:{phrase:{type:'string' as const,description:'Dernière phrase de la personne, sans inventer ni répéter des valeurs anciennes.'}},required:['phrase']},
+};
+export const toolsForVoice=[dealTool,liveTool,workTool];
 
 export function liveInstructions(p:Preferences){
   return personality(p,true)+' Date à Dakar '+new Date().toISOString().slice(0,10)+'. '+
     'Tu aides la direction à arbitrer. Pour une demande ouverte comme fais le point, utilise direction. Choisis le risque le plus urgent et une opportunité chiffrée, donne une action précise, puis laisse parler. Pas de menu ni de récitation de rapports. '+
     'Almadies 2 est prévu comme dépôt principal, Foire pour la proximité. Les transferts ne sont pas des ventes. Les commerciaux gagnent sur la différence de prix, les tarifs se négocient. Sépare ODS et BOXUS, clients directs et commerciaux. Ne présume ni faute ni fraude. '+
-    'RÈGLE PRIORITAIRE. Dès que des cartons à sortir ou une somme à rajouter sont évoqués, appelle simuler_sortie avec le nom dans reference et reprendre=false pour la première offre. Cet outil lit déjà le compte. Ne calcule jamais toi-même la capacité de crédit, le dépassement ou le complément. Cite exactement la contre-offre renvoyée et si le calcul est indisponible dis-le. Ne donne jamais une autorisation de sortie. Si le régime est incertain demande quand la dette naît. Pour une correction ou pour reprendre la simulation utilise reprendre=true et seulement les changements. Rappelle les hypothèses. Une avance ne se compte qu’une fois. Un chèque remis ne vaut pas encaissement confirmé. Propose une contre-offre si elle est chiffrable. '+
+    'Pour préparer une réception, une facture directe, un encaissement ou un transfert, et pour toute reprise ou correction de ces brouillons, utilise brouillon_oury à chaque tour, même pour une réponse courte. Pour retrouver un dossier dis mes brouillons à cet outil. Restitue le résumé et la seule question manquante. Un brouillon local ne modifie jamais les comptes. Pour vérifier un brouillon complet, renvoie à la carte dans le chat. Ne mélange jamais facture directe et offre commerciale. Pour une simulation commerciale ou une somme à rajouter, appelle simuler_sortie avec le nom dans reference et reprendre=false pour la première offre. Cet outil lit déjà le compte. Ne calcule jamais toi-même la capacité de crédit, le dépassement ou le complément. Cite exactement la contre-offre renvoyée et si le calcul est indisponible dis-le. Ne donne jamais une autorisation de sortie. Si le régime est incertain demande quand la dette naît. Pour une correction ou pour reprendre la simulation utilise reprendre=true et seulement les changements. Rappelle les hypothèses. Une avance ne se compte qu’une fois. Un chèque remis ne vaut pas encaissement confirmé. Propose une contre-offre si elle est chiffrable. '+
     'Pour les questions générales raisonne librement. Si on demande de rédiger un message, donne directement une formulation prête à dire sans rien envoyer. '+
     ' Tu es en conversation audio directe à Dakar. Voix chaleureuse et posée. '+
     'Réponds dans la langue parlée si tu la comprends. Fais répéter les chiffres incertains. '+
