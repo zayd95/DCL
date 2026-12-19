@@ -8,8 +8,11 @@ const env: Record<string, string | undefined> = (import.meta as any).env ?? {};
 export const SUPABASE_URL = env.VITE_SUPABASE_URL || 'https://upvxglsoscvqtkdfekpi.supabase.co';
 const SUPABASE_KEY = env.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_BG7V4BDEqWZ-p0cXunFZ1w_MKlAqIKU';
 
-export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
-  auth: { persistSession: true, autoRefreshToken: true },
+declare const __OURY_INVOICE_PREVIEW__: boolean;
+const isolatedInvoiceTrial = typeof __OURY_INVOICE_PREVIEW__ !== 'undefined' && __OURY_INVOICE_PREVIEW__ &&
+  typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('oury-factures');
+export const supabase = createClient(isolatedInvoiceTrial ? 'https://depotek-invoice-test.invalid' : SUPABASE_URL, SUPABASE_KEY, {
+  auth: { persistSession: !isolatedInvoiceTrial, autoRefreshToken: !isolatedInvoiceTrial, detectSessionInUrl: !isolatedInvoiceTrial },
 });
 
 export type Role = 'magasinier' | 'manager' | 'cfo' | 'admin';

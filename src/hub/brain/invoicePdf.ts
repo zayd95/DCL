@@ -1,0 +1,32 @@
+import type { Bill } from './invoiceTrial';
+export async function invoicePdf(b:Bill,label:string){
+  const {jsPDF}=await import('jspdf');
+  const pdf = new jsPDF({compress:true});
+  const money=(n:number)=>new Intl.NumberFormat('fr-FR').format(n).replace(/[\u00a0\u202f]/g,' ');
+  const navy='#122543', pale='#eef2f7';
+  pdf.setProperties({title:b.number, subject:'Exemple fictif - document non valable'});
+  pdf.setFillColor(navy);pdf.roundedRect(18,18,15,15,3,3,'F');
+  pdf.setTextColor('#ffffff');pdf.setFont('helvetica','bold');pdf.setFontSize(12);pdf.text('AD',25.5,27.5,{align:'center'});
+  pdf.setTextColor(navy);pdf.setFontSize(17);pdf.text('Atelier Démo SARL',39,26);
+  pdf.setFont('helvetica','normal');pdf.setFontSize(10);pdf.text('Entreprise fictive · Dakar',39,32);
+  pdf.setFont('helvetica','bold');pdf.setFontSize(27);pdf.text('Facture',18,57);
+  pdf.setFontSize(12);pdf.text(b.number,18,65);pdf.text(b.date,192,65,{align:'right'});
+  pdf.setFillColor(pale);pdf.roundedRect(18,74,174,31,3,3,'F');
+  pdf.setFontSize(9);pdf.text('CLIENT',23,81);pdf.text('STATUT',146,81);
+  pdf.setFontSize(11);pdf.text(pdf.splitTextToSize(b.buyer.name,110).slice(0,2),23,87);
+  pdf.setFont('helvetica','normal');pdf.text('À payer',146,87);
+  pdf.setFontSize(9);if(b.buyer.phone)pdf.text(b.buyer.phone,23,96);
+  if(b.buyer.address)pdf.text(pdf.splitTextToSize(b.buyer.address,108).slice(0,1),23,101);
+  pdf.setFillColor(navy);pdf.rect(18,115,174,9,'F');
+  pdf.setTextColor('#ffffff');pdf.setFontSize(9);pdf.setFont('helvetica','bold');
+  pdf.text('Produit',23,121); pdf.text('Quantité',109,121,{align:'right'});
+  pdf.text('Prix unitaire',148,121,{align:'right'});pdf.text('Montant',187,121,{align:'right'});
+  pdf.setTextColor(navy);pdf.setFont('helvetica','normal');pdf.setFontSize(10);
+  pdf.text(pdf.splitTextToSize(label,64),23,132);pdf.text(`${b.qty} ${b.unit}`,109,132,{align:'right'});
+  pdf.text(money(b.price),148,132,{align:'right'});pdf.text(money(b.total),187,132,{align:'right'});
+  pdf.setDrawColor('#cad4e2');pdf.line(18,143,192,143);
+  pdf.setFont('helvetica','bold');pdf.setFontSize(15);pdf.text('Total à payer',23,155);
+  pdf.text(money(b.total)+' FCFA',187,155,{align:'right'});
+  pdf.setFontSize(10);pdf.text('DÉMONSTRATION  /  DOCUMENT NON VALABLE',105,275,{align:'center'});
+  return pdf.output('blob');
+}

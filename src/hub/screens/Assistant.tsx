@@ -21,9 +21,11 @@ import { fcfa, useDocPicker } from '../ui';
 import { commercialReply, salesQuestion } from '../pilot/commercial';
 import { asksAudit, audit, compareFiles } from '../pilot/chatControl';
 import { cx as cn } from '../cx';
+import { amount, createInvoiceTrial, trialExample, trialNumber, type BillingTurn } from '../brain/invoiceTrial';
+import { invoicePdf } from '../brain/invoicePdf';
 
 type FileMeta = Pick<Attachment, 'name' | 'kind' | 'preview'>;
-type Msg = { privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
+type Msg = { billing?: BillingTurn; privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
 
 // Phrases modèles : elles remplissent la zone de saisie, il suffit d'ajuster et d'envoyer
 const TEMPLATES = [
@@ -39,9 +41,9 @@ interface Welcome { sales: string; sub: string; expiring: number; overdue: numbe
 
 
 
-export function Assistant({ profile, openTasks = 0, startVoice, direct=false, active=true, onExit }: {
+export function Assistant({ profile, openTasks = 0, startVoice, direct=false, active=true, onExit, invoiceTrial=false }: {
   profile: Profile; openTasks?: number; startVoice?:React.MutableRefObject<(()=>void)|null>;
-  direct?:boolean; active?:boolean; onExit?:()=>void;
+  direct?:boolean; active?:boolean; onExit?:()=>void; invoiceTrial?:boolean;
 }) {
   const memory=React.useMemo(()=>scenarioMemory(profile.id),[profile.id]);
   const prefsKey = 'oury.preferences.' + profile.id;
@@ -60,8 +62,12 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
     try { localStorage.setItem(prefsKey, JSON.stringify(next)); } catch { setCaption('Réglages temporaires.'); }
   };
   const priorities = useRef<string[]>([]);
+  const trial = React.useMemo(() => invoiceTrial ? createInvoiceTrial() : null,[invoiceTrial]);
+  const [activeQuote,setActiveQuote]=useState<number>();
+  const addBilling=(billing:BillingTurn)=>setMessages(m=>[...m,{role:'model',text:billing.text,billing}]);
   const STORAGE_KEY = 'depotek.assistant.history';
   const [messages, setMessages] = useState<Msg[]>(() => {
+    if(invoiceTrial)return [{role:'model',text:'Je peux préparer une facture ou te rendre son PDF. Tout ce que tu fais ici reste fictif.'}];
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch { return []; }
   });
   const [input, setInput] = useState('');
@@ -99,7 +105,7 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
 
   // Petit tableau de bord d'accueil
   useEffect(() => {
-    if (messages.length) return;
+    if (invoiceTrial || messages.length) return;
     (async () => {
       try {
         const [day, exp, brief] = await Promise.all([
@@ -117,7 +123,7 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
         });
       } catch { /* l'accueil reste simple */ }
     })();
-  }, [messages.length, finance]);
+  }, [messages.length, finance, invoiceTrial]);
 
   // Pièces jointes : préparées tout de suite (photo réduite, Excel → tableau), envoyées avec le message
   const [pending, setPending] = useState<Attachment[]>([]);
@@ -146,9 +152,9 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
   const picker = useDocPicker((f) => void addFile(f), { multiple: true, accept: 'image/*,application/pdf,.csv,.txt,.xlsx,.xls,.ods' });
 
   useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(messages.filter(m=>!m.privateCheck).slice(-40).map((m) => (m.files ? { ...m, files: m.files.map(({ name, kind }) => ({ name, kind })) } : m)))); } catch { /* stockage indisponible */ }
+    if (!invoiceTrial) try { localStorage.setItem(STORAGE_KEY, JSON.stringify(messages.filter(m=>!m.privateCheck).slice(-40).map((m) => (m.files ? { ...m, files: m.files.map(({ name, kind }) => ({ name, kind })) } : m)))); } catch { /* stockage indisponible */ }
     if (messages.length) endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  }, [messages, invoiceTrial]);
 
   const call = async (body: Record<string, unknown>) => {
     // Scanned PDFs may take longer than text requests.
@@ -181,6 +187,13 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
     const original = (byVoice ? text.trim().replace(/[.?!]+$/, '') : text.trim()) || (files.length ? (files.length > 1 ? 'Analyse ces documents.' : 'Analyse ce document.') : '');
     const t = !files.length ? address(original) || original : original;
     if (!t || busy || preparing) { if (byVoice) stop(); return; }
+    if(trial){
+      setMessages(m=>[...m,{role:'user',text:t}]);setInput('');
+      const billing=trial.turn(t);
+      setActiveQuote(trial.currentQuote());
+      addBilling(billing);
+      return;
+    }
     if (files.length > 10) {
       setMessages(m => [...m, {role:'model', text:'Envoie dix documents maximum par message.'}]);
       return;
@@ -450,7 +463,7 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
         toggle={listen}/>}
       {messages.length > 0 && (
         <div className="px-5 pt-3 flex justify-end">
-          <button disabled={busy || preparing > 0} onClick={() => { stop(); memory.clear(); conversation.current=emptyConversation(); sentFiles.current.clear(); setPending([]); setMessages([]); setInput(''); }} className="text-caption text-brand font-semibold">Nouvelle conversation</button>
+          <button disabled={busy || preparing > 0} onClick={() => { trial?.resetChat(); setActiveQuote(undefined); stop(); memory.clear(); conversation.current=emptyConversation(); sentFiles.current.clear(); setPending([]); setMessages(trial ? [{role:'model',text:'Tu veux préparer une facture ou récupérer un PDF ?'}] : []); setInput(''); }} className="text-caption text-brand font-semibold">Nouvelle conversation</button>
         </div>
       )}
 
@@ -543,6 +556,21 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
                   </div>
                 )}
                 {m.role === 'user' ? m.text : <RichText text={m.text} />}
+                {m.billing?.action && trial && (() => {
+                  const p=m.billing.action;
+                  return <section className="mt-2 border-t border-border-default pt-2 min-w-0" aria-label="Récapitulatif facture">
+                    <p className="font-semibold">{p.buyer.name} {p.create && <small className="font-normal text-text-secondary">· nouveau client</small>}</p>
+                    {(p.buyer.phone || p.buyer.address) && <p className="text-caption text-text-secondary">{[p.buyer.phone,p.buyer.address].filter(Boolean).join(' · ')}</p>}
+                    <p>{p.sale.qty} {p.sale.unit} · {trial.label(p.sale.product)}</p>
+                    <p className="text-caption text-text-secondary">{amount(p.sale.price)} l’unité · FOIRE · Stock {p.before} → {p.before-p.sale.qty}</p>
+                    <p className="my-1 font-bold">{amount(p.sale.qty*p.sale.price)}</p>
+                    {activeQuote===p.id && <div className="flex gap-2 mt-2">
+                      <button className="rounded-xl bg-brand text-white px-3 py-2 font-semibold" onClick={()=>{setActiveQuote(undefined);addBilling(trial.decide(p.id,true));}}>Émettre</button>
+                      <button className="rounded-xl bg-surface-subtle px-3 py-2" onClick={()=>{setActiveQuote(undefined);addBilling(trial.decide(p.id,false));}}>Annuler</button>
+                    </div>}
+                  </section>;
+                })()}
+                {m.billing?.bill && trial && <InvoiceDownload bill={m.billing.bill} label={trial.label(m.billing.bill.product)} />}
                 {m.action && !m.action.state && (
                   <div className="flex gap-2 mt-3">
                     <button onClick={() => decide(i, 'confirm')} disabled={busy}
@@ -583,7 +611,11 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
       </div>
 
       {picker.element}
-      {messages.length > 0 && !listening && !busy && !pending.length && !preparing && (
+      {trial && messages.length <= 1 && <div className="flex flex-wrap gap-2 px-4 pb-2">
+        <button className="rounded-full bg-surface-card border border-border-default px-3 py-1.5 text-caption" onClick={()=>send(trialExample)}>Essayer avec un nouveau client</button>
+        <button className="rounded-full bg-surface-card border border-border-default px-3 py-1.5 text-caption" onClick={()=>send('PDF '+trialNumber)}>Récupérer un PDF existant</button>
+      </div>}
+      {!trial && messages.length > 0 && !listening && !busy && !pending.length && !preparing && (
         <div className="flex gap-2 overflow-x-auto px-3 pb-2 no-scrollbar">
           {quick.map((q) => (
             <button key={q} disabled={!!pending.length || !!preparing} onClick={() => send(q)}
@@ -592,7 +624,7 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
         </div>
       )}
       <form onSubmit={(e) => { e.preventDefault(); send(input); }}
-        className="px-3 pt-2 pb-[max(96px,calc(76px+env(safe-area-inset-bottom)))]">
+        className={trial ? "px-3 pt-2 pb-[max(12px,env(safe-area-inset-bottom))]" : "px-3 pt-2 pb-[max(96px,calc(76px+env(safe-area-inset-bottom)))]"}>
         {(listening || caption) && <p role="status" className="px-3 pb-2 text-caption text-text-secondary line-clamp-2">
           {phase === 'waiting' ? 'Je prépare la réponse…' : phase === 'speaking' ? 'Réponse vocale · carré pour arrêter' :
             caption || 'Je t’écoute · dis « stop » pour quitter'}
@@ -618,14 +650,14 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
         )}
         <div className={cn('flex items-end gap-1 rounded-[24px] border bg-surface-card pl-1.5 pr-1.5 py-1.5 transition-colors',
           listening ? 'border-status-danger' : 'border-border-strong focus-within:border-brand')}>
-          <button type="button" disabled={listening} onClick={picker.open} aria-label="Joindre une photo ou des fichiers"
+          {!trial && <button type="button" disabled={listening} onClick={picker.open} aria-label="Joindre une photo ou des fichiers"
             className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 text-text-secondary active:bg-surface-subtle">
             <Camera size={20} />
-          </button>
+          </button>}
           <textarea ref={inputRef} readOnly={listening} value={input} rows={1}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); send(input); } }}
-            placeholder={listening ? 'Conversation vocale' : pending.length ? (profile.direction ? 'Analyse auto ou « Contrôle dossier »' : 'Analyse auto ou « OCR » en local') : profile.direction ? 'Essayez « Simulations »…' : 'Message à DEPOTEK'}
+            placeholder={trial ? "Écris à OURY…" : listening ? 'Conversation vocale' : pending.length ? (profile.direction ? 'Analyse auto ou « Contrôle dossier »' : 'Analyse auto ou « OCR » en local') : profile.direction ? 'Essayez « Simulations »…' : 'Message à DEPOTEK'}
             enterKeyHint="send"
             className="flex-1 min-w-0 resize-none bg-transparent px-1.5 py-[7px] text-[16px] leading-[22px] text-text-primary placeholder:text-text-muted focus:outline-none" />
           {(input.trim() || pending.length > 0) && !listening ? (
@@ -633,7 +665,7 @@ export function Assistant({ profile, openTasks = 0, startVoice, direct=false, ac
               className="w-9 h-9 rounded-full bg-brand text-white flex items-center justify-center shrink-0 disabled:opacity-40">
               <ArrowUp size={20} strokeWidth={2.5} />
             </button>
-          ) : (
+          ) : !trial && (
             <button type="button" onClick={listen} disabled={!listening && (busy || !!preparing)}
               aria-label={listening ? 'Arrêter la conversation vocale' : 'Démarrer la conversation vocale avec envoi et lecture automatiques'}
               aria-pressed={listening}
@@ -670,4 +702,22 @@ function RichText({ text }: { text: string }) {
       })}
     </div>
   );
+}
+
+function InvoiceDownload({bill,label}:{bill:NonNullable<BillingTurn['bill']>;label:string}){
+  const [url,setUrl]=useState('');
+  const [failed,setFailed]=useState(false);
+  const [attempt,setAttempt]=useState(0);
+  useEffect(()=>{
+    let live=true;let objectUrl='';
+    setFailed(false);
+    void invoicePdf(bill,label).then(blob=>{
+      if(live){objectUrl=URL.createObjectURL(blob);setUrl(objectUrl);}
+    }).catch(()=>{if(live)setFailed(true);});
+    return ()=>{live=false;if(objectUrl)URL.revokeObjectURL(objectUrl);};
+  },[bill,label,attempt]);
+  if(failed)return <button className="mt-2 underline" onClick={()=>setAttempt(n=>n+1)}>PDF indisponible · Réessayer</button>;
+  return <div className="mt-2">{url
+    ? <a className="inline-flex rounded-xl bg-brand text-white px-3 py-2 font-semibold" href={url} download={bill.number+'.pdf'}>Télécharger le PDF</a>
+    : <span className="text-caption text-text-secondary" role="status">Préparation du PDF…</span>}</div>;
 }

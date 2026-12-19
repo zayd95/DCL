@@ -180,3 +180,20 @@ avec ses propres lectures. Une référence inventée est rejetée. La route
 exige le rôle direction, reste limitée à cette préversion et n'écrit rien.
 Une limite de temps et un repli conservent l'assistant existant.
 La carte facture et la validation vocale réelle restent des chantiers distincts.
+
+### Essai privé : factures dans OURY
+La branche `codex/oury-factures` expose `?oury-factures` sur son déploiement
+Vercel Preview. C'est le composant de conversation natif OURY, avec un
+adaptateur de facturation fictif en mémoire : aucun client, stock ni document
+de production n'est lu ou écrit. La route force aussi un endpoint Supabase
+non routable et désactive la reprise de session. L'essai repart de zéro au
+rechargement. Pour l'ouvrir en local : `npm run dev` puis `/?oury-factures`.
+
+Essayez « Facture 100 cartons de viande hachée à Babacar au prix habituel »,
+puis « Oui, 77 123 45 67, adresse : Dakar ». L'unique bouton Émettre simule
+ensemble la création du client et de la facture. « Je veux le PDF » renvoie
+le document exact sans mouvement, comme « PDF DEMO-2026-00012 ». Le PDF
+porte un logo fictif et la mention Document non valable. Les règles de
+validation et les fichiers de production n'ont pas été modifiés. Le passage
+au stockage réel nécessitera une émission atomique sous les rôles existants,
+avec idempotence, rapprochement des factures et identité émetteur vérifiée.
