@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { ChevronLeft, X, Play } from 'lucide-react';
+import { ChevronLeft, X, Play, Settings2, Wallet, Monitor } from 'lucide-react';
 import { HomeMark, Parcel, Ledger, Transfer } from './icons';
 import { DEMO_STEPS } from './demo';
 import { NavContext, type OpForm, type PendingOp, type SettingsPanel } from './nav';
@@ -14,13 +14,23 @@ import { Receivables } from './screens/Receivables';
 import { Operations } from './screens/Operations';
 import { Settings } from './screens/Settings';
 import './theme.css';
+import './office/office.css';
+import { CashDesk } from './office/CashDesk';
 
-type Tab = 'accueil' | 'stock' | 'operations' | 'creances';
+type Tab = 'accueil' | 'stock' | 'operations' | 'creances' | 'caisse';
+const OFFICE_QUERY = '(min-width: 1024px)';
 
 export default function HubApp() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [tab, setTab] = useState<Tab>('accueil');
+  const [desktop, setDesktop] = useState(() => window.matchMedia(OFFICE_QUERY).matches);
+  useEffect(() => {
+    const query = window.matchMedia(OFFICE_QUERY);
+    const update = () => { setDesktop(query.matches); if (!query.matches) setTab(t => t === 'caisse' ? 'accueil' : t); };
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
   const [homeTap, tapHome] = useState(0);
   const [openTasks, setOpenTasks] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -60,6 +70,10 @@ export default function HubApp() {
   }, []);
 
   useEffect(() => {
+    setTab('accueil');setPendingOp(null);setSettingsOpen(false);setOpenTasks(0);tapHome(0);
+  }, [session?.user.id]);
+
+  useEffect(() => {
     if (!session) { setProfile(null); return; }
     setLoadError(null);
     let cancelled=false;
@@ -76,7 +90,7 @@ export default function HubApp() {
   const reloadProfile = () => setRetry((n) => n + 1);
 
   const signOut = async () => {
-    try { localStorage.removeItem('depotek.assistant.history'); } catch { /* ignore */ }
+    try { localStorage.removeItem('depotek.assistant.history'); if (profile) localStorage.removeItem('depotek.assistant.history.' + profile.id); } catch { /* ignore */ }
     await supabase.auth.signOut();
   };
 
@@ -115,23 +129,40 @@ export default function HubApp() {
 
   const finance = canSeeFinance(profile.role);
   const tabs: { id: Tab; label: string; icon: React.ReactNode; show: boolean }[] = [
-    { id: 'accueil', label: 'Accueil', icon: <HomeMark size={23} />, show: true },
+    { id: 'accueil', label: 'OURY', icon: <HomeMark size={23} />, show: true },
     { id: 'stock', label: 'Stock', icon: <Parcel size={23} />, show: true },
     { id: 'operations', label: 'Opérations', icon: <Transfer size={23} />, show: true },
     { id: 'creances', label: 'Créances', icon: <Ledger size={23} />, show: finance },
   ];
 
+  const navigate = (next: Tab) => {
+    if (next === 'accueil') tapHome(n => n + 1);
+    setPendingOp(null); setTab(next); setSettingsOpen(false);
+  };
+
   return (
     <NavContext.Provider value={{ openOp, openSettings }}>
-    <div className="hub-shell hub-stage fixed inset-0 flex justify-center">
-      <div className="relative w-full max-w-[480px] h-full overflow-hidden">
+    <div className={cn('hub-shell hub-stage fixed inset-0 flex justify-center', desktop && 'office-shell')}>
+      {desktop && <aside className="office-rail">
+        <div className="office-brand"><span><Parcel size={20} /></span><div><b>Depotek</b><small>OURY DIALLO SARL</small></div></div>
+        <span className="office-eyebrow"><Monitor size={14} /> POSTE DE BUREAU</span>
+        <nav aria-label="Navigation bureau">
+          {tabs.filter(t => t.show).map(t => <button key={t.id} aria-current={tab === t.id ? 'page' : undefined} onClick={() => navigate(t.id)}>
+            {t.icon}<span>{t.label}</span>
+          </button>)}
+          {finance && <button aria-current={tab === 'caisse' ? 'page' : undefined} onClick={() => navigate('caisse')}><Wallet size={22} /><span>Contrôle de caisse</span></button>}
+        </nav>
+        <button className="office-settings-link" onClick={() => openSettings()}><Settings2 size={19} /><span>Réglages</span></button>
+      </aside>}
+      <div className={cn('relative w-full h-full overflow-hidden', desktop ? 'office-content' : 'max-w-[480px]')}>
         <div className={cn('h-full', tab !== 'accueil' && 'hidden')}>
           <Home profile={profile} count={openTasks} onCount={setOpenTasks}
-            key={profile.id} active={tab === 'accueil'} homeTap={homeTap} openJournal={() => { setPendingOp(null); setTab('operations'); }} onOpenSettings={() => openSettings()} />
+            key={profile.id} desktop={desktop} active={tab === 'accueil' && !settingsOpen} homeTap={homeTap} openJournal={() => { setPendingOp(null); setTab('operations'); }} onOpenSettings={() => openSettings()} />
         </div>
         {tab === 'stock' && <Stock profile={profile} />}
         {tab === 'creances' && finance && <Receivables profile={profile} />}
         {tab === 'operations' && <Operations profile={profile} pending={pendingOp} />}
+        {desktop && tab === 'caisse' && finance && <CashDesk key={profile.id} />}
 
         {/* Réglages : ouverts depuis le profil de l'accueil, par-dessus les onglets */}
         {settingsOpen && (
@@ -163,22 +194,17 @@ export default function HubApp() {
           </div>
         )}
 
-        <nav aria-label="Navigation principale" className="hub-dock absolute flex items-center z-[180]">
+        {!desktop && <nav aria-label="Navigation principale" className="hub-dock absolute flex items-center z-[180]">
           {tabs.filter((t) => t.show).map((t) => (
-            <button key={t.id} aria-current={tab===t.id ? 'page' : undefined} onClick={() => { if (t.id === 'accueil') tapHome(n => n+1); setPendingOp(null); setTab(t.id); setSettingsOpen(false); }}
+            <button key={t.id} aria-current={tab===t.id ? 'page' : undefined} onClick={() => navigate(t.id)}
               className={cn('relative flex flex-col items-center gap-1 px-1 min-w-0 flex-1', tab === t.id ? 'text-brand' : 'text-text-secondary')}>
               <span className="dock-mark">
                 {t.icon}
-                {t.id === 'accueil' && openTasks > 0 && (
-                  <span className="dock-count" aria-label={`${openTasks} à traiter`}>
-                    {openTasks > 99 ? '99+' : openTasks}
-                  </span>
-                )}
               </span>
               <span className="text-caption font-semibold">{t.label}</span>
             </button>
           ))}
-        </nav>
+        </nav>}
       </div>
     </div>
     </NavContext.Provider>

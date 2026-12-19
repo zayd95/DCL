@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createInvoiceTrial,trialExample,trialNumber} from '../src/hub/brain/invoiceTrial';
+import {invoicePdf} from '../src/hub/brain/invoicePdf';
+test('new client prompts once, requires click, preserves exact sale and returns a PDF', async()=>{
+  const b=createInvoiceTrial();
+  assert.match(b.turn(trialExample).text,/enregistrer/);
+  const t=b.turn('Oui, 77 123 45 67, adresse : Dakar');
+  assert.equal(t.action?.before,180);
+  assert.equal(t.action?.sale.qty,100);
+  assert.equal(t.action?.buyer.phone,'77 123 45 67');
+  assert.equal(t.action?.buyer.address,'Dakar');
+  assert.equal(b.turn('oui').bill,undefined);
+  const issued=b.decide(t.action!.id,true);
+  assert.equal(issued.bill?.total,2200000);
+  assert.equal(b.decide(t.action!.id,true).bill,undefined);
+  assert.equal(b.turn('je veux le pdf').bill?.number,issued.bill?.number);
+  assert.equal(b.turn(trialExample).bill?.number,issued.bill?.number);
+  const pdf=await invoicePdf(issued.bill!,'Viande hachée');
+  assert.equal(pdf.type,'application/pdf');
+  assert.match(await pdf.slice(0,12).text(),/^%PDF/);
+  const changed=b.turn('Facture 70 cartons de viande hachée à Babacar au prix habituel');
+  assert.equal(changed.action?.before,80);
+  assert.equal(changed.action?.buyer.address,'Dakar');
+  const edited=b.turn('mets 60 cartons');
+  assert.equal(edited.action?.sale.qty,60);
+  assert.equal(b.decide(changed.action!.id,true).bill,undefined);
+});
+test('existing invoice is read-only; no guesses or cross-trial access',()=>{
+  const b=createInvoiceTrial();
+  assert.equal(b.turn('PDF '+trialNumber).bill?.total,105000);
+  assert.equal(b.turn('PDF FAC-2026-00012').bill,undefined);
+  assert.equal(createInvoiceTrial().turn('PDF').bill,undefined);
+});
+test('rejecting a new customer keeps stock and the client database unchanged',()=>{
+  const b=createInvoiceTrial();
+  b.turn(trialExample);const t=b.turn('oui, sans coordonnées');
+  assert.match(b.decide(t.action!.id,false).text,/Annulé/);
+  assert.match(b.turn(trialExample).text,/n’est pas dans les clients/);
+  const t2=b.turn('oui, sans coordonnées');
+  assert.equal(t2.action?.before,180);
+});

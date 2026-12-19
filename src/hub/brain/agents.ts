@@ -254,8 +254,8 @@ export type Intent = 'reorder' | 'capital' | 'margins' | 'all';
 export async function runAgents(
   intent: Intent,
   read: <T>(fn: string, args: Record<string, unknown>) => Promise<T>,
+  today = new Date().toISOString().slice(0, 10),
 ) {
-  const today = new Date().toISOString().slice(0, 10);
   const [lots, book] = await Promise.allSettled([
     intent === 'capital' ? null : read<Lot[]>('pilot_snapshot', {}),
     intent === 'capital' || intent === 'all'

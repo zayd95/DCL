@@ -1,9 +1,9 @@
 import {useRef,useState} from 'react';
 import {rpc,supabase} from '../supabase';
 import type {Preferences} from './oury';
-import type {Phase} from './voice';
+import {directAudioError, type Phase} from './voice';
 
-export type Link='off'|'connecting'|'online'|'fallback';
+export type Link='off'|'connecting'|'online'|'failed'|'fallback';
 export function useLive(update:(phase:Phase,text:string)=>void,
   line:(role:'model'|'user',text:string)=>void, fallback:()=>void){
   const [link,setLink]=useState<Link>('off');
@@ -16,16 +16,15 @@ export function useLive(update:(phase:Phase,text:string)=>void,
     let media:MediaStream|undefined;
     let call:ReturnType<typeof import('./live').connectLive>|undefined;
     const timer=setTimeout(()=>end(true),18000);
-    function end(failed:boolean){
+    function end(failed:boolean, detail?:string){
       if(signal.aborted)return;
       controller.abort();
       current.current=null;
       clearTimeout(timer);
       media?.getTracks().forEach(track=>track.stop());
       call?.close();
-      update('idle','');
-      setLink(failed?'fallback':'off');
-      if(failed&&!document.hidden)fallback();
+      update('idle',failed ? (detail || directAudioError()) : '');
+      setLink(failed?'failed':'off');
     }
     current.current={stop:()=>end(false),interrupt:()=>call?.interrupt()};
     setLink('connecting');
@@ -52,7 +51,12 @@ export function useLive(update:(phase:Phase,text:string)=>void,
           update(phase,text);
         }});
     }
-    void open().catch(()=>end(true));
+    void open().catch(e=>end(true,directAudioError(e)));
   }
-  return {link,start,stop,interrupt:()=>current.current?.interrupt()};
+  const startFallback=()=>{
+    if(link!=='failed'||current.current||document.hidden)return;
+    setLink('fallback');
+    fallback();
+  };
+  return {link,start,stop,startFallback,interrupt:()=>current.current?.interrupt()};
 }
