@@ -7,7 +7,9 @@ import './index.css';
 // Remplacé à la compilation : l'ancienne app n'est incluse dans le build que si demandée.
 const legacy = import.meta.env.VITE_LEGACY_FIREBASE === 'true';
 
-const Root = legacy ? lazy(() => import('./App')) : lazy(() => import('./hub/HubApp'));
+declare const __OURY_CHAT_TRIAL__: boolean;
+const chatTrial = __OURY_CHAT_TRIAL__ && (new URLSearchParams(window.location.search).has('oury-essai') || !import.meta.env.DEV);
+const Root = chatTrial ? lazy(() => import('./hub/OuryChatPreview')) : legacy ? lazy(() => import('./App')) : lazy(() => import('./hub/HubApp'));
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -17,7 +19,7 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 );
 
-if ('serviceWorker' in navigator) {
+if (!chatTrial && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch((err) => console.log('SW registration failed: ', err));
     if (legacy) {

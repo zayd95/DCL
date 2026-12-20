@@ -20,6 +20,7 @@ export default defineConfig(({mode}) => {
     define: {
       __OURY_CONVERSATION_PREVIEW__: 'false',
       __RECEPTION_PREVIEW__: 'false',
+      __OURY_CHAT_TRIAL__: JSON.stringify(mode === 'development' || (process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_GIT_COMMIT_REF === 'codex/oury-chat-unique')),
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
     },
     resolve: {
