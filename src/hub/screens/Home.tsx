@@ -63,7 +63,6 @@ export function Home({
       </header>
       <div hidden={!main || !chat} className="oury-home workspace-pane">
         <Assistant
-          key={JSON.stringify([profile.id,profile.role,profile.direction,profile.depot_id])}
           profile={profile}
           active={active && main && chat}
           direct={direct}

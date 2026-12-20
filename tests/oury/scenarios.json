@@ -1,9 +1,0 @@
-{
-"excel":["Combien de cartons au total ?","Et par lot ?","Qu’est-ce qu’on a à Almadies 2 ?","Et à Foire ?"],
-"rep":["Le commercial Malick Test a 40 cartons confiés, il en a revendu 10. Combien lui reste-t-il ?","Il a envoyé 100 000 par Wave","Pourquoi la mer est-elle salée ? En deux phrases.","Finalement il m’a remis 150 000 en billets","il réglera demain"],
-"variants":["Fais le point sur le commercial Malick Test","Cent mille francs viennent de tomber de sa part sur Wave.","En un mot, quelle est la capitale du Canada ?","Je rectifie, c’était du liquide, cent cinquante mille francs.","Il compte solder ça la semaine prochaine."],
-"strategy":["Si tu étais mon associé, comment financerais-tu le stock d’ODS sans bloquer la caisse ?","Compare les options si la rotation ralentit"],
-"web":["Quelle est la dernière décision de la BCEAO sur ses taux directeurs ? Cite tes sources publiques."],
-"depot":["Montre les soldes et brouillons de la direction."],
-"entities":["Donne-moi le stock de BOXUS à Foire."]
-}

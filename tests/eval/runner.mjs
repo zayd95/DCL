@@ -20,9 +20,18 @@ globalThis.fetch=async(input,init)=>{
   const url=new URL(input?.url||input);
   if(url.hostname!=='ai-gateway.vercel.sh')throw Error('Destination refused');
   if(!live)throw Error('Offline');
+  recent.push(Date.now());
   const res=await orig(input,init);
   const row=logs.getStore();
   row?.statuses.push(res.status);
+  if(res.status===429) {
+    const retry=Number(res.headers.get('retry-after'));
+    row.cooldown=retry;
+    const err=await res.clone().json().catch(()=>({}));
+    row.reason=String(err.error?.message||'').split('https:')[0].slice(0,155);
+    console.log('LIMIT',row.cooldown,row.reason);
+    resumeAt=Date.now()+Math.max(retry*1000||0,65000);
+  }
   return res;
 };
 const app=express();
@@ -41,6 +50,18 @@ const server=app.listen(0,'127.0.0.1');
 await once(server,'listening');
 const base='http://127.0.0.1:'+server.address().port+'/';
 let browser;
+let resumeAt=0;
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const recent=[];
+async function pace(){
+  if(!live)return;
+  const now=Date.now();
+  while(recent.length && recent[0]<now-63000) recent.shift();
+  if(recent.length>=12 || now<resumeAt){
+    const delay=Math.max(recent.length>=12?recent[0]+64000-now:0,resumeAt-now);
+    await wait(delay);
+  }
+}
 async function run(key,w) {
   const ctx=await browser.newContext({viewport:{width:w,height:844},isMobile:w===390,hasTouch:w===390,serviceWorkers:'block'});
   const page=await ctx.newPage();
@@ -56,6 +77,7 @@ async function run(key,w) {
     await (before?page.getByText('Lancer le plan'):page.getByLabel('Retirer inventaire.xlsx')).waitFor();
   }
   for(const [i,q] of cases[key].entries()){
+    await pace();
     const id=[w,key,i].join('-');
     let status;
     await page.setExtraHTTPHeaders({'X-Benchmark':id});
@@ -83,7 +105,10 @@ async function run(key,w) {
       links:[...document.querySelectorAll('details a')].map(a=>a.href),
     }));
     page.off('response',report);
-    console.log('OURY_RESULT '+JSON.stringify({id,before,status, ...requests.get(id), ...info,answer:answer.slice(0,12000)}));
+    const raw=JSON.stringify({id,before,status,...requests.get(id),...info,answer:answer.slice(0,12000)});
+    for(let off=0;off<raw.length;off+=1300) console.log('MEASURE',id,off,raw.slice(off,off+1300));
+    console.log('OURY_RESULT',id,status||'local',requests.get(id)?.meaning?.action||'none',info.ms);
+    if(requests.get(id)?.cooldown!=null && [...requests.values()].filter(r=>r.cooldown!=null).length>=2)throw Error('Gateway busy');
   }
   await ctx.close();
 }
@@ -91,14 +116,13 @@ try {
   bin.setGraphicsMode=false;
   browser=await chromium.launch({args:bin.args.filter(x=>!['--single-process','--disable-web-security'].includes(x)),executablePath:await bin.executablePath()});
   console.log('OURY_START',browser.version(),live);
-  for(const width of [390,1366]){
-    const start=Date.now();
-    const keys=Object.keys(cases);
-    await Promise.all([0,1,2].map(async()=>{while(keys.length){
-      const key=keys.shift();
-      try{await run(key,width)}catch(err){console.log('OURY_ERROR',key,width,err.message.split('\n')[0].slice(0,200))}
-    }}));
-    if(live && width===390)await new Promise(r=>setTimeout(r,Math.max(0,63000-(Date.now()-start))));
+  // One conversation at a time. Identical viewport mapping on both builds.
+  for(const [key,w] of [['excel',390],['rep',390],['variants',1366],['web',1366],['depot',390],['entities',1366],
+                        ['strategy',1366],['reasoning',390],['culture',390],['unseen',1366]]) {
+    try{await run(key,w)}catch(err){
+      console.log('OURY_ERROR',key,w,err.message.split('\n')[0].slice(0,200));
+      if(err.message==='Gateway busy')break;
+    }
   }
   console.log('OURY_END',requests.size);
 } finally {

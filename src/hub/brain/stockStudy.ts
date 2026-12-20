@@ -73,7 +73,7 @@ export function inspect(sheet: Sheet) {
   const i = grid.slice(0, 25).findIndex((row) => {
     const fields = (row || []).map((s) => norm(s || ''));
     return (
-      [...aliases.sku, ...aliases.name, 'lot','n lot','numero de lot','lot number'].some((a) => fields.includes(a)) &&
+      [...aliases.sku, ...aliases.name].some((a) => fields.includes(a)) &&
       [...aliases.book, ...aliases.expected].some((a) => fields.includes(a))
     );
   });
