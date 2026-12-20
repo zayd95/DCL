@@ -1,3 +1,4 @@
+import type {Knowledge} from '../brain/discussion';
 import {useUnderstanding} from './useUnderstanding';
 import {useRepDesk} from './useRepDesk';
 import type {RepAnswer} from '../brain/repDesk';
@@ -37,7 +38,7 @@ import { amount, createInvoiceTrial, trialExample, trialNumber, type BillingTurn
 import { invoicePdf } from '../brain/invoicePdf';
 
 type FileMeta = Pick<Attachment, 'name' | 'kind' | 'preview'>;
-type Msg = { rep?:RepAnswer; work?:Work; billing?: BillingTurn; privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
+type Msg = Knowledge & { rep?:RepAnswer; work?:Work; billing?: BillingTurn; privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
 
 const QUICK_FINANCE = ['Briefing du jour', 'Qui me doit de l’argent ?', 'Quelles chambres sont libres ?'];
 const QUICK_STOCK = ['Stock par produit', 'Quels lots expirent bientôt ?', 'Quelles chambres sont libres ?'];
@@ -101,6 +102,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch { return []; }
   });
   const [input, setInput] = useState('');
+  const [partial,showPartial]=useState('');
   const [interpreting,echo]=useState('');
   const [stage, setStage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -121,18 +123,19 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     try{return localStorage.getItem(prefsKey+'.classic')==='true';}catch{return false;}
   });
   const directAudio=!!profile.direction && !manual && !classic;
-  const understandTurn=useUnderstanding(profile,desk,reps,messages);
+  const understandTurn=useUnderstanding(profile,desk,reps,messages,prefs);
   const live=useLive((next,text)=>{setPhase(next);setCaption(text);},
     (role,text)=>{showThread();setMessages(prev=>[...prev,{role,text,privateCheck:true}]);},
     ()=>voice.current?.start(),
-    async (text,valid)=>{
-      const inferred=await understandTurn(text,valid);
+    async (text,valid,general)=>{
+      const inferred=await understandTurn(text,valid,true,undefined,general);
       if(!valid())return '';
       if(inferred){
         showThread();
         setMessages(prev=>[...prev,{role:'model',...inferred,privateCheck:true}]);
         return inferred.text;
       }
+      if(general)return 'Je n’ai pas pu vérifier la réponse. Ne modifie aucun dossier.';
       if(reps.matches(text)&&(!desk.focused()||/commercial/i.test(text))){
         const rep=await reps.turn(text,valid);
         if(!valid())return '';
@@ -239,16 +242,20 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       return;
     }
     const eligible = !!profile.direction && !files.length;
-    if(eligible&&!shortcut&&(!saved.cash.get()||messages.at(-1)?.rep?.plan?.kind||desk.focused())){
+    if(eligible&&!shortcut&&(!saved.cash.get()||messages.at(-1)?.rep?.plan?.kind||desk.focused()||!/^\d/.test(t))){
       setBusy(true);setInput('');echo(t);
       requestAnimationFrame(()=>endRef.current?.scrollIntoView());
       try{
-        const inferred=await understandTurn(t);
+        const inferred=await understandTurn(t,()=>true,byVoice,value=>{
+          showPartial(value);
+          const box=page.current;
+          if(box&&box.scrollHeight-box.scrollTop-box.clientHeight<110)requestAnimationFrame(()=>endRef.current?.scrollIntoView());
+        });
         if(inferred){
           setMessages(prev=>[...prev,{role:'user',text:t,privateCheck:true},{role:'model',...inferred,privateCheck:true}]);
           return;
         }
-      }finally{echo('');setBusy(false);setStage('');}
+      }finally{echo('');showPartial('');setBusy(false);setStage('');}
     }
     const count=eligible?saved.cash.get():undefined;
     const cashResume=/^(?:reprends|continue|on reprend) (?:le |la )?(?:comptage|clôture|cloture)(?: de caisse)?[.!?]*$/i.test(t);
@@ -635,6 +642,10 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
                   </div>
                 )}
                 {m.role === 'user' ? m.text : <RichText text={m.text} />}
+                {m.sources?.length ? <details className="mt-2 border-t border-border-default pt-2 text-caption">
+                  <summary className="cursor-pointer font-semibold text-brand">Sources consultées · {m.sources.length}</summary>
+                  {m.sources.map(s=><a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer" className="block py-2 text-brand break-words">{s.title} ↗</a>)}
+                </details>:null}
                 {m.rep&&!messages.slice(i+1).some(v=>v.rep)&&<div className="oury-review">
                   {m.rep.plan&&(m.rep.plan.kind!=='cash'||m.rep.plan.method&&m.rep.plan.amount)&&!m.rep.plan.undecided&&(!['sold','return'].includes(m.rep.plan.kind||'')||m.rep.plan.parent)&&(!m.rep.plan.kind||JSON.stringify(reps.prior)===JSON.stringify(m.rep.plan))&&
                     <button disabled={locked||reps.conflict} onClick={()=>reps.review(m.rep!.plan!)}>{m.rep.plan.kind?'Vérifier dans Créances':'Voir le compte'}</button>}
@@ -695,7 +706,8 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
         {busy && stage && (
           <p className="text-caption text-text-muted px-1" role="status">{stage}</p>
         )}
-        {busy && (
+        {busy && partial && <div className="max-w-[88%] rounded-[20px] rounded-bl-md bg-surface-card px-4 py-2.5 text-[15px] shadow-sm"><RichText text={partial}/></div>}
+        {busy && !partial && (
           <div className="flex items-center gap-1 bg-surface-card rounded-[20px] rounded-bl-md px-4 py-3.5 w-fit shadow-sm" aria-label="DEPOTEK réfléchit">
             {[0, 1, 2].map((d) => <span key={d} className="w-2 h-2 rounded-full bg-text-muted animate-bounce" style={{ animationDelay: `${d * 150}ms` }} />)}
           </div>

@@ -1,3 +1,6 @@
+import { safeReadQuestion } from '../brain/conversation';
+import { recentDiscussion, type Knowledge } from '../brain/discussion';
+import { languages, type Preferences } from '../brain/oury';
 import { useRef } from 'react';
 import { supabase, type Profile } from '../supabase';
 import { frame, grounded, interpret, askAgain } from '../brain/meaning';
@@ -6,7 +9,7 @@ import { type RepAnswer } from '../brain/repDesk';
 import type { useWork } from './useWork';
 import type { useRepDesk } from './useRepDesk';
 
-type Answer = Feedback & { rep?: RepAnswer };
+type Answer = Feedback & Knowledge & { rep?: RepAnswer };
 
 // The active draft is the source of truth even if the user switches between
 // spoken and written messages. Never send the journal, saved notes or files.
@@ -15,10 +18,17 @@ export function useUnderstanding(
   desk: ReturnType<typeof useWork>,
   reps: ReturnType<typeof useRepDesk>,
   messages: Answer[],
+  prefs: Preferences,
 ) {
   const latest = useRef(messages);
   latest.current = messages;
-  return async function understandTurn(text: string, valid = () => true): Promise<Answer | undefined> {
+  return async function understandTurn(
+    text: string,
+    valid = () => true,
+    spoken = false,
+    display?: (text: string) => void,
+    general = false,
+  ): Promise<Answer | undefined> {
     if (
       !profile.direction ||
       !valid() ||
@@ -37,13 +47,31 @@ export function useUnderstanding(
       last && ((work?.id && last.work?.id === work.id) || (prior && last.rep?.plan?.id === prior.id))
         ? last.text.split('\n').find((s) => s.endsWith('?'))
         : '';
-    const ctx = frame(work, prior, question?.slice(0, 180));
-    const result = await interpret(
+    const previous = spoken
+      ? latest.current
+          .slice()
+          .reverse()
+          .find((m) => m.discussion || m.work || m.rep)
+      : latest.current.at(-1);
+    const discussing = !!previous?.discussion;
+    const ctx = frame(work, prior, discussing ? '' : question?.slice(0, 180));
+    const reply = await interpret(
       text,
       ctx,
       async () => (await supabase.auth.getSession()).data.session?.access_token,
+      {
+        history: recentDiscussion(latest.current),
+        discussing,
+        language: languages[prefs.lang],
+        detailed: prefs.style === 'Détaillé',
+        spoken,
+        display,
+      },
     );
     if (!valid()) return;
+    if (reply && 'text' in reply) return reply;
+    const result = reply && 'action' in reply ? reply : undefined;
+    if (general) return;
     if (
       work?.id !== desk.current()?.id ||
       (!work && JSON.stringify(reps.current()) !== JSON.stringify(prior))
@@ -57,6 +85,8 @@ export function useUnderstanding(
             ? 'Quel montant a été réellement versé ?'
             : question || askAgain,
     });
+    if ((!result || result.action === 'other' || result.action === 'clarify') && safeReadQuestion(text))
+      return;
     if (!result || result.action === 'other') {
       // A short unclassified answer to a payment question is never a client search.
       if (

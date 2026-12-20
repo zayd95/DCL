@@ -2,7 +2,7 @@ import {spokenTurn} from './continuity';
 import {Experimental_AbstractRealtimeSession as Session, type Experimental_RealtimeState as State} from 'ai';
 import {gateway} from '@ai-sdk/gateway';
 import type {Preferences} from './oury';
-import {liveInstructions,toolsForVoice,dealTool,liveRead,workTool} from './liveTools';
+import {liveInstructions,toolsForVoice,dealTool,liveRead,workTool,generalTool} from './liveTools';
 import type {Phase} from './voice';
 
 export function socketOptions(token:string){
@@ -14,7 +14,7 @@ export function socketOptions(token:string){
 
 export function connectLive(opts:{
   offers?:ReturnType<typeof import('./negotiation').negotiation>;
-  draft?:(text:string,valid:()=>boolean)=>string|Promise<string>;
+  draft?:(text:string,valid:()=>boolean,general:boolean)=>string|Promise<string>;
   memory:import('./advisor').Memory;setup:string;stream:MediaStream;prefs:Preferences;
   read:Parameters<typeof liveRead>[2];
   update:(phase:Phase,text:string)=>void;
@@ -70,13 +70,13 @@ export function connectLive(opts:{
     onToolCall:async({toolCall})=>{
       if(ended)return;
       const current=turn;
-      if(toolCall.toolName===workTool.name){
+      if(toolCall.toolName===workTool.name||toolCall.toolName===generalTool.name){
         const phrase=await transcript.read();
         if(ended||turn!==current)return;
         if(typeof phrase!=='string'||!phrase.trim()||phrase.length>450||turn===0)return 'Précise la demande.';
         if(drafted!==current){
           drafted=current;lastResult='Vérification en cours.';
-          const value=await opts.draft?.(phrase,()=>!ended&&current===turn);
+          const value=await opts.draft?.(phrase,()=>!ended&&current===turn,toolCall.toolName===generalTool.name);
           if(ended||current!==turn)return;
           lastResult=value||'Précise le type de brouillon et la valeur à changer.';
           calculation=lastResult;

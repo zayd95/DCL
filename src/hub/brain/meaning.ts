@@ -1,3 +1,4 @@
+import { readDiscussion, unavailable, type Discussion, type Knowledge } from './discussion';
 import { numbers } from './spokenNumbers';
 import { norm, missing, type Work } from './work';
 import type { RepPlan } from './repDesk';
@@ -111,20 +112,37 @@ export async function interpret(
   text: string,
   context: Context,
   token: () => Promise<string | undefined>,
-): Promise<Meaning | undefined> {
-  if (!text || text.length > 600) return;
+  options?: {
+    history: Discussion[];
+    discussing: boolean;
+    language: string;
+    detailed: boolean;
+    spoken: boolean;
+    display?: (text: string) => void;
+  },
+): Promise<Meaning | Knowledge | undefined> {
+  if (!text || text.length > 5000) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const access = await token();
     if (!access) return;
+    const controller = new AbortController();
+    timer = setTimeout(() => controller.abort(), 9500);
     const response = await fetch('/api/interpret', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + access },
-      body: JSON.stringify({ text, context }),
-      signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({ text, context, ...options }),
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(46000)]),
       redirect: 'error',
     });
+    clearTimeout(timer);
+    if (response.ok && response.headers.get('content-type')?.includes('application/x-ndjson')) {
+      return readDiscussion(response, text, options?.display).catch(() => ({ text: unavailable }));
+    }
     if (response.ok) return (await response.json()).meaning;
   } catch {
     /* The local tools remain available when the model is unreachable. */
+  } finally {
+    clearTimeout(timer);
   }
 }

@@ -5,7 +5,7 @@ import {directAudioError, type Phase} from './voice';
 
 export type Link='off'|'connecting'|'online'|'failed'|'fallback';
 export function useLive(update:(phase:Phase,text:string)=>void,
-  line:(role:'model'|'user',text:string)=>void, fallback:()=>void,draft?:(text:string,valid:()=>boolean)=>string|Promise<string>){
+  line:(role:'model'|'user',text:string)=>void, fallback:()=>void,draft?:(text:string,valid:()=>boolean,general:boolean)=>string|Promise<string>){
   const [link,setLink]=useState<Link>('off');
   const current=useRef<{stop:()=>void;interrupt:()=>void}|null>(null);
   const stop=()=>{current.current?.stop();setLink('off');};

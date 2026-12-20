@@ -11,9 +11,12 @@ export const actions = [
   'vente',
   'encaissement',
   'clarify',
+  'knowledge',
+  'research',
   'other',
 ] as const;
 export const keys = [
+  'topic',
   'person',
   'amount',
   'qty',
