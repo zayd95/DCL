@@ -20,7 +20,7 @@ globalThis.fetch=async(input,init)=>{
   const url=new URL(input?.url||input);
   if(url.hostname!=='ai-gateway.vercel.sh')throw Error('Destination refused');
   if(!live)throw Error('Offline');
-  recent.push(Date.now());
+  if(!logs.getStore()?.statuses.length) recent.push(Date.now());
   const res=await orig(input,init);
   const row=logs.getStore();
   row?.statuses.push(res.status);
@@ -57,8 +57,8 @@ async function pace(){
   if(!live)return;
   const now=Date.now();
   while(recent.length && recent[0]<now-63000) recent.shift();
-  if(recent.length>=12 || now<resumeAt){
-    const delay=Math.max(recent.length>=12?recent[0]+64000-now:0,resumeAt-now);
+  if(recent.length>=5 || now<resumeAt){
+    const delay=Math.max(recent.length>=5?recent[0]+64000-now:0,resumeAt-now);
     await wait(delay);
   }
 }
@@ -77,7 +77,7 @@ async function run(key,w) {
     await (before?page.getByText('Lancer le plan'):page.getByLabel('Retirer inventaire.xlsx')).waitFor();
   }
   for(const [i,q] of cases[key].entries()){
-    await pace();
+    if(key!=="depot" && !intercepted) await pace();
     const id=[w,key,i].join('-');
     let status;
     await page.setExtraHTTPHeaders({'X-Benchmark':id});
@@ -117,8 +117,10 @@ try {
   browser=await chromium.launch({args:bin.args.filter(x=>!['--single-process','--disable-web-security'].includes(x)),executablePath:await bin.executablePath()});
   console.log('OURY_START',browser.version(),live);
   // One conversation at a time. Identical viewport mapping on both builds.
+  const selected=JSON.parse(readFileSync('tests/eval/selection.json'));
   for(const [key,w] of [['excel',390],['rep',390],['variants',1366],['web',1366],['depot',390],['entities',1366],
                         ['strategy',1366],['reasoning',390],['culture',390],['unseen',1366]]) {
+    if(selected.length&&!selected.includes(key))continue;
     try{await run(key,w)}catch(err){
       console.log('OURY_ERROR',key,w,err.message.split('\n')[0].slice(0,200));
       if(err.message==='Gateway busy')break;
