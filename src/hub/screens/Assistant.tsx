@@ -4,17 +4,17 @@ import {useRepDesk} from './useRepDesk';
 import type {RepAnswer} from '../brain/repDesk';
 import {negotiation} from '../brain/negotiation';
 import {useWork} from './useWork';
-import {missing,titles,type Feedback,type Work} from '../brain/work';
+import {norm,missing,titles,type Feedback,type Work} from '../brain/work';
 import {continuity,countCorrection,countInput} from '../brain/continuity';
-import { OuryStart, type Mode } from './OuryStart';
+import { OuryStart } from './OuryStart';
 import { StockLab, type Job } from '../StockLab';
-import { inspect, sampleSheet, type Source } from '../brain/stockStudy';
-import { stockQuestion, periodOf, type Topic } from '../brain/stockQuestion';
+import { stockQuestion, periodOf } from '../brain/stockQuestion';
 import { readSheet } from '../brain/studyFiles';
+import { fileStock } from '../brain/inventory';
+import type { Source } from '../brain/stockStudy';
 import {scenarioMemory,offer,revision} from '../brain/advisor';
 import {useLive} from '../brain/useLive';
-import { coerceRoute, emptyConversation, focusedTurn, recordConversation, replyForTurn, safeReadQuestion, type Location } from '../brain/conversation';
-declare const __OURY_CONVERSATION_PREVIEW__: boolean;
+import { emptyConversation, focusedTurn, recordConversation, replyForTurn, type Location } from '../brain/conversation';
 import { Oury } from './Oury';
 import { address, briefing, notebook, personality, preferences, priorityRequest, type Preferences } from '../brain/oury';
 import { VoiceSession, spoken, type Phase } from '../brain/voice';
@@ -38,10 +38,7 @@ import { amount, createInvoiceTrial, trialExample, trialNumber, type BillingTurn
 import { invoicePdf } from '../brain/invoicePdf';
 
 type FileMeta = Pick<Attachment, 'name' | 'kind' | 'preview'>;
-type Msg = Knowledge & { rep?:RepAnswer; work?:Work; billing?: BillingTurn; privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
-
-const QUICK_FINANCE = ['Briefing du jour', 'Qui me doit de l’argent ?', 'Quelles chambres sont libres ?'];
-const QUICK_STOCK = ['Stock par produit', 'Quels lots expirent bientôt ?', 'Quelles chambres sont libres ?'];
+type Msg = Knowledge & { source?:'file'|'stock'; study?:Job; rep?:RepAnswer; work?:Work; billing?: BillingTurn; privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
 
 export function Assistant({ profile, startVoice, direct=false, active=true, onExit, invoiceTrial=false }: {
   profile: Profile; startVoice?:React.MutableRefObject<(()=>void)|null>;
@@ -71,32 +68,13 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
   const trial = React.useMemo(() => invoiceTrial ? createInvoiceTrial() : null,[invoiceTrial]);
   const [activeQuote,setActiveQuote]=useState<number>();
   const addBilling=(billing:BillingTurn)=>setMessages(m=>[...m,{role:'model',text:billing.text,billing}]);
-  const STORAGE_KEY = 'depotek.assistant.history.'+profile.id;
+  const STORAGE_KEY = 'depotek.assistant.history.'+desk.scope;
   const [landing,showHome]=useState(!invoiceTrial);
-  const [mode,setMode]=useState<Mode>('live');
-  const [sheet,setSheet]=useState<Source>();
-  const [job,updateJob]=useState<Job>();
-  const [serial,bump]=useState(0);
+  const sheet=useRef<Source | undefined>(undefined);
   const [issue,setIssue]=useState('');
-  const purpose=useRef<Topic>('clean');
-  const inventory=useRef<HTMLInputElement>(null);
   const page=useRef<HTMLDivElement>(null);
-  const home=()=>{showHome(true);updateJob(undefined);setIssue('');page.current?.scrollTo(0,0);};
-  const showThread=()=>{showHome(false);setMode('live');updateJob(undefined);setIssue('');requestAnimationFrame(()=>endRef.current?.scrollIntoView());};
-  const pickSheet=(topic:Topic)=>{purpose.current=topic;inventory.current?.click();};
-  const plan=(topic:Topic,days=7,src=mode==='sample'?inspect(sampleSheet):sheet)=>{
-    if(!src){pickSheet(topic);return;}
-    if(src.supplier&&(topic==='forecast'||topic==='transfer')){
-      setIssue('Pour cette question, sélectionne un inventaire avec les ventes S1 à S4.');return;
-    }
-    setIssue('');bump(n=>n+1);updateJob({src,topic,days});setInput('');page.current?.scrollTo(0,0);
-  };
-  const loadSheet=async(file:File)=>{
-    setIssue('');setPreparing(n=>n+1);setSheet(undefined);updateJob(undefined);setMode('file');
-    try{const src=await readSheet(file);setSheet(src);plan(purpose.current,periodOf(input)||7,src);}
-    catch(err){setIssue(err instanceof Error?err.message:'Lecture impossible.');}
-    finally{setPreparing(n=>n-1);}
-  };
+  const home=()=>{showHome(true);setIssue('');page.current?.scrollTo(0,0);};
+  const showThread=()=>{showHome(false);setIssue('');requestAnimationFrame(()=>endRef.current?.scrollIntoView());};
   const [messages, setMessages] = useState<Msg[]>(() => {
     if(invoiceTrial)return [{role:'model',text:'Je peux préparer une facture ou te rendre son PDF. Tout ce que tu fais ici reste fictif.'}];
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch { return []; }
@@ -122,8 +100,8 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
   const [classic,setClassic]=useState(()=>{
     try{return localStorage.getItem(prefsKey+'.classic')==='true';}catch{return false;}
   });
-  const directAudio=!!profile.direction && !manual && !classic;
-  const understandTurn=useUnderstanding(profile,desk,reps,messages,prefs);
+  const directAudio=!!profile.direction && !manual && !classic && !sheet.current;
+  const understandTurn=useUnderstanding(profile,desk,reps,messages,prefs,sheet);
   const live=useLive((next,text)=>{setPhase(next);setCaption(text);},
     (role,text)=>{showThread();setMessages(prev=>[...prev,{role,text,privateCheck:true}]);},
     ()=>voice.current?.start(),
@@ -170,6 +148,10 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     setIssue('');setPreparing((n) => n + 1);
     try {
       const a = await prepareFile(file);
+      if(a.kind==='table') {
+        try { a.inventory = await readSheet(file); }
+        catch(err){ a.inventoryError=err instanceof Error?err.message:'Lecture impossible.'; }
+      }
       setPending((p) => {
         const total = p.reduce((s, x) => s + x.size, 0) + a.size;
         if (total > MAX_TOTAL) {
@@ -224,11 +206,6 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     const original = (byVoice ? text.trim().replace(/[.?!]+$/, '') : text.trim()) || (files.length ? (files.length > 1 ? 'Analyse ces documents.' : 'Analyse ce document.') : '');
     const t = !files.length ? address(original) || original : original;
     if (!t || busy || desk.checking || preparing) { if (byVoice) stop(); return; }
-    if(!trial && !byVoice && mode!=='live'){
-      const topic=stockQuestion(t) || (job && periodOf(t)?job.topic:null);
-      if(!topic){setIssue('Choisis une analyse de stock ou reviens sur Depotek pour une autre question.');return;}
-      plan(topic,periodOf(t)||job?.days||7);return;
-    }
     if(!trial)showThread();
     if(trial){
       setMessages(m=>[...m,{role:'user',text:t}]);setInput('');
@@ -241,8 +218,26 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       setMessages(m => [...m, {role:'model', text:'Envoie dix documents maximum par message.'}]);
       return;
     }
+    const table=files.length===1 && files[0].kind==='table' ? files[0] : undefined;
+    if(files.length){
+      sheet.current=table?.inventory;
+      sentFiles.current.clear();
+      sentFiles.current.set(messages.length,files);
+    }
+    const privateReply=(answer:Msg)=>{
+      setInput('');setPending([]);
+      setMessages(prev=>[...prev,{role:'user',text:t,privateCheck:true,
+        files:files.length?files.map(({name,kind})=>({name,kind})):undefined},answer]);
+    };
+    if(table && !table.inventory && !/relev[eé]|banque|rapprochement|wave|orange money/i.test(t+' '+table.name))
+      return privateReply({role:'model',privateCheck:true,text:table.inventoryError||'Tableau illisible.'});
+    if(files.length>1 && files.some(f=>f.inventory))
+      return privateReply({role:'model',privateCheck:true,text:'Joins un seul inventaire pour ne pas mélanger les stocks.'});
+    if(!finance && /\b(?:soldes?|creances?|dettes?|brouillons? (?:de (?:la )?)?direction|encaiss(?:e|ements?)|tresorerie)\b/.test(norm(t)))
+      return privateReply({role:'model',privateCheck:true,text:'Ton rôle ne donne pas accès aux comptes ou brouillons de direction.'});
     const eligible = !!profile.direction && !files.length;
-    if(eligible&&!shortcut&&(!saved.cash.get()||messages.at(-1)?.rep?.plan?.kind||desk.focused()||!/^\d/.test(t))){
+    const cashCount = saved.cash.get() && !messages.at(-1)?.rep?.plan?.kind && !desk.focused() && /^\d/.test(t);
+    if(profile.direction && !shortcut && (table?.inventory || (eligible && !cashCount))){
       setBusy(true);setInput('');echo(t);
       requestAnimationFrame(()=>endRef.current?.scrollIntoView());
       try{
@@ -250,12 +245,16 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
           showPartial(value);
           const box=page.current;
           if(box&&box.scrollHeight-box.scrollTop-box.clientHeight<110)requestAnimationFrame(()=>endRef.current?.scrollIntoView());
-        });
-        if(inferred){
-          setMessages(prev=>[...prev,{role:'user',text:t,privateCheck:true},{role:'model',...inferred,privateCheck:true}]);
-          return;
-        }
+        },false,!!table?.inventory);
+        if(inferred) return privateReply({role:'model',...inferred,privateCheck:true});
       }finally{echo('');showPartial('');setBusy(false);setStage('');}
+    }
+    if(table?.inventory || (!files.length && sheet.current && (refersToFile(t) ||
+      (messages.at(-1)?.source==='file' && /\b(?:par lot|ventile|detail par)\b/.test(norm(t)))))){
+      const src=sheet.current!;
+      const topic=stockQuestion(t);
+      return privateReply({role:'model',privateCheck:true,source:'file',text:fileStock(src,/\blots?\b/i.test(t)),
+        study:topic?{src,topic,days:periodOf(t)||7}:undefined});
     }
     const count=eligible?saved.cash.get():undefined;
     const cashResume=/^(?:reprends|continue|on reprend) (?:le |la )?(?:comptage|clôture|cloture)(?: de caisse)?[.!?]*$/i.test(t);
@@ -297,7 +296,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     }
     const focus = eligible && !current
       ? focusedTurn(t,saved.topic.get()??emptyConversation()) : null;
-    const note = !files.length && !current ? notebook(t,profile.id) : null;
+    const note = !files.length && !current ? notebook(t,desk.scope) : null;
     const greeting = !current && !files.length && /^(?:salut|bonjour|hey|oury|ouri|tu es là|tu m.entends|qui es[- ]tu)[?! .]*$/i.test(t);
     const brief = eligible && !current && priorityRequest(t);
     const more = eligible && !current && priorities.current.length>0 && /^(?:et )?(?:ensuite|après|la suite|continue|suivant|la suivante)[?!.]*$/i.test(t);
@@ -314,16 +313,11 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     const dossier = !!profile.direction && files.length > 0 && asksTrade(t);
     const local = files.length > 0 && localRead(t);
     const agent = profile.direction && !files.length ? intent : undefined;
-    const analyse = local || (!!profile.direction && files.length > 0);
+    const analyse = files.length > 0;
     const commercial = profile.direction && !files.length ? salesQuestion(query) : null;
     const review = !!profile.direction && !files.length && asksAudit(query);
     const privateCheck = !!focus || !!edit || !!note || greeting || brief || more || vocalHelp || !!shift || !!op || !!internal || !!guide || analyse || review || !!commercial || !!agent;
-    const idx = messages.length;
     const next: Msg[] = [...messages, { role: 'user', privateCheck, text: t, files: files.length ? files.map(({ name, kind, preview }) => ({ name, kind, preview })) : undefined }];
-    if (files.length) {
-      sentFiles.current.clear();
-      sentFiles.current.set(idx, files);
-    }
     setStage(files.length ? 'Lecture des documents…' : '');
     setMessages(next);
     setInput('');
@@ -373,7 +367,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
         if (guide) return answer(guide);
         if (dossier) return answer(await tradeFiles(files,setStage));
         if (agent) return answer(await runAgents(agent, rpc));
-        if (local) {
+        if (local || !profile.direction && files.length) {
           const {transcribe} = await import('../brain/reader');
           return answer(await transcribe(files,setStage));
         }
@@ -384,45 +378,13 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
         const checked = await inspectFiles(files, t, call, (tables,ai) => compareFiles(tables,rpc,ai), setStage);
         if ('privateText' in checked) return answer(checked.privateText!);
         const res = checked.result;
-        // Keep the ordinary conversation and its follow-up questions for non-statements.
-        setMessages(m => [...m.map((item, i) => i === idx ? {...item, privateCheck: false} : item),
-          {role:'model', text:res.reply, action:res.pending_action}]);
-        return;
-      }
-      // Preview: the LLM classifies only a consultation; DCL remains the source of the result.
-      if (__OURY_CONVERSATION_PREVIEW__ && eligible && safeReadQuestion(t)) {
-        const route = await (async () => {
-          try {
-            const token=(await supabase.auth.getSession()).data.session?.access_token;
-            if(!token)return null;
-            const response=await fetch('/api/oury-route',{method:'POST',
-              headers:{authorization:'Bearer '+token,'content-type':'application/json'},
-              body:JSON.stringify({text:t,last:conversation.current.last}),
-              signal:AbortSignal.timeout(6000)});
-            if(!response.ok)return null;
-            const result=await response.json();
-            const proposed=result?.route?.route;
-            return coerceRoute(proposed,t,conversation.current.last);
-          }catch{return null;}
-        })();
-        if(route){
-          conversation.current=recordConversation(t,conversation.current,route);
-          const answer=await replyForTurn(route,rpc,byDepot);
-          setMessages(m=>[...m.map((item,i)=>i===idx?{...item,privateCheck:true}:item),
-            {role:'model',privateCheck:true,text:answer}]);
-          return;
-        }
+        return answer('Document · '+files.map(f=>f.name).join(', ')+' · lecture seule\n'+res.reply);
       }
       conversation.current={...conversation.current,last:null};
-      // Only attach the current file or the last one on explicit follow-ups.
-      const withFiles = new Set([...sentFiles.current.keys()].filter(k => !byVoice && (
-        k === idx || (refersToFile(t) && next[k] && !next[k].privateCheck && idx-k<=14))));
-      const history = next.map((m, i) => ({ m, i })).filter(({ m }) => !m.privateCheck && !m.text.startsWith('⚠️')).slice(-16)
-        .map(({ m, i }) => ({
-          role: m.role,
-          text: m.files && !withFiles.has(i) ? `${m.text}\n[Pièces jointes déjà analysées : ${m.files.map((f) => f.name).join(', ')}]` : m.text,
-          files: withFiles.has(i) ? sentFiles.current.get(i)!.map(({ name, mime, data }) => ({ name, mime, data })) : undefined,
-        }));
+      // Inventory and document contents never enter the general assistant history.
+      const history = next.filter(m=>!m.privateCheck && !m.text.startsWith('⚠️')).slice(-16)
+        .map(({role,text})=>({role,text}));
+      if(!history.length) throw Error('Je n’ai pas reçu la question.');
       history[history.length-1].text = guidance(history[history.length-1].text) +
         '\n[' + personality(prefs,byVoice) + ']';
       const res = await call({ messages: history });
@@ -531,37 +493,8 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     el.style.height = Math.min(el.scrollHeight, 132) + 'px';
   }, [input]);
 
-  const waitingPayment=reps.prior?.kind==='cash'&&!desk.focused();
-  const quick = profile.direction ? ['Mes commerciaux', 'Brief direction', 'Audit'] : finance ? QUICK_FINANCE : QUICK_STOCK;
   const lastAnswer = messages.at(-1);
-  const localStudy=landing&&mode!=='live';
-  const openPicker=()=>localStudy?pickSheet(stockQuestion(input)||'clean'):picker.open();
-  const [dictating,setDictating]=useState(false);
-  const recognition=useRef<{abort:()=>void;stop:()=>void}|null>(null);
-  useEffect(()=>{
-    if(!active||!localStudy)setDictating(false);
-    return ()=>{const current=recognition.current;recognition.current=null;current?.abort();};
-  },[active,localStudy]);
-  const dictateStudy=()=>{
-    if(recognition.current){recognition.current.stop();return;}
-    try{
-      const w=window as any;
-      const Speech=w.SpeechRecognition||w.webkitSpeechRecognition;
-      const rec=new Speech();
-      rec.lang=prefs.lang;
-      setIssue('');
-      let words='';
-      rec.onresult=(event:any)=>{words=event.results[0][0].transcript;};
-      rec.onend=()=>{
-        if(recognition.current!==rec)return;
-        recognition.current=null;setDictating(false);
-        if(!words){setIssue('Je n’ai rien entendu. Réessaie ou utilise le clavier.');return;}
-        setInput(words);void send(words,[]);
-      };
-      recognition.current=rec;setDictating(true);rec.start();
-    }catch{recognition.current=null;setDictating(false);setIssue('Utilise la dictée du clavier sur ce navigateur.');}
-  };
-  const locked=busy||desk.checking||listening||dictating||!!preparing||!!pending.length;
+  const locked=busy||desk.checking||listening||!!preparing||!!pending.length;
 
   return (
     <div className="hub-assistant h-full flex flex-col">
@@ -591,33 +524,27 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       {!landing && messages.length > 0 && (
         <div className="px-5 pt-3 flex justify-between">
           {!trial&&<button className="text-caption text-brand font-semibold" disabled={locked} onClick={home}>Accueil OURY</button>}
-          <button disabled={busy || preparing > 0} onClick={() => { if(!trial)home(); trial?.resetChat(); setActiveQuote(undefined); stop(); desk.pause(); conversation.current=saved.topic.get()??emptyConversation(); sentFiles.current.clear(); setPending([]); setMessages(trial ? [{role:'model',text:'Tu veux préparer une facture ou récupérer un PDF ?'}] : []); setInput(''); }} className="text-caption text-brand font-semibold">Nouvelle conversation</button>
+          <button disabled={busy || preparing > 0} onClick={() => { if(!trial)home(); trial?.resetChat(); setActiveQuote(undefined); stop(); desk.pause(); conversation.current=saved.topic.get()??emptyConversation(); sentFiles.current.clear(); sheet.current=undefined; setPending([]); setMessages(trial ? [{role:'model',text:'Tu veux préparer une facture ou récupérer un PDF ?'}] : []); setInput(''); }} className="text-caption text-brand font-semibold">Nouvelle conversation</button>
         </div>
       )}
 
       <div ref={page} className="flex-1 min-h-0 overflow-y-auto px-4 space-y-3 pb-4">
         {landing&&<div className="intake oury-start">
-          {job?<StockLab key={serial} job={job} update={updateJob} close={home}/>:
-            <OuryStart profile={profile} mode={mode} change={m=>{setMode(m);setIssue('');}}
-              disabled={locked} ask={q=>void shortcut(q)} study={t=>plan(t)} filename={sheet?.sheet.name}
-              openFile={()=>pickSheet(stockQuestion(input)||'clean')} resume={messages.length&&!locked?showThread:undefined}/>}
-          {!trial&&mode==='live'&&finance&&<div className="oury-drafts">
+          <OuryStart resume={messages.length&&!locked?showThread:undefined}/>
+          {!trial&&finance&&<div className="oury-drafts">
             {reps.prior&&<button disabled={locked} onClick={()=>void shortcut('Reprends le dossier commercial',[])}>
               <RotateCcw size={15}/><span>{reps.prior.kind?'Reprendre':'Revoir'} · {reps.prior.name||'Nouveau commercial'}</span>
             </button>}
             {reps.alert&&<button disabled={locked} onClick={()=>void shortcut('Commerciaux en retard',[])}><span>{reps.alert}</span></button>}
           </div>}
-          {!trial&&mode==='live'&&profile.direction&&saved.cash.get()&&<div className="oury-drafts"><button disabled={locked} onClick={()=>void shortcut('Reprends le comptage',[])}><RotateCcw size={15}/>Reprendre · Comptage de caisse</button></div>}
-          {!trial&&mode==='live'&&profile.direction&&offers.get()&&<div className="oury-drafts"><button disabled={locked} onClick={()=>void shortcut('Reprends la simulation',[])}><RotateCcw size={15}/>Reprendre · Simulation · {offers.get()?.reference}</button></div>}
-          {!trial&&mode==='live'&&desk.rows.length>0&&<div className="oury-drafts">
+          {!trial&&profile.direction&&saved.cash.get()&&<div className="oury-drafts"><button disabled={locked} onClick={()=>void shortcut('Reprends le comptage',[])}><RotateCcw size={15}/>Reprendre · Comptage de caisse</button></div>}
+          {!trial&&profile.direction&&offers.get()&&<div className="oury-drafts"><button disabled={locked} onClick={()=>void shortcut('Reprends la simulation',[])}><RotateCcw size={15}/>Reprendre · Simulation · {offers.get()?.reference}</button></div>}
+          {!trial&&desk.rows.length>0&&<div className="oury-drafts">
             {desk.rows.map(w=><button key={w.id} disabled={locked} onClick={()=>void shortcut('Reprends '+titles[w.kind],[])}>
               <RotateCcw size={15}/><span>Reprendre · {titles[w.kind]}{w.values.client||w.values.product?' · '+(w.values.client||w.values.product):''}</span>
             </button>)}
           </div>}
           {issue&&<p role="alert">{issue}</p>}
-          {localStudy&&!!preparing&&<div className="reading" role="status">Lecture du fichier…</div>}
-          <input hidden type="file" aria-label="Inventaire local" ref={inventory} accept=".csv,.tsv,.xls,.xlsx,.ods"
-            onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void loadSheet(file);}}/>
         </div>}
         {!trial&&reps.status&&<div className="text-caption text-text-secondary" role="status">
           {reps.status}
@@ -628,7 +555,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
           const isLast = i === messages.length - 1;
           return (
             <div key={i} className={cn('flex flex-col', m.role === 'user' ? 'items-end' : 'items-start')}>
-              <div className={cn('max-w-[88%] rounded-[20px] px-4 py-2.5 text-[15px] leading-[1.45]',
+              <div className={cn('max-w-[88%] break-words rounded-[20px] px-4 py-2.5 text-[15px] leading-[1.45]',
                 m.role === 'user' ? 'bg-brand text-white rounded-br-md whitespace-pre-wrap'
                   : isErr ? 'bg-status-danger/10 text-status-danger rounded-bl-md'
                   : 'bg-surface-card text-text-primary rounded-bl-md shadow-sm')}>
@@ -642,6 +569,9 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
                   </div>
                 )}
                 {m.role === 'user' ? m.text : <RichText text={m.text} />}
+                {m.study&&<StockLab job={m.study}
+                  update={study=>setMessages(ms=>ms.map((item,k)=>i===k?{...item,study}:item))}
+                  close={()=>setMessages(ms=>ms.map((item,k)=>i===k?{...item,study:undefined}:item))}/>}
                 {m.sources?.length ? <details className="mt-2 border-t border-border-default pt-2 text-caption">
                   <summary className="cursor-pointer font-semibold text-brand">Sources consultées · {m.sources.length}</summary>
                   {m.sources.map(s=><a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer" className="block py-2 text-brand break-words">{s.title} ↗</a>)}
@@ -721,14 +651,6 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
         <button className="rounded-full bg-surface-card border border-border-default px-3 py-1.5 text-caption" onClick={()=>send(trialExample)}>Essayer avec un nouveau client</button>
         <button className="rounded-full bg-surface-card border border-border-default px-3 py-1.5 text-caption" onClick={()=>send('PDF '+trialNumber)}>Récupérer un PDF existant</button>
       </div>}
-      {!landing && !trial && !waitingPayment && messages.length > 0 && !listening && !busy && !pending.length && !preparing && (
-        <div className="flex gap-2 overflow-x-auto px-3 pb-2 no-scrollbar">
-          {quick.map((q) => (
-            <button key={q} disabled={!!pending.length || !!preparing} onClick={() => shortcut(q)}
-              className="shrink-0 rounded-full bg-surface-card border border-border-default px-3 py-1.5 text-caption text-text-primary">{q}</button>
-          ))}
-        </div>
-      )}
       <form onSubmit={(e) => { e.preventDefault(); send(input); }}
         className={trial ? "px-3 pt-2 pb-[max(12px,env(safe-area-inset-bottom))]" : "px-3 pt-2 pb-[max(96px,calc(76px+env(safe-area-inset-bottom)))]"}>
         {(listening || caption) && <p role="status" className="px-3 pb-2 text-caption text-text-secondary line-clamp-2">
@@ -756,14 +678,14 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
         )}
         <div className={cn('flex items-end gap-1 rounded-[24px] border bg-surface-card pl-1.5 pr-1.5 py-1.5 transition-colors',
           listening ? 'border-status-danger' : 'border-border-strong focus-within:border-brand')}>
-          {!trial && <button type="button" disabled={listening||dictating||!!preparing||busy} onClick={openPicker} aria-label={localStudy?'Joindre un inventaire':'Joindre une photo ou des fichiers'}
+          {!trial && <button type="button" disabled={listening||!!preparing||busy} onClick={picker.open} aria-label="Joindre une photo ou des fichiers"
             className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 text-text-secondary active:bg-surface-subtle">
             <Paperclip size={21} />
           </button>}
-          <textarea ref={inputRef} aria-label="Message à OURY" readOnly={listening||dictating} value={input} rows={1}
+          <textarea ref={inputRef} aria-label="Message à OURY" readOnly={listening} value={input} rows={1}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); send(input); } }}
-            placeholder={dictating?'Je t’écoute…':localStudy ? "Question sur cet inventaire…" : trial ? "Écris à OURY…" : listening ? 'Conversation vocale' : pending.length ? (profile.direction ? 'Analyse auto ou « Contrôle dossier »' : 'Analyse auto ou « OCR » en local') : 'Écrire à OURY…'}
+            placeholder={listening ? 'Conversation vocale' : 'Écrire à OURY…'}
             enterKeyHint="send"
             className="flex-1 min-w-0 resize-none bg-transparent px-1.5 py-[7px] text-[16px] leading-[22px] text-text-primary placeholder:text-text-muted focus:outline-none" />
           {(input.trim() || pending.length > 0) && !listening ? (
@@ -772,12 +694,12 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
               <ArrowUp size={20} strokeWidth={2.5} />
             </button>
           ) : !trial && (
-            <button type="button" onClick={localStudy?dictateStudy:listen} disabled={!listening && (busy || !!preparing)}
-              aria-label={localStudy?(dictating?'Arrêter la dictée':'Dicter une question'):listening ? 'Arrêter la conversation vocale' : 'Démarrer la conversation vocale avec envoi et lecture automatiques'}
-              aria-pressed={listening||dictating}
+            <button type="button" onClick={listen} disabled={!listening && (busy || !!preparing)}
+              aria-label={listening ? 'Arrêter la conversation vocale' : 'Démarrer la conversation vocale avec envoi et lecture automatiques'}
+              aria-pressed={listening}
               className={cn('w-9 h-9 rounded-full flex items-center justify-center shrink-0',
                 listening ? 'bg-brand text-white' : 'text-text-secondary active:bg-surface-subtle')}>
-              {listening||dictating ? <Square size={14} fill="currentColor" /> : <Mic size={20} />}
+              {listening ? <Square size={14} fill="currentColor" /> : <Mic size={20} />}
             </button>
           )}
         </div>

@@ -2,6 +2,8 @@
 // Gemini lit directement les images et les PDF (texte, tableaux, écriture manuscrite).
 
 export type Attachment = {
+  inventory?: import('./brain/stockStudy').Source;
+  inventoryError?: string;
   name: string;
   mime: string;
   data: string; // base64, sans préfixe
