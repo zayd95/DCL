@@ -1,9 +1,11 @@
+import {isolated} from '../backend/isolated.js';
 import {createServer} from 'node:http';
 import WebSocket,{WebSocketServer} from 'ws';
 import {gateway} from '@ai-sdk/gateway';
 
 const recent=new Map<string,number[]>();
 async function allowed(token:unknown){
+  if(isolated)return false;
   if(typeof token!=='string'||!/^[-\w.]{20,6000}$/.test(token))return false;
   const url=process.env.VITE_SUPABASE_URL||'https://upvxglsoscvqtkdfekpi.supabase.co';
   const apikey=process.env.VITE_SUPABASE_PUBLISHABLE_KEY||'sb_publishable_BG7V4BDEqWZ-p0cXunFZ1w_MKlAqIKU';

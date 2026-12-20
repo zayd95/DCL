@@ -1,3 +1,4 @@
+import { isolated } from '../backend/isolated.js';
 import { respond } from '../backend/knowledge.js';
 import { generateText, Output } from 'ai';
 import { z } from 'zod';
@@ -49,19 +50,25 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
   const data = input.safeParse(req.body);
   if (!data.success) return reply(400);
   try {
-    const base = process.env.VITE_SUPABASE_URL || 'https://upvxglsoscvqtkdfekpi.supabase.co';
-    const apikey =
-      process.env.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_BG7V4BDEqWZ-p0cXunFZ1w_MKlAqIKU';
-    const roleCheck = await fetch(base + '/rest/v1/rpc/direction_mode', {
-      method: 'POST',
-      headers: { authorization: bearer, apikey, 'content-type': 'application/json' },
-      body: '{}',
-      signal: AbortSignal.timeout(2500),
-      redirect: 'error',
-    });
-    if (!roleCheck.ok) return reply(403);
-    const role = await roleCheck.json();
-    if (role !== 'Super Admin' && role !== 'CEO') return reply(403);
+    let role: string;
+    if (isolated) {
+      if (req.headers['sec-fetch-site'] !== 'same-origin' || bearer !== 'Bearer fixture-isolated-direction') return reply(403);
+      role = 'fixture';
+    } else {
+      const base = process.env.VITE_SUPABASE_URL || 'https://upvxglsoscvqtkdfekpi.supabase.co';
+      const apikey =
+        process.env.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_BG7V4BDEqWZ-p0cXunFZ1w_MKlAqIKU';
+      const roleCheck = await fetch(base + '/rest/v1/rpc/direction_mode', {
+        method: 'POST',
+        headers: { authorization: bearer, apikey, 'content-type': 'application/json' },
+        body: '{}',
+        signal: AbortSignal.timeout(2500),
+        redirect: 'error',
+      });
+      if (!roleCheck.ok) return reply(403);
+      role = await roleCheck.json();
+      if (role !== 'Super Admin' && role !== 'CEO') return reply(403);
+    }
     const now = Date.now(),
       recent = (usage.get(role) || []).filter((t) => now - t < 60000);
     if (recent.length >= 40) return reply(429);

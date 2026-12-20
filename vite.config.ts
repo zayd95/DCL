@@ -1,3 +1,4 @@
+import { isolated } from './backend/isolated';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
@@ -15,12 +16,19 @@ export default defineConfig(({mode}) => {
     'pdfjs-dist/legacy/build/pdf.worker.min.mjs',
   ]) copyFileSync(path.resolve('node_modules', file), path.join(dir, path.basename(file)));
   const env = loadEnv(mode, '.', '');
+  const fixture = isolated || mode === "oury-fixture";
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), fixture && {
+      name: 'oury-fixture', enforce: 'pre',
+      transformIndexHtml: {order:'pre', handler: html => html.replace('/src/main.tsx','/tests/oury/fixture.tsx')},
+      resolveId(id) {
+        if (/^\.{1,2}\/(?:.*\/)?supabase$/.test(id)) return path.resolve('tests/oury/data.ts');
+      },
+    }],
     define: {
       __OURY_CONVERSATION_PREVIEW__: 'false',
       __RECEPTION_PREVIEW__: 'false',
-      'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
+      'process.env.GEMINI_API_KEY': fixture ? 'undefined' : JSON.stringify(env.GEMINI_API_KEY),
     },
     resolve: {
       alias: {
