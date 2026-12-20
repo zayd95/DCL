@@ -73,7 +73,7 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
       recent = (usage.get(role) || []).filter((t) => now - t < 60000);
     if (recent.length >= 40) return reply(429);
     usage.set(role, [...recent, now]);
-    const { output } = await generateText({
+    const { output, response } = await generateText({
       model: 'openai/gpt-4.1-mini',
       system,
       prompt: JSON.stringify({
@@ -89,12 +89,15 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
       maxOutputTokens: 420,
       abortSignal: AbortSignal.timeout(5500),
     });
+    (globalThis as any).ouryMetric?.('routeModel',response.modelId);
+    (globalThis as any).ouryMetric?.('meaning',output);
     if (output.action === 'knowledge' || output.action === 'research') {
       const topic = output.fields.find((f) => f.key === 'topic')?.quote;
       return await respond(data.data, res, output.action === 'research', topic);
     }
     return reply(200, { meaning: output });
-  } catch {
+  } catch (err) {
+    (globalThis as any).ouryMetric?.('failure',err instanceof Error?err.name:'error');
     return reply(503);
   }
 }

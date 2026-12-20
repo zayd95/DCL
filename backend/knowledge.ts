@@ -108,6 +108,7 @@ export async function respond(input: Conversation, res: ServerResponse, web: boo
       if (part.type === 'error' || part.type === 'abort') throw Error('Service indisponible');
       if (part.type === 'finish') finished = part.finishReason === 'stop';
     }
+    (globalThis as any).ouryMetric?.('answerModel',(await stream.response).modelId);
     const sources = sourceList(results);
     if (web && !sources.length) {
       write('unverified');
