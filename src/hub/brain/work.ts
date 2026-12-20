@@ -1,3 +1,4 @@
+import type { Change } from './meaning';
 import { numbers } from './spokenNumbers';
 import { address } from './oury';
 
@@ -427,7 +428,29 @@ export function workspace(scope: string, storage: () => StorageLike = () => loca
     focus = work.id;
     return feedback(work, (volatile ? 'Mémoire temporaire uniquement. ' : '') + recap);
   }
+  function apply(kind: Kind, changes: Change, expected?: string): Feedback {
+    const before = list().find((row) => row.kind === kind);
+    if (before?.id !== expected) return { text: 'Reprends le brouillon avant de le modifier.' };
+    const values: Values = { ...before?.values };
+    for (const [key, value] of Object.entries(changes)) {
+      const field = (key === 'person' ? 'client' : key) as Field;
+      if (!fields[kind].includes(field) || !value || !validField(field, value))
+        return { text: 'Ce détail ne correspond pas à ce brouillon. Que veux-tu corriger ?', work: before };
+      values[field] = value;
+    }
+    if (values.from && values.to && norm(values.from) === norm(values.to))
+      return { text: 'Les deux dépôts sont identiques. Lequel faut-il corriger ?', work: before };
+    if (values.qty && values.price && !Number.isSafeInteger(+values.qty * +values.price))
+      return { text: 'Vérifie la quantité et le prix.', work: before };
+    const work: Work = { id: crypto.randomUUID(), kind, values, at: Date.now() };
+    if (!valid(work)) return { text: 'Précise la valeur à retenir.', work: before };
+    save([work, ...list().filter((row) => row.kind !== kind)]);
+    focus = work.id;
+    return feedback(work);
+  }
   return {
+    apply,
+    current: () => list().find((row) => row.id === focus),
     turn,
     list,
     remove,

@@ -1,0 +1,130 @@
+import { numbers } from './spokenNumbers';
+import { norm, missing, type Work } from './work';
+import type { RepPlan } from './repDesk';
+
+import { actions, keys, values } from './contract';
+type Key = (typeof keys)[number];
+export type Meaning = {
+  action: (typeof actions)[number];
+  fields: { key: Key; quote: string; value: (typeof values)[number] }[];
+};
+export type Context = { kind: string; expect: string; known: string[]; question: string };
+export type Change = Partial<Record<Key, string>>;
+export function frame(work?: Work, rep?: RepPlan, question = ''): Context {
+  if (work)
+    return { kind: work.kind, expect: missing(work) || 'review', known: Object.keys(work.values), question };
+  if (rep) {
+    const expect =
+      rep.kind === 'cash'
+        ? !rep.amount
+          ? 'amount'
+          : !rep.method
+            ? 'method'
+            : 'review'
+        : rep.undecided
+          ? 'terms'
+          : rep.kind === 'credit' || rep.kind === 'deposit'
+            ? !rep.qty
+              ? 'qty'
+              : !rep.price
+                ? 'price'
+                : 'review'
+            : rep.kind === 'sold' || rep.kind === 'return'
+              ? !rep.qty
+                ? 'qty'
+                : 'review'
+              : 'none';
+    return {
+      kind:
+        rep.kind === 'cash'
+          ? 'rep_payment'
+          : rep.kind === 'credit' || rep.kind === 'deposit'
+            ? 'rep_issue'
+            : 'rep_account',
+      expect,
+      known: Object.keys(rep).filter((k) => k !== 'id'),
+      question,
+    };
+  }
+  return { kind: 'none', expect: 'none', known: [], question };
+}
+
+// Extract from the original turn, never from numbers supplied by the model.
+export function grounded(text: string, meaning: Meaning): Change | undefined {
+  const source = norm(text);
+  const patch: Change = {};
+  if (
+    !meaning ||
+    !actions.includes(meaning.action) ||
+    !Array.isArray(meaning.fields) ||
+    meaning.fields.length > 9
+  )
+    return;
+  const used = new Set<string>();
+  for (const item of meaning.fields) {
+    if (!item || !keys.includes(item.key) || typeof item.quote !== 'string' || !values.includes(item.value))
+      return;
+    const { key, value } = item;
+    const quote = item.quote.trim();
+    const part = norm(quote);
+    if (!part || quote.length > 90 || patch[key] || !source.includes(part)) return;
+    if (key === 'method' && /^\d+$/.test(part)) return;
+    if (key === 'method' || key === 'terms') {
+      if (
+        key === 'terms'
+          ? !['credit', 'deposit'].includes(value)
+          : !['especes', 'cheque', 'wave', 'orange_money', 'virement'].includes(value)
+      )
+        return;
+      patch[key] = value;
+    } else if (['qty', 'price', 'amount'].includes(key)) {
+      const i = source.indexOf(part);
+      if (
+        value !== 'literal' ||
+        used.has(part) ||
+        /[\p{L}\d]$|[+−-]\s*$|\d[.,]$|\d\s+$/u.test(source.slice(0, i)) ||
+        /^[\p{L}\d]|^[.,]\d|^\s+\d{3}\b/u.test(source.slice(i + part.length))
+      )
+        return;
+      used.add(part);
+      const digits = numbers(part.replace(/\s*(?:fcfa|francs?(?: cfa)?|xof|f)$/, '').trim());
+      if (!/^(?:\d+|\d{1,3}(?: \d{3})+)$/.test(digits)) return;
+      const n = Number(digits.replaceAll(' ', ''));
+      if (
+        !numbers(source)
+          .replace(/(\d)\s+(?=\d{3}\b)/g, '$1')
+          .match(/\b\d+\b/g)
+          ?.includes(String(n))
+      )
+        return;
+      if (!Number.isSafeInteger(n) || n < 1 || n > 2147483647) return;
+      patch[key] = String(n);
+    } else {
+      if (value !== 'literal' || !/^[\p{L}\d][\p{L}\d ./'’_-]*$/u.test(quote)) return;
+      patch[key] = quote;
+    }
+  }
+  return patch;
+}
+export const askAgain = 'Je garde le brouillon tel quel. Quel détail veux-tu préciser ?';
+export async function interpret(
+  text: string,
+  context: Context,
+  token: () => Promise<string | undefined>,
+): Promise<Meaning | undefined> {
+  if (!text || text.length > 600) return;
+  try {
+    const access = await token();
+    if (!access) return;
+    const response = await fetch('/api/interpret', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + access },
+      body: JSON.stringify({ text, context }),
+      signal: AbortSignal.timeout(8000),
+      redirect: 'error',
+    });
+    if (response.ok) return (await response.json()).meaning;
+  } catch {
+    /* The local tools remain available when the model is unreachable. */
+  }
+}

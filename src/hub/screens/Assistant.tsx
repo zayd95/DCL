@@ -1,3 +1,4 @@
+import {useUnderstanding} from './useUnderstanding';
 import {useRepDesk} from './useRepDesk';
 import type {RepAnswer} from '../brain/repDesk';
 import {negotiation} from '../brain/negotiation';
@@ -100,6 +101,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch { return []; }
   });
   const [input, setInput] = useState('');
+  const [interpreting,echo]=useState('');
   const [stage, setStage] = useState('');
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState<Phase>('idle');
@@ -119,13 +121,22 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     try{return localStorage.getItem(prefsKey+'.classic')==='true';}catch{return false;}
   });
   const directAudio=!!profile.direction && !manual && !classic;
+  const understandTurn=useUnderstanding(profile,desk,reps,messages);
   const live=useLive((next,text)=>{setPhase(next);setCaption(text);},
     (role,text)=>{showThread();setMessages(prev=>[...prev,{role,text,privateCheck:true}]);},
     ()=>voice.current?.start(),
     async (text,valid)=>{
-      if(reps.matches(text)){
+      const inferred=await understandTurn(text,valid);
+      if(!valid())return '';
+      if(inferred){
+        showThread();
+        setMessages(prev=>[...prev,{role:'model',...inferred,privateCheck:true}]);
+        return inferred.text;
+      }
+      if(reps.matches(text)&&(!desk.focused()||/commercial/i.test(text))){
         const rep=await reps.turn(text,valid);
         if(!valid())return '';
+        if(rep.plan)desk.pause();
         showThread();
         setMessages(prev=>[...prev,{role:'model',text:rep.text,rep,privateCheck:true}]);
         return rep.text;
@@ -205,7 +216,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     if(error||!data)throw Error('Détail par dépôt indisponible.');
     return data as Location[];
   };
-  const send = async (text: string, files = pending, byVoice = false) => {
+  const send = async (text: string, files = pending, byVoice = false, shortcut = false) => {
     if (!byVoice && voice.current && voice.current.phase !== 'idle') stop();
     const original = (byVoice ? text.trim().replace(/[.?!]+$/, '') : text.trim()) || (files.length ? (files.length > 1 ? 'Analyse ces documents.' : 'Analyse ce document.') : '');
     const t = !files.length ? address(original) || original : original;
@@ -228,15 +239,26 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       return;
     }
     const eligible = !!profile.direction && !files.length;
+    if(eligible&&!shortcut&&(!saved.cash.get()||messages.at(-1)?.rep?.plan?.kind||desk.focused())){
+      setBusy(true);setInput('');echo(t);
+      requestAnimationFrame(()=>endRef.current?.scrollIntoView());
+      try{
+        const inferred=await understandTurn(t);
+        if(inferred){
+          setMessages(prev=>[...prev,{role:'user',text:t,privateCheck:true},{role:'model',...inferred,privateCheck:true}]);
+          return;
+        }
+      }finally{echo('');setBusy(false);setStage('');}
+    }
     const count=eligible?saved.cash.get():undefined;
     const cashResume=/^(?:reprends|continue|on reprend) (?:le |la )?(?:comptage|clôture|cloture)(?: de caisse)?[.!?]*$/i.test(t);
     const amountText=countInput(t);
-    const current=count&&(cashResume||!/carton|lot |prix |produit |brouillon|facture/.test(amountText)&&/^(?:[0-9]|corrige|annule|abandonne|retour|non |non,|finalement |en fait |plutot |reviens en arriere|laisse tomber|stop)/.test(amountText))?count:undefined;
+    const current=count&&(cashResume||(!messages.at(-1)?.rep?.plan?.kind&&!desk.focused())&&!/carton|lot |prix |produit |brouillon|facture/.test(amountText)&&/^(?:[0-9]|corrige|annule|abandonne|retour|non |non,|finalement |en fait |plutot |reviens en arriere|laisse tomber|stop)/.test(amountText))?count:undefined;
     const localAnswer=(result:Feedback)=>{
       setMessages(prev=>[...prev,{role:'user',text:t,privateCheck:true},{role:'model',...result,privateCheck:true}]);
       setInput('');
     };
-    if(!files.length&&!current&&reps.matches(t)&&(!desk.focused()||/commercial|versement|a versé|a pris/i.test(t)||reps.prior?.kind)){
+    if(!files.length&&!current&&reps.matches(t)&&(!desk.focused()||/commercial|versement|a versé|a pris/i.test(t))){
       setBusy(true);
       setStage('Vérification du compte commercial…');
       setInput('');
@@ -423,6 +445,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     }
   };
 
+  const shortcut=(text:string,files=pending)=>send(text,files,false,true);
   turn.current = text => { void send(text, [], true); };
   React.useLayoutEffect(() => {
     const session = new VoiceSession(window, (next,detail) => {
@@ -501,6 +524,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     el.style.height = Math.min(el.scrollHeight, 132) + 'px';
   }, [input]);
 
+  const waitingPayment=reps.prior?.kind==='cash'&&!desk.focused();
   const quick = profile.direction ? ['Mes commerciaux', 'Brief direction', 'Audit'] : finance ? QUICK_FINANCE : QUICK_STOCK;
   const lastAnswer = messages.at(-1);
   const localStudy=landing&&mode!=='live';
@@ -568,18 +592,18 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
         {landing&&<div className="intake oury-start">
           {job?<StockLab key={serial} job={job} update={updateJob} close={home}/>:
             <OuryStart profile={profile} mode={mode} change={m=>{setMode(m);setIssue('');}}
-              disabled={locked} ask={q=>void send(q)} study={t=>plan(t)} filename={sheet?.sheet.name}
+              disabled={locked} ask={q=>void shortcut(q)} study={t=>plan(t)} filename={sheet?.sheet.name}
               openFile={()=>pickSheet(stockQuestion(input)||'clean')} resume={messages.length&&!locked?showThread:undefined}/>}
           {!trial&&mode==='live'&&finance&&<div className="oury-drafts">
-            {reps.prior&&<button disabled={locked} onClick={()=>void send('Reprends le dossier commercial',[])}>
+            {reps.prior&&<button disabled={locked} onClick={()=>void shortcut('Reprends le dossier commercial',[])}>
               <RotateCcw size={15}/><span>{reps.prior.kind?'Reprendre':'Revoir'} · {reps.prior.name||'Nouveau commercial'}</span>
             </button>}
-            {reps.alert&&<button disabled={locked} onClick={()=>void send('Commerciaux en retard',[])}><span>{reps.alert}</span></button>}
+            {reps.alert&&<button disabled={locked} onClick={()=>void shortcut('Commerciaux en retard',[])}><span>{reps.alert}</span></button>}
           </div>}
-          {!trial&&mode==='live'&&profile.direction&&saved.cash.get()&&<div className="oury-drafts"><button disabled={locked} onClick={()=>void send('Reprends le comptage',[])}><RotateCcw size={15}/>Reprendre · Comptage de caisse</button></div>}
-          {!trial&&mode==='live'&&profile.direction&&offers.get()&&<div className="oury-drafts"><button disabled={locked} onClick={()=>void send('Reprends la simulation',[])}><RotateCcw size={15}/>Reprendre · Simulation · {offers.get()?.reference}</button></div>}
+          {!trial&&mode==='live'&&profile.direction&&saved.cash.get()&&<div className="oury-drafts"><button disabled={locked} onClick={()=>void shortcut('Reprends le comptage',[])}><RotateCcw size={15}/>Reprendre · Comptage de caisse</button></div>}
+          {!trial&&mode==='live'&&profile.direction&&offers.get()&&<div className="oury-drafts"><button disabled={locked} onClick={()=>void shortcut('Reprends la simulation',[])}><RotateCcw size={15}/>Reprendre · Simulation · {offers.get()?.reference}</button></div>}
           {!trial&&mode==='live'&&desk.rows.length>0&&<div className="oury-drafts">
-            {desk.rows.map(w=><button key={w.id} disabled={locked} onClick={()=>void send('Reprends '+titles[w.kind],[])}>
+            {desk.rows.map(w=><button key={w.id} disabled={locked} onClick={()=>void shortcut('Reprends '+titles[w.kind],[])}>
               <RotateCcw size={15}/><span>Reprendre · {titles[w.kind]}{w.values.client||w.values.product?' · '+(w.values.client||w.values.product):''}</span>
             </button>)}
           </div>}
@@ -612,15 +636,15 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
                 )}
                 {m.role === 'user' ? m.text : <RichText text={m.text} />}
                 {m.rep&&!messages.slice(i+1).some(v=>v.rep)&&<div className="oury-review">
-                  {m.rep.plan&&!m.rep.plan.undecided&&(!['sold','return'].includes(m.rep.plan.kind||'')||m.rep.plan.parent)&&(!m.rep.plan.kind||JSON.stringify(reps.prior)===JSON.stringify(m.rep.plan))&&
+                  {m.rep.plan&&(m.rep.plan.kind!=='cash'||m.rep.plan.method&&m.rep.plan.amount)&&!m.rep.plan.undecided&&(!['sold','return'].includes(m.rep.plan.kind||'')||m.rep.plan.parent)&&(!m.rep.plan.kind||JSON.stringify(reps.prior)===JSON.stringify(m.rep.plan))&&
                     <button disabled={locked||reps.conflict} onClick={()=>reps.review(m.rep!.plan!)}>{m.rep.plan.kind?'Vérifier dans Créances':'Voir le compte'}</button>}
-                  {m.rep.options?.map(q=><button disabled={locked} key={q} onClick={()=>void send(q,[])}>{q}</button>)}
-                  {m.rep.plan?.kind&&<button disabled={locked} onClick={()=>void send('Abandonne le dossier commercial',[])}>Abandonner</button>}
+                  {m.rep.options?.map(q=><button disabled={locked} key={q} onClick={()=>void shortcut(q,[])}>{q}</button>)}
+                  {m.rep.plan?.kind&&<button disabled={locked} onClick={()=>void shortcut('Abandonne le dossier commercial',[])}>Abandonner</button>}
                 </div>}
                 {m.work&&desk.rows.some(r=>r.id===m.work!.id)&&!messages.slice(i+1).some(row=>row.work?.id===m.work!.id)&&(
                   <div className="oury-review">
                     {!missing(m.work)&&<button disabled={locked||desk.checking||reps.conflict} onClick={()=>void desk.review(m.work!)}>{desk.checking?'Vérification…':'Vérifier dans Opérations'}</button>}
-                    <button disabled={locked||desk.checking} onClick={()=>void send('Annule le brouillon de '+m.work!.kind,[])}>Abandonner</button>
+                    <button disabled={locked||desk.checking} onClick={()=>void shortcut('Annule le brouillon de '+m.work!.kind,[])}>Abandonner</button>
                     {desk.issue&&<p role="alert">{desk.issue}</p>}
                   </div>
                 )}
@@ -667,6 +691,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
             </div>
           );
         })}
+        {busy && interpreting && <div className="flex justify-end"><div className="max-w-[88%] rounded-[20px] rounded-br-md bg-brand text-white px-4 py-2.5 text-[15px] whitespace-pre-wrap">{interpreting}</div></div>}
         {busy && stage && (
           <p className="text-caption text-text-muted px-1" role="status">{stage}</p>
         )}
@@ -684,10 +709,10 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
         <button className="rounded-full bg-surface-card border border-border-default px-3 py-1.5 text-caption" onClick={()=>send(trialExample)}>Essayer avec un nouveau client</button>
         <button className="rounded-full bg-surface-card border border-border-default px-3 py-1.5 text-caption" onClick={()=>send('PDF '+trialNumber)}>Récupérer un PDF existant</button>
       </div>}
-      {!landing && !trial && messages.length > 0 && !listening && !busy && !pending.length && !preparing && (
+      {!landing && !trial && !waitingPayment && messages.length > 0 && !listening && !busy && !pending.length && !preparing && (
         <div className="flex gap-2 overflow-x-auto px-3 pb-2 no-scrollbar">
           {quick.map((q) => (
-            <button key={q} disabled={!!pending.length || !!preparing} onClick={() => send(q)}
+            <button key={q} disabled={!!pending.length || !!preparing} onClick={() => shortcut(q)}
               className="shrink-0 rounded-full bg-surface-card border border-border-default px-3 py-1.5 text-caption text-text-primary">{q}</button>
           ))}
         </div>

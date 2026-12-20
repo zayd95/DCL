@@ -1,3 +1,4 @@
+import type { Change, Meaning } from './meaning';
 import { summary, names, type Snapshot, type Account, type Kind } from '../screens/repLedger';
 import { norm, shortMemory } from './work';
 import { numbers } from './spokenNumbers';
@@ -119,6 +120,13 @@ export function collectionAnswer(
     options: reps?.length ? reps.slice(0, 3).map((x) => 'Compte commercial ' + x.name) : ['Mes commerciaux'],
   };
 }
+// Network fallback. Use the same detector for routing and extraction.
+function isReply(q: string, prior: RepPlan) {
+  return (
+    correction.test(numbers(q)) ||
+    (prior.kind === 'cash' && !!method(q) && !q.includes('?') && q.split(' ').length <= 3)
+  );
+}
 export function repIntent(text: string, prior?: RepPlan) {
   const q = clean(text);
   if (combinedDebts(q)) return true;
@@ -134,8 +142,7 @@ export function repIntent(text: string, prior?: RepPlan) {
   if (listQuery.test(q) || create.test(q) || /\b(?:commerciale?|commerciaux)\b/.test(q)) return true;
   if (
     prior?.kind &&
-    (correction.test(numbers(q)) ||
-      /^(?:annule|abandonne|je confirme|confirme|valide|reprends le brouillon)$/.test(q))
+    (isReply(q, prior) || /^(?:annule|abandonne|je confirme|confirme|valide|reprends le brouillon)$/.test(q))
   )
     return true;
   if (
@@ -270,6 +277,25 @@ export function preview(plan: RepPlan, book: Snapshot): RepAnswer {
           : (kind === 'credit' || kind === 'deposit') && !price
             ? 'Quel prix par carton ?'
             : '';
+  if (kind === 'cash') {
+    const detail = amount ? fmt(amount) + (m ? (m === 'especes' ? ' en ' : ' par ') + methods[m] : '') : '';
+    const who = detail ? detail + ' pour ' + x.name + '.' : x.name + ' · ' + balance(x.balance);
+    const result =
+      amount && x.balance === amount
+        ? 'Après validation, le compte sera soldé.'
+        : 'Après validation, il restera ' + balance(x.balance - (amount || 0)) + '.';
+    return {
+      plan,
+      text: [
+        who,
+        plan.ref && 'Reçu ' + plan.ref,
+        note || result,
+        m === 'cheque' ? 'Vérifie la compensation auprès de la banque avant de confirmer.' : '',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    };
+  }
   const caption = [
     names[kind],
     qty && qty + ' cartons',
@@ -365,7 +391,7 @@ export function repAnswer(raw: string, book: Snapshot, prior?: RepPlan): RepAnsw
     };
   }
   const explicit = /\bcommerciale?\b/.test(q);
-  const edit = !!prior?.kind && correction.test(numbers(q)) && !explicit;
+  const edit = !!prior?.kind && isReply(q, prior) && !explicit;
   const a =
     matches.length === 1
       ? matches[0]
@@ -535,4 +561,68 @@ export function preset(plan: RepPlan, book: Snapshot) {
     if (matches.length === 1) values.stock = matches[0].lot + '|' + matches[0].depot;
   }
   return values;
+}
+
+// A semantic turn proposes fields only. Resolve identities and balances against
+// the live ledger. No model-generated ID or computed balance is accepted.
+export function commercialChange(
+  action: Meaning['action'],
+  fields: Change,
+  book: Snapshot,
+  prior?: RepPlan,
+): RepAnswer {
+  const unknown = { text: 'Quel commercial exactement ? Le brouillon reste inchangé.' };
+  const unclear = { text: 'Précise ce que tu veux modifier. Le brouillon reste inchangé.' };
+  if (action === 'rep_list') return directory(book);
+  const { person, amount, method, qty, price, lot, depot, terms, ref } = fields;
+  const matches = person
+    ? book.accounts.filter((x) => norm(x.name) === norm(person))
+    : book.accounts.filter((x) => x.id === prior?.id && x.name === prior?.name);
+  if (matches.length !== 1) {
+    if (person) return repAnswer('Compte commercial ' + person, book);
+    return unknown;
+  }
+  const a = matches[0];
+  if (action === 'rep_account') return profile(book, a, '');
+  if (prior?.kind && a.id !== prior.id) return unknown;
+  const cash = action === 'rep_payment' || (action === 'continue' && prior?.kind === 'cash');
+  const issue =
+    action === 'rep_issue' || (action === 'continue' && ['deposit', 'credit'].includes(prior?.kind || ''));
+  if (!cash && !issue) return unclear;
+  const plan: RepPlan = prior?.kind ? { ...prior } : { id: a.id, name: a.name };
+  if (cash) {
+    if (
+      (plan.kind && plan.kind !== 'cash') ||
+      Object.keys(fields).some((k) => !['person', 'amount', 'method', 'ref'].includes(k))
+    )
+      return unclear;
+    plan.kind = 'cash';
+    if (amount) plan.amount = Number(amount);
+    if (method) plan.method = method;
+  } else {
+    if (
+      (plan.kind && !['credit', 'deposit'].includes(plan.kind)) ||
+      Object.keys(fields).some((k) => !['person', 'qty', 'price', 'lot', 'depot', 'terms', 'ref'].includes(k))
+    )
+      return unclear;
+    if (!plan.kind) {
+      plan.kind = 'credit';
+      plan.undecided = true;
+    }
+    if (terms === 'deposit' || terms === 'credit') {
+      plan.kind = terms;
+      delete plan.undecided;
+    }
+    if (qty) plan.qty = Number(qty);
+    if (price) plan.price = Number(price);
+    if (lot) plan.lot = lot;
+    if (depot) {
+      const code = norm(depot);
+      if (code === 'foire') plan.site = 'FOIRE';
+      else if (['almadies 2', 'almadies deux', 'alm2'].includes(code)) plan.site = 'ALM2';
+      else return { text: 'Quel dépôt pour cette sortie ?' };
+    }
+  }
+  if (ref) plan.ref = ref;
+  return preview(plan, book);
 }

@@ -1,5 +1,8 @@
+import type { Change, Meaning } from '../brain/meaning';
+
 import { useEffect, useMemo, useState, useRef } from 'react';
 import {
+  commercialChange,
   combinedDebts,
   collectionAnswer,
   attention,
@@ -99,7 +102,11 @@ export function useRepDesk(profile: Profile, scope: string, active: boolean) {
     };
   }, [scope, finance, profile.direction, profile.id]);
   const prior = finance ? store.get() : undefined;
-  async function turn(text: string, valid = () => true): Promise<RepAnswer> {
+  async function turn(
+    text: string,
+    valid = () => true,
+    interpreted?: { action: Meaning['action']; fields: Change },
+  ): Promise<RepAnswer> {
     if (!finance) return { text: 'Les comptes commerciaux nécessitent un accès aux créances.' };
     if (/^(?:annule|oublie|abandonne)(?: le (?:dossier|brouillon) commercial)?[.! ]*$/i.test(text)) {
       if (valid()) {
@@ -110,7 +117,7 @@ export function useRepDesk(profile: Profile, scope: string, active: boolean) {
       return { text: 'Dossier commercial fermé. Le journal reste inchangé.' };
     }
     try {
-      if (combinedDebts(text)) {
+      if (interpreted?.action === 'receivables' || combinedDebts(text)) {
         const [book, clients] = await Promise.allSettled([
           rpc<Snapshot>('rep_snapshot', {}),
           supabase
@@ -129,7 +136,9 @@ export function useRepDesk(profile: Profile, scope: string, active: boolean) {
       }
       const prev = store.get();
       const book = await rpc<Snapshot>('rep_snapshot', {});
-      const answer = repAnswer(text, book, prev);
+      const answer = interpreted
+        ? commercialChange(interpreted.action, interpreted.fields, book, prev)
+        : repAnswer(text, book, prev);
       if (!valid()) return { text: 'Tour interrompu.' };
       if (answer.plan) {
         if (
@@ -137,6 +146,7 @@ export function useRepDesk(profile: Profile, scope: string, active: boolean) {
           (prev.id !== answer.plan.id ||
             (answer.plan.kind &&
               prev.kind !== answer.plan.kind &&
+              !interpreted?.fields.terms &&
               !/^(?:non|corrige|finalement|reprends|a la revente|des la sortie|a credit|credit|depot|en fait|rectifie|plutot)/.test(
                 norm(text),
               )))
@@ -177,6 +187,7 @@ export function useRepDesk(profile: Profile, scope: string, active: boolean) {
     matches,
     alert,
     prior,
+    current: () => (finance ? store.get() : undefined),
     review,
     version,
     status,

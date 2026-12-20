@@ -75,7 +75,7 @@ export function connectLive(opts:{
         if(ended||turn!==current)return;
         if(typeof phrase!=='string'||!phrase.trim()||phrase.length>450||turn===0)return 'Précise la demande.';
         if(drafted!==current){
-          drafted=current;
+          drafted=current;lastResult='Vérification en cours.';
           const value=await opts.draft?.(phrase,()=>!ended&&current===turn);
           if(ended||current!==turn)return;
           lastResult=value||'Précise le type de brouillon et la valeur à changer.';

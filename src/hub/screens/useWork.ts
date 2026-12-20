@@ -1,3 +1,4 @@
+import type { Change } from '../brain/meaning';
 import { useMemo, useState, useEffect } from 'react';
 import { workspace, workScope, resolveWork, missing, type Work, type Kind } from '../brain/work';
 import { canOpenOp } from './Operations';
@@ -62,5 +63,22 @@ export function useWork(profile: Profile, active: boolean) {
       check(false);
     }
   }
-  return { rows, review, checking, issue, turn, focused: desk.focused, pause: desk.pause, scope };
+  function apply(kind: Kind, values: Change, expected?: string) {
+    if (!permits(kind)) return { text: 'Ton rôle ne permet pas de préparer cette opération.' };
+    const answer = desk.apply(kind, values, expected);
+    update();
+    return answer;
+  }
+  return {
+    rows,
+    apply,
+    current: desk.current,
+    review,
+    checking,
+    issue,
+    turn,
+    focused: desk.focused,
+    pause: desk.pause,
+    scope,
+  };
 }
