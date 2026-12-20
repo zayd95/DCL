@@ -1,3 +1,8 @@
+import { site, fileStock, stockReport, type Position, type Ownership } from '../brain/inventory';
+import { stockQuestion, periodOf } from '../brain/stockQuestion';
+import type { Source } from '../brain/stockStudy';
+import type { Job } from '../StockLab';
+import { rpc, canSeeFinance } from '../supabase';
 import { safeReadQuestion } from '../brain/conversation';
 import { recentDiscussion, type Knowledge } from '../brain/discussion';
 import { languages, type Preferences } from '../brain/oury';
@@ -9,7 +14,7 @@ import { type RepAnswer } from '../brain/repDesk';
 import type { useWork } from './useWork';
 import type { useRepDesk } from './useRepDesk';
 
-type Answer = Feedback & Knowledge & { rep?: RepAnswer };
+type Answer = Feedback & Knowledge & { source?: 'file' | 'stock'; study?: Job; rep?: RepAnswer };
 
 // The active draft is the source of truth even if the user switches between
 // spoken and written messages. Never send the journal, saved notes or files.
@@ -19,6 +24,7 @@ export function useUnderstanding(
   reps: ReturnType<typeof useRepDesk>,
   messages: Answer[],
   prefs: Preferences,
+  sheet: { current: Source | undefined },
 ) {
   const latest = useRef(messages);
   latest.current = messages;
@@ -28,6 +34,7 @@ export function useUnderstanding(
     spoken = false,
     display?: (text: string) => void,
     general = false,
+    attached = false,
   ): Promise<Answer | undefined> {
     if (
       !profile.direction ||
@@ -51,10 +58,13 @@ export function useUnderstanding(
       ? latest.current
           .slice()
           .reverse()
-          .find((m) => m.discussion || m.work || m.rep)
+          .find((m) => m.discussion || m.work || m.rep || m.source)
       : latest.current.at(-1);
     const discussing = !!previous?.discussion;
     const ctx = frame(work, prior, discussing ? '' : question?.slice(0, 180));
+    ctx.inventory = !!sheet.current;
+    ctx.attached = attached;
+    ctx.source = previous?.source;
     const reply = await interpret(
       text,
       ctx,
@@ -85,6 +95,83 @@ export function useUnderstanding(
             ? 'Quel montant a été réellement versé ?'
             : question || askAgain,
     });
+    const q = norm(text);
+    if (
+      result?.action === 'promise' ||
+      (/\b(?:reglera|paiera|payera|versera|promet|compte (?:solder|payer)|va (?:payer|regler|verser))\b/.test(
+        q,
+      ) &&
+        !text.includes('?'))
+    )
+      return {
+        text:
+          'C’est une promesse. Aucun versement ajouté.' +
+          (prior?.kind || work ? ' Le brouillon reste inchangé.' : ''),
+      };
+    const entities = [...new Set(q.match(/\b(?:ods|boxus)\b/g))].map((v) => v.toUpperCase());
+    const entity = entities.length === 1 ? entities[0] : undefined;
+    if (result?.action === 'file' || result?.action === 'file_lots') {
+      const src = sheet.current;
+      if (!src) return { text: 'Joins le tableau à lire.' };
+      const topic = stockQuestion(text);
+      const fields = grounded(text, result);
+      if (!fields) return { text: 'Quelle partie du fichier veux-tu vérifier ?' };
+      return {
+        source: 'file',
+        text: fileStock(src, result.action === 'file_lots', fields.depot, fields.product, entity),
+        study: topic ? { src, topic, days: periodOf(text) || 7 } : undefined,
+      };
+    }
+    if (result?.action === 'stock') {
+      if (!canSeeFinance(profile.role)) return { text: 'Cette consultation est réservée à la direction.' };
+      const fields = grounded(text, result);
+      if (!fields) return { text: 'Pour quel dépôt ?' };
+      const mentioned = [...new Set((q.match(/\b(?:almadies ?(?:deux|2)|alm2|foire)\b/g) || []).map(site))];
+      if (mentioned.length > 1) return { text: 'Tu veux le détail des deux dépôts ou un seul ?' };
+      const depot = fields.depot || mentioned[0];
+      if (!depot && /\balmadies\b/.test(q)) return { text: 'Tu parles d’Almadies 2 ?' };
+      try {
+        const [positions, owners] = await Promise.all([
+          supabase
+            .from('v_stock_lots')
+            .select('lot_id,depot_code,product_name,lot_number,quantity,unit_type', { count: 'exact' })
+            .is('owner_client_id', null)
+            .gt('quantity', 0)
+            .limit(1000),
+          rpc<Ownership[]>('pilot_snapshot', {}),
+        ]);
+        if (positions.error || !positions.data || positions.count !== positions.data.length)
+          return { text: 'Inventaire partiel. Je ne peux pas garantir le total.' };
+        return {
+          source: 'stock',
+          text: stockReport(positions.data as Position[], owners, depot, entity, fields.product),
+        };
+      } catch {
+        return { text: 'Stock Depotek indisponible. Je ne peux pas vérifier les quantités.' };
+      }
+    }
+    if (attached) return;
+    if (result?.action === 'rep_held') {
+      const patch = grounded(text, result);
+      if (!patch?.qty || !patch.sold || Number(patch.sold) > Number(patch.qty))
+        return { text: 'Combien de cartons confiés et combien revendus sur cette sortie ?' };
+      const rep = patch.person
+        ? await reps.turn(text, valid, { action: 'rep_account', fields: { person: patch.person } })
+        : undefined;
+      const left = Number(patch.qty) - Number(patch.sold);
+      return {
+        text:
+          'D’après tes indications · ' +
+          patch.qty +
+          ' confiés − ' +
+          patch.sold +
+          ' revendus = ' +
+          left +
+          ' cartons encore confiés, hors retours. Aucun encaissement déduit.' +
+          (rep ? '\nDepotek · journal commercial\n' + rep.text : ''),
+        rep,
+      };
+    }
     if ((!result || result.action === 'other' || result.action === 'clarify') && safeReadQuestion(text))
       return;
     if (!result || result.action === 'other') {
@@ -133,6 +220,7 @@ export function useUnderstanding(
       return;
     const rep = await reps.turn(text, valid, { action: key, fields: patch });
     if (rep.plan && valid()) desk.pause();
-    return { text: rep.text, rep };
+    const prefix = rep.plan?.kind ? 'Brouillon · rien de comptabilisé\n' : '';
+    return { text: prefix + rep.text + '\nDepotek · journal commercial', rep };
   };
 }
