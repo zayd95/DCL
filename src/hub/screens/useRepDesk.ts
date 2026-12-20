@@ -161,7 +161,7 @@ export function useRepDesk(profile: Profile, scope: string, active: boolean) {
         }
         if (JSON.stringify(prev) !== JSON.stringify(store.get()))
           return { text: 'Le brouillon a changé. Reprends la dernière version avant de continuer.' };
-        if ((!prev?.kind || answer.plan.kind) && JSON.stringify(prev)!==JSON.stringify(answer.plan)) {
+        if (!prev?.kind || answer.plan.kind) {
           store.put(answer.plan);
           void command.current();
         }

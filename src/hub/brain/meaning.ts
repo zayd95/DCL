@@ -9,7 +9,7 @@ export type Meaning = {
   action: (typeof actions)[number];
   fields: { key: Key; quote: string; value: (typeof values)[number] }[];
 };
-export type Context = { kind: string; expect: string; known: string[]; question: string; inventory?:boolean; attached?:boolean; source?:'file'|'stock' };
+export type Context = { kind: string; expect: string; known: string[]; question: string };
 export type Change = Partial<Record<Key, string>>;
 export function frame(work?: Work, rep?: RepPlan, question = ''): Context {
   if (work)
@@ -78,7 +78,7 @@ export function grounded(text: string, meaning: Meaning): Change | undefined {
       )
         return;
       patch[key] = value;
-    } else if (['qty', 'sold', 'price', 'amount'].includes(key)) {
+    } else if (['qty', 'price', 'amount'].includes(key)) {
       const i = source.indexOf(part);
       if (
         value !== 'literal' ||
