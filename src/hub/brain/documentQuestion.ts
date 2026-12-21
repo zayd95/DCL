@@ -5,6 +5,7 @@ export async function askDocument(
   documentText: string,
   session: () => Promise<{ data: { session: { access_token: string } | null } }>,
   prior = '',
+  display?: (answer:string)=>void,
 ) {
   try {
     const token = (await session()).data.session?.access_token;
@@ -16,7 +17,7 @@ export async function askDocument(
       signal: AbortSignal.timeout(42000),
       body: JSON.stringify({ text, documentText, documentContext: prior, context: {kind:'', expect:'', known:[], question:''} }),
     });
-    if (response.ok) return (await readDiscussion(response, text)).discussion?.answer;
+    if (response.ok) return (await readDiscussion(response, text, display)).discussion?.answer;
   } catch {
     // The local reading remains available even when the model is offline.
   }

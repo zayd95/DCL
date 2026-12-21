@@ -107,3 +107,20 @@ test('An inventory snapshot is never offered as a fresh delivery', () => {
     ],
   );
 });
+
+test('Une relance sur la pièce diffuse le conseil sans recherche ni journal', async t => {
+  const seen: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, '/api/interpret');
+    const body = JSON.parse(String(init.body));
+    assert.equal(body.documentText, 'Bon 123');
+    assert.equal(body.documentContext, 'règlement à réception');
+    assert.equal(body.history, undefined);
+    return new Response('{"type":"text","value":"Négocie"}\n{"type":"text","value":" un délai."}\n{"type":"done"}\n');
+  });
+  const answer = await askDocument('Quel risque ?', 'Bon 123',
+    async () => ({ data: { session: { access_token: 'fiction' } } }),
+    'règlement à réception', s => seen.push(s));
+  assert.equal(answer, 'Négocie un délai.');
+  assert.deepEqual(seen, ['Négocie', answer]);
+});

@@ -253,7 +253,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       const allowed=profile.direction&&finance&&profile.role!=='cfo';
       if(allowed&&!doc.blocked)setReviewReading(doc);
       return privateReply({role:'model',privateCheck:true,documentTurn:true,
-        text:!allowed?'Ton rôle ne permet pas cette réception.':doc.blocked||'Vérifie les lots et indique le comptage physique. Aucun mouvement enregistré.'});
+        text:!allowed?'Ton rôle ne permet pas cette réception.':doc.blocked?'Entrée suspendue.':'Vérifie les lots et indique le comptage physique. Aucun mouvement enregistré.'});
     };
     const advise=async(doc:Reading)=>{
       setStage('Analyse du document…');
@@ -261,7 +261,14 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       const previous=messages.at(-1);
       const prior=previous?.reading===doc && previous?.documentTurn && !files.length
         ? '\nDernier échange sur cette pièce (contexte uniquement)\n'+messages.at(-2)?.text.slice(0,400)+'\n'+previous.text.slice(0,1000):'';
-      const result=await askDocument(t,doc.content,supabase.auth.getSession.bind(supabase.auth),prior);
+      const result=await askDocument(t,doc.content,supabase.auth.getSession.bind(supabase.auth),prior,value=>{
+        setStage('');
+        showPartial(value);
+        const box=page.current;
+        if(box&&box.scrollHeight-box.scrollTop-box.clientHeight<110)requestAnimationFrame(()=>endRef.current?.scrollIntoView());
+      });
+      showPartial('');
+      setStage('');
       return privateReply({role:'model',privateCheck:true,documentTurn:true,
         text:result||'Analyse indisponible. Tu peux consulter le texte extrait et réessayer.'});
     };

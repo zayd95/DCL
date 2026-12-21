@@ -32,6 +32,9 @@ with sync_playwright() as playwright:
                 remove.click()
             else:
                 page.get_by_label('Envoyer', exact=True).click()
-                page.get_by_text('Fictif 7321', exact=False).wait_for()
+                page.get_by_text('Fictif 7321', exact=True).wait_for()
+                assert not page.locator('details pre').is_visible()
+                page.get_by_text('Voir le texte extrait', exact=True).click()
+                assert 'Fictif 7321' in page.locator('details pre').inner_text()
         assert '7321' not in page.evaluate('JSON.stringify(localStorage)')
         browser.close()
