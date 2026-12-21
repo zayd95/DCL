@@ -125,7 +125,7 @@ async function run(key,w) {
       console.log('REVIEW',w,JSON.stringify(fields),rows.length);
       if(fields[0]!=='REC-123'||fields[3]!=='POU'||fields[6]!=='100'||fields[7]!==''||rows.length)throw Error('Incorrect receipt');
     }
-    if(i===0&&(!answer.includes('7321') || !/r[eé]ception/i.test(answer) || !requests.get(id)?.answerModel || info.wide))throw Error('Document response incorrect');
+    if(i===0&&(!answer.includes('REC-123') || !/facture/i.test(answer) || !/r[eé]ception/i.test(answer) || !requests.get(id)?.answerModel || info.wide))throw Error('Document response incorrect');
     console.log('OURY_RESULT',id,status||'local',requests.get(id)?.meaning?.action||'none',info.ms);
     if(requests.get(id)?.cooldown!=null && [...requests.values()].filter(r=>r.cooldown!=null).length>=2)throw Error('Gateway busy');
   }
