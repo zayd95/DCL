@@ -127,11 +127,11 @@ export async function interpret(
     display?: (text: string) => void;
   },
 ): Promise<Meaning | Knowledge | undefined> {
-  if (!text || text.length > 5000) return;
+  if (!text || text.length > 5000) return {text:unavailable};
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const access = await token();
-    if (!access) return;
+    if (!access) return {text:unavailable};
     const controller = new AbortController();
     timer = setTimeout(() => controller.abort(), 9500);
     const response = await fetch('/api/interpret', {
@@ -151,9 +151,13 @@ export async function interpret(
     if (response.ok && response.headers.get('content-type')?.includes('application/x-ndjson')) {
       return readDiscussion(response, text, options?.display).catch(() => ({ text: unavailable }));
     }
-    if (response.ok) return (await response.json()).meaning;
+    if (response.ok) {
+      const result=(await response.json()).meaning;
+      if (result && actions.includes(result.action) && Array.isArray(result.fields)) return result;
+    }
+    return {text:unavailable};
   } catch {
-    /* The local tools remain available when the model is unreachable. */
+    return {text:'⚠️ Connexion interrompue ou délai dépassé. Aucun brouillon modifié. Réessaie.'};
   } finally {
     clearTimeout(timer);
   }

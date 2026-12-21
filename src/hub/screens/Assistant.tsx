@@ -1,3 +1,4 @@
+import {pdfRequest, registeredInvoice} from '../brain/registeredInvoice';
 import type {Knowledge} from '../brain/discussion';
 import {useUnderstanding} from './useUnderstanding';
 import {useRepDesk} from './useRepDesk';
@@ -34,18 +35,16 @@ import { useDocPicker } from '../ui';
 import { commercialReply, salesQuestion } from '../pilot/commercial';
 import { asksAudit, audit, compareFiles } from '../pilot/chatControl';
 import { cx as cn } from '../cx';
-import { amount, createInvoiceTrial, trialExample, trialNumber, type BillingTurn } from '../brain/invoiceTrial';
-import { invoicePdf } from '../brain/invoicePdf';
 
 type FileMeta = Pick<Attachment, 'name' | 'kind' | 'preview'>;
-type Msg = Knowledge & { source?:'file'|'stock'; study?:Job; rep?:RepAnswer; work?:Work; billing?: BillingTurn; privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
+type Msg = Knowledge & { invoiceNumber?:string; source?:'file'|'stock'; study?:Job; rep?:RepAnswer; work?:Work;  privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
 
-export function Assistant({ profile, startVoice, direct=false, active=true, onExit, invoiceTrial=false, previewDocuments=false }: {
+export function Assistant({ profile, startVoice, direct=false, active=true, onExit, previewDocuments=false }: {
   profile: Profile; startVoice?:React.MutableRefObject<(()=>void)|null>;
-  direct?:boolean; active?:boolean; onExit?:()=>void; invoiceTrial?:boolean; previewDocuments?:boolean;
+  direct?:boolean; active?:boolean; onExit?:()=>void; previewDocuments?:boolean;
 }) {
   const desk=useWork(profile,active);
-  const reps=useRepDesk(profile,desk.scope,active&&!invoiceTrial);
+  const reps=useRepDesk(profile,desk.scope,active);
   const offers=React.useMemo(()=>negotiation(desk.scope),[desk.scope]);
   const saved=React.useMemo(()=>continuity(desk.scope),[desk.scope]);
   const memory=React.useMemo(()=>scenarioMemory(desk.scope,()=>localStorage,7*86400000),[desk.scope,reps.version]);
@@ -65,18 +64,14 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     try { localStorage.setItem(prefsKey, JSON.stringify(next)); } catch { setCaption('Réglages temporaires.'); }
   };
   const priorities = useRef<string[]>([]);
-  const trial = React.useMemo(() => invoiceTrial ? createInvoiceTrial() : null,[invoiceTrial]);
-  const [activeQuote,setActiveQuote]=useState<number>();
-  const addBilling=(billing:BillingTurn)=>setMessages(m=>[...m,{role:'model',text:billing.text,billing}]);
   const STORAGE_KEY = 'depotek.assistant.history.'+desk.scope;
-  const [landing,showHome]=useState(!invoiceTrial);
+  const [landing,showHome]=useState(true);
   const sheet=useRef<Source | undefined>(undefined);
   const [issue,setIssue]=useState('');
   const page=useRef<HTMLDivElement>(null);
   const home=()=>{showHome(true);setIssue('');page.current?.scrollTo(0,0);};
   const showThread=()=>{showHome(false);setIssue('');requestAnimationFrame(()=>endRef.current?.scrollIntoView());};
   const [messages, setMessages] = useState<Msg[]>(() => {
-    if(invoiceTrial)return [{role:'model',text:'Je peux préparer une facture ou te rendre son PDF. Tout ce que tu fais ici reste fictif.'}];
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch { return []; }
   });
   const [input, setInput] = useState('');
@@ -140,6 +135,17 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
   const [copied, setCopied] = useState<number | null>(null);
   const finance = canSeeFinance(profile.role);
   // Pièces jointes : préparées tout de suite (photo réduite, Excel → tableau), envoyées avec le message
+  useEffect(()=>{
+    if(!finance)return;
+    const issued=(event:Event)=>{
+      const data=(event as CustomEvent).detail;
+      if(data?.scope!==desk.scope || !/^FAC-\d{4}-\d{5}$/.test(data?.number))return;
+      showThread();
+      setMessages(m=>[...m,{role:'model',text:'Depotek · Facture '+data.number,privateCheck:true,invoiceNumber:data.number}]);
+    };
+    window.addEventListener('oury:invoice',issued);
+    return ()=>window.removeEventListener('oury:invoice',issued);
+  },[finance,desk.scope]);
   const [pending, setPending] = useState<Attachment[]>([]);
   const [preparing, setPreparing] = useState(0);
   // Contenu des fichiers déjà envoyés (en mémoire seulement) : l'assistant peut répondre aux questions de suite
@@ -171,9 +177,9 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
   const picker = useDocPicker((f) => void addFile(f), { multiple: true, accept: 'image/*,application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.csv,.tsv,.txt,.json,.xlsx,.xls,.xlsm,.ods' });
 
   useEffect(() => {
-    if (!invoiceTrial) try { localStorage.setItem(STORAGE_KEY, JSON.stringify(messages.filter(m=>!m.privateCheck).slice(-40).map((m) => (m.files ? { ...m, files: m.files.map(({ name, kind }) => ({ name, kind })) } : m)))); } catch { /* stockage indisponible */ }
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(messages.filter(m=>!m.privateCheck).slice(-40).map((m) => (m.files ? { ...m, files: m.files.map(({ name, kind }) => ({ name, kind })) } : m)))); } catch { /* stockage indisponible */ }
     if (messages.length) endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, invoiceTrial]);
+  }, [messages]);
 
   const call = async (body: Record<string, unknown>) => {
     // Scanned PDFs may take longer than text requests.
@@ -207,14 +213,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     const original = (byVoice ? text.trim().replace(/[.?!]+$/, '') : text.trim()) || (localDocument ? 'Lecture locale' : files.length ? (files.length > 1 ? 'Analyse ces documents.' : 'Analyse ce document.') : '');
     const t = !files.length ? address(original) || original : original;
     if (!t || busy || desk.checking || preparing) { if (byVoice) stop(); return; }
-    if(!trial)showThread();
-    if(trial){
-      setMessages(m=>[...m,{role:'user',text:t}]);setInput('');
-      const billing=trial.turn(t);
-      setActiveQuote(trial.currentQuote());
-      addBilling(billing);
-      return;
-    }
+    showThread();
     if (files.length > 10) {
       setMessages(m => [...m, {role:'model', text:'Envoie dix documents maximum par message.'}]);
       return;
@@ -232,6 +231,12 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     };
     if(!finance && /\b(?:soldes?|creances?|dettes?|brouillons? (?:de (?:la )?)?direction|encaiss(?:e|ements?)|tresorerie)\b/.test(norm(t)))
       return privateReply({role:'model',privateCheck:true,text:'Ton rôle ne donne pas accès aux comptes ou brouillons de direction.'});
+    const requestedPdf=files.length ? undefined : pdfRequest(t);
+    if(requestedPdf!==undefined){
+      if(!finance)return privateReply({role:'model',privateCheck:true,text:'Ton rôle ne permet pas de consulter les factures.'});
+      return privateReply({role:'model',privateCheck:true,invoiceNumber:requestedPdf||undefined,
+        text:requestedPdf?'Depotek · Consultation de '+requestedPdf:'Quelle facture veux-tu ouvrir ?'});
+    }
     if(localDocument){
       setBusy(true);
       setStage('Lecture locale…');
@@ -522,10 +527,10 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       onDrop={e=>{
         if(!e.dataTransfer.files.length)return;
         e.preventDefault();
-        if(!trial&&!busy&&!listening) Array.from(e.dataTransfer.files).forEach(f=>void addFile(f));
+        if(!busy&&!listening) Array.from(e.dataTransfer.files).forEach(f=>void addFile(f));
       }}
       onPaste={e=>{
-        if(trial||busy||listening||!e.clipboardData.files.length)return;
+        if(busy||listening||!e.clipboardData.files.length)return;
         e.preventDefault();
         Array.from(e.clipboardData.files).forEach(f=>void addFile(f));
       }}>
@@ -554,30 +559,30 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
         toggle={listen}/>}
       {!landing && messages.length > 0 && (
         <div className="px-5 pt-3 flex justify-between">
-          {!trial&&<button className="text-caption text-brand font-semibold" disabled={locked} onClick={home}>Accueil OURY</button>}
-          <button disabled={busy || preparing > 0} onClick={() => { if(!trial)home(); trial?.resetChat(); setActiveQuote(undefined); stop(); desk.pause(); conversation.current=saved.topic.get()??emptyConversation(); sentFiles.current.clear(); sheet.current=undefined; setPending([]); setMessages(trial ? [{role:'model',text:'Tu veux préparer une facture ou récupérer un PDF ?'}] : []); setInput(''); }} className="text-caption text-brand font-semibold">Nouvelle conversation</button>
+          {<button className="text-caption text-brand font-semibold" disabled={locked} onClick={home}>Accueil OURY</button>}
+          <button disabled={busy || preparing > 0} onClick={() => { home(); stop(); desk.pause(); conversation.current=saved.topic.get()??emptyConversation(); sentFiles.current.clear(); sheet.current=undefined; setPending([]); setMessages([]); setInput(''); }} className="text-caption text-brand font-semibold">Nouvelle conversation</button>
         </div>
       )}
 
       <div ref={page} className="flex-1 min-h-0 overflow-y-auto px-4 space-y-3 pb-4">
         {landing&&<div className="intake oury-start">
           <OuryStart resume={messages.length&&!locked?showThread:undefined}/>
-          {!trial&&finance&&<div className="oury-drafts">
+          {finance&&<div className="oury-drafts">
             {reps.prior&&<button disabled={locked} onClick={()=>void shortcut('Reprends le dossier commercial',[])}>
               <RotateCcw size={15}/><span>{reps.prior.kind?'Reprendre':'Revoir'} · {reps.prior.name||'Nouveau commercial'}</span>
             </button>}
             {reps.alert&&<button disabled={locked} onClick={()=>void shortcut('Commerciaux en retard',[])}><span>{reps.alert}</span></button>}
           </div>}
-          {!trial&&profile.direction&&saved.cash.get()&&<div className="oury-drafts"><button disabled={locked} onClick={()=>void shortcut('Reprends le comptage',[])}><RotateCcw size={15}/>Reprendre · Comptage de caisse</button></div>}
-          {!trial&&profile.direction&&offers.get()&&<div className="oury-drafts"><button disabled={locked} onClick={()=>void shortcut('Reprends la simulation',[])}><RotateCcw size={15}/>Reprendre · Simulation · {offers.get()?.reference}</button></div>}
-          {!trial&&desk.rows.length>0&&<div className="oury-drafts">
+          {profile.direction&&saved.cash.get()&&<div className="oury-drafts"><button disabled={locked} onClick={()=>void shortcut('Reprends le comptage',[])}><RotateCcw size={15}/>Reprendre · Comptage de caisse</button></div>}
+          {profile.direction&&offers.get()&&<div className="oury-drafts"><button disabled={locked} onClick={()=>void shortcut('Reprends la simulation',[])}><RotateCcw size={15}/>Reprendre · Simulation · {offers.get()?.reference}</button></div>}
+          {desk.rows.length>0&&<div className="oury-drafts">
             {desk.rows.map(w=><button key={w.id} disabled={locked} onClick={()=>void shortcut('Reprends '+titles[w.kind],[])}>
               <RotateCcw size={15}/><span>Reprendre · {titles[w.kind]}{w.values.client||w.values.product?' · '+(w.values.client||w.values.product):''}</span>
             </button>)}
           </div>}
           {issue&&<p role="alert">{issue}</p>}
         </div>}
-        {!trial&&reps.status&&<div className="text-caption text-text-secondary" role="status">
+        {reps.status&&<div className="text-caption text-text-secondary" role="status">
           {reps.status}
           {reps.conflict&&<div className="oury-review"><button onClick={()=>void reps.resolve.current('local')}>Cet appareil</button><button onClick={()=>void reps.resolve.current('remote')}>Version synchronisée</button></div>}
         </div>}
@@ -620,21 +625,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
                     {desk.issue&&<p role="alert">{desk.issue}</p>}
                   </div>
                 )}
-                {m.billing?.action && trial && (() => {
-                  const p=m.billing.action;
-                  return <section className="mt-2 border-t border-border-default pt-2 min-w-0" aria-label="Récapitulatif facture">
-                    <p className="font-semibold">{p.buyer.name} {p.create && <small className="font-normal text-text-secondary">· nouveau client</small>}</p>
-                    {(p.buyer.phone || p.buyer.address) && <p className="text-caption text-text-secondary">{[p.buyer.phone,p.buyer.address].filter(Boolean).join(' · ')}</p>}
-                    <p>{p.sale.qty} {p.sale.unit} · {trial.label(p.sale.product)}</p>
-                    <p className="text-caption text-text-secondary">{amount(p.sale.price)} l’unité · FOIRE · Stock {p.before} → {p.before-p.sale.qty}</p>
-                    <p className="my-1 font-bold">{amount(p.sale.qty*p.sale.price)}</p>
-                    {activeQuote===p.id && <div className="flex gap-2 mt-2">
-                      <button className="rounded-xl bg-brand text-white px-3 py-2 font-semibold" onClick={()=>{setActiveQuote(undefined);addBilling(trial.decide(p.id,true));}}>Émettre</button>
-                      <button className="rounded-xl bg-surface-subtle px-3 py-2" onClick={()=>{setActiveQuote(undefined);addBilling(trial.decide(p.id,false));}}>Annuler</button>
-                    </div>}
-                  </section>;
-                })()}
-                {m.billing?.bill && trial && <InvoiceDownload bill={m.billing.bill} label={trial.label(m.billing.bill.product)} />}
+                {finance&&m.invoiceNumber&&<RegisteredPdf number={m.invoiceNumber}/>}
                 {m.action && !m.action.state && (
                   <div className="flex gap-2 mt-3">
                     <button onClick={() => decide(i, 'confirm')} disabled={busy}
@@ -678,12 +669,8 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
 
       {!landing&&issue&&<p role="alert" className="px-4 text-caption text-status-danger">{issue}</p>}
       {picker.element}
-      {trial && messages.length <= 1 && <div className="flex flex-wrap gap-2 px-4 pb-2">
-        <button className="rounded-full bg-surface-card border border-border-default px-3 py-1.5 text-caption" onClick={()=>send(trialExample)}>Essayer avec un nouveau client</button>
-        <button className="rounded-full bg-surface-card border border-border-default px-3 py-1.5 text-caption" onClick={()=>send('PDF '+trialNumber)}>Récupérer un PDF existant</button>
-      </div>}
       <form onSubmit={(e) => { e.preventDefault(); send(input); }}
-        className={trial ? "px-3 pt-2 pb-[max(12px,env(safe-area-inset-bottom))]" : "px-3 pt-2 pb-[max(96px,calc(76px+env(safe-area-inset-bottom)))]"}>
+        className={"px-3 pt-2 pb-[max(96px,calc(76px+env(safe-area-inset-bottom)))]"}>
         {(listening || caption) && <p role="status" className="px-3 pb-2 text-caption text-text-secondary line-clamp-2">
           {phase === 'waiting' ? 'Je prépare la réponse…' : phase === 'speaking' ? 'Réponse vocale · carré pour arrêter' :
             caption || 'Je t’écoute · dis « stop » pour quitter'}
@@ -711,7 +698,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
         )}
         <div className={cn('flex items-end gap-1 rounded-[24px] border bg-surface-card pl-1.5 pr-1.5 py-1.5 transition-colors',
           listening ? 'border-status-danger' : 'border-border-strong focus-within:border-brand')}>
-          {!trial && <button type="button" disabled={listening||!!preparing||busy} onClick={picker.open} aria-label="Joindre une photo ou des fichiers"
+          {<button type="button" disabled={listening||!!preparing||busy} onClick={picker.open} aria-label="Joindre une photo ou des fichiers"
             className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 text-text-secondary active:bg-surface-subtle">
             <Paperclip size={21} />
           </button>}
@@ -726,7 +713,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
               className="w-9 h-9 rounded-full bg-brand text-white flex items-center justify-center shrink-0 disabled:opacity-40">
               <ArrowUp size={20} strokeWidth={2.5} />
             </button>
-          ) : !trial && (
+          ) : (
             <button type="button" onClick={listen} disabled={!listening && (busy || !!preparing)}
               aria-label={listening ? 'Arrêter la conversation vocale' : 'Démarrer la conversation vocale avec envoi et lecture automatiques'}
               aria-pressed={listening}
@@ -765,20 +752,18 @@ function RichText({ text }: { text: string }) {
   );
 }
 
-function InvoiceDownload({bill,label}:{bill:NonNullable<BillingTurn['bill']>;label:string}){
-  const [url,setUrl]=useState('');
-  const [failed,setFailed]=useState(false);
-  const [attempt,setAttempt]=useState(0);
-  useEffect(()=>{
-    let live=true;let objectUrl='';
-    setFailed(false);
-    void invoicePdf(bill,label).then(blob=>{
-      if(live){objectUrl=URL.createObjectURL(blob);setUrl(objectUrl);}
-    }).catch(()=>{if(live)setFailed(true);});
-    return ()=>{live=false;if(objectUrl)URL.revokeObjectURL(objectUrl);};
-  },[bill,label,attempt]);
-  if(failed)return <button className="mt-2 underline" onClick={()=>setAttempt(n=>n+1)}>PDF indisponible · Réessayer</button>;
-  return <div className="mt-2">{url
-    ? <a className="inline-flex rounded-xl bg-brand text-white px-3 py-2 font-semibold" href={url} download={bill.number+'.pdf'}>Télécharger le PDF</a>
-    : <span className="text-caption text-text-secondary" role="status">Préparation du PDF…</span>}</div>;
+function RegisteredPdf({number}:{number:string}){
+  const [error,setError]=useState('');
+  const [busy,setBusy]=useState(false);
+  return <div className="oury-review"><button disabled={busy} onClick={async()=>{
+    setBusy(true);setError('');
+    try{
+      const url=URL.createObjectURL(await registeredInvoice(number));
+      const a=document.createElement('a');
+      a.href=url;a.download=number+'.pdf';a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),60000);
+    }catch(e){setError((e as Error).message);}
+    finally{setBusy(false);}
+  }}>{busy?'Préparation…':'Télécharger '+number+'.pdf'}</button>
+  {error&&<p role="alert">{error}</p>}</div>;
 }

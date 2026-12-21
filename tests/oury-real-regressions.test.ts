@@ -42,3 +42,18 @@ test('A rejected or throttled interpretation cannot fall through to a second act
     assert.ok(!('action' in reply));
   }
 });
+
+test('Disconnected or malformed responses cannot silently edit a commercial payment', async t => {
+  let mode = 'offline';
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (mode === 'offline') throw new TypeError('Offline');
+    if (mode === 'timeout') throw new DOMException('Deadline','AbortError');
+    return new Response('{}');
+  });
+  for (mode of ['offline','timeout','invalid']) {
+    const result = await interpret('Finalement il a remis 150 000 en billets', {
+      kind:'rep_payment',expect:'none',known:['amount','method'],question:''
+    },async ()=>'token');
+    assert.ok(result && 'text' in result && result.text.startsWith('⚠️'));
+  }
+});

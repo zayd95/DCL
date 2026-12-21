@@ -121,11 +121,11 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
   // Opération ouverte depuis un autre écran (ex. « Réception ici » sur une chambre)
   useEffect(() => {
     if (!pending || !canOpenOp(profile.role, pending.form)) return;
-    setForm(pending.form); setV(pending.preset); setError(null); setDone(null);
+    requestId.current=pending.preset.ouryWork||crypto.randomUUID(); setForm(pending.form); setV(pending.preset); setError(null); setDone(null);
   }, [pending?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV({ ...v, [k]: e.target.value });
-  const openForm = (f: Form) => { setForm(f); setV({}); setError(null); setDone(null); };
+  const openForm = (f: Form) => { requestId.current=crypto.randomUUID();setForm(f); setV({}); setError(null); setDone(null); };
   const product = products.find((p) => p.sku === v.product);
   const depotCode = v.depot || (depots.length === 1 ? depots[0].code : '');
   const lot = lots.find((l) => `${l.sku}|${l.lot_number}|${l.depot_code}` === v.lot_key)
@@ -141,6 +141,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
   const int = (s?: string) => (s ? Math.round(Number(s.replace(/\s/g, ''))) : undefined);
 
   const desk=workspace(workScope(profile));
+  const requestId=useRef('');
   const currentDraft=()=>!v.ouryWork||desk.list().some(w=>w.id===v.ouryWork && w.kind===form);
   const finishDraft=()=>{if(v.ouryWork)desk.remove(v.ouryWork);};
   const submitting=useRef(false);
@@ -184,16 +185,16 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
           break;
         }
         case 'encaissement': {
-          const r = await rpc<{ amount_xof: number; remaining_balance_xof: number }>('record_client_payment', {
-            p_client: v.client, p_amount_xof: int(v.amount), p_method: v.method || 'especes', p_reference: v.ref,
+          const r = await rpc<{ amount_xof: number; remaining_balance_xof: number }>('confirm_operation_once', {
+            p_id:requestId.current,p_kind:'payment',p_values:{client:v.client,amount:int(v.amount),method:v.method||'especes',ref:v.ref},
           });
           msg = `${fcfa(r.amount_xof)} encaissés de ${v.client}. Reste dû : ${fcfa(r.remaining_balance_xof)}.`;
           break;
         }
         case 'transfert':
-          await rpc('transfer_stock', {
-            p_product: v.product, p_qty: n(v.qty), p_from_depot: v.from, p_to_depot: v.to,
-            p_to_room: rooms.find((r) => r.room_id === v.room)?.room_code,
+          await rpc('confirm_operation_once', {
+            p_id:requestId.current,p_kind:'transfer',p_values:{product:v.product,qty:n(v.qty),from:v.from,to:v.to,
+            room:rooms.find((r) => r.room_id === v.room)?.room_code},
           });
           msg = `${qty(v.qty)} × ${product?.name ?? v.product} transférés ${v.from} → ${v.to}${v.room ? ` (${rooms.find((r) => r.room_id === v.room)?.room_name})` : ''}.`;
           break;
@@ -383,7 +384,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
         {form === 'vente' && (
           <InvoiceForm key={v.ouryWork} profile={profile} initialClient={v.client}
             initial={v.ouryWork?v:undefined} currentDraft={currentDraft}
-            onDone={(r) => { finishDraft(); setForm(null); setDone(`Facture ${r.invoice_number} créée : ${fcfa(r.total_xof)}. Retrouvez-la dans Créances › Factures.`); loadDay(); }} />
+            onDone={(r) => { if(canSeeFinance(profile.role)) window.dispatchEvent(new CustomEvent("oury:invoice",{detail:{scope:workScope(profile),number:r.invoice_number}})); finishDraft(); setForm(null); setDone(`Facture ${r.invoice_number} créée : ${fcfa(r.total_xof)}. Retrouvez-la dans Créances › Factures.`); loadDay(); }} />
         )}
 
         {form === 'reception' && <>
