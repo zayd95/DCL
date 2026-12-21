@@ -50,11 +50,26 @@ for width in [390,1366]:
     page.get_by_text('10 cartons reçus',exact=False).wait_for()
     print(width,ledger(),flush=True)
     assert [r['n'] for r in ledger()]==[98,6,4]
+    # Failure on the second line must roll back the first and the reservation of the reference.
+    try:
+        query(page, """select confirm_document_receipt('BAD-123','FOIRE',
+            '[{"product":"POU","lot":"AAAA","expected":1,"received":1,"expiry":"2099-12-31"},
+              {"product":"POU","lot":"LM2","expected":2,"received":2,"expiry":"2099-12-31"}]')""")
+        raise AssertionError('Existing lot accepted')
+    except Exception as err:
+        assert 'Lot existant' in str(err), str(err)
+    assert len(ledger())==3
+    assert query(page, "select count(*)::int n from stock_movements where type='entry'")[0]['n']==5
     page.close()
 page=boot(390,'?depot')
 attach('Livraison.txt',bon,'Mets ça en stock')
 page.get_by_text('Ton rôle ne permet pas cette réception.',exact=False).wait_for()
 assert not button('Préparer la réception').count()
+try:
+    query(page, "select confirm_document_receipt('DEP-123','ALM2','[]')")
+    raise AssertionError('Access not checked')
+except Exception as err:
+    assert 'Accès refusé' in str(err), str(err)
 print('depot blocked')
 b.close()
 p.stop()
