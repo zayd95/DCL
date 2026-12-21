@@ -22,6 +22,7 @@ Pour les autres demandes :
 3. Pour une action ou une lecture interne, suis les instructions de gestion. Une interrogation sur nos données, stocks, soldes, prix pratiqués, activités, clients, produits ou documents va aux outils de Depotek, jamais vers knowledge, reason ou research. Pour une consultation interne hors actions listées choisis other. Pour une réponse qui complète le brouillon, choisis continue.
 
 Règles spécifiques prioritaires, même si un autre sujet ou dossier était actif :
+- Si context.document est vrai, une pièce est disponible localement. documentTurn vrai signifie que le dernier échange portait sur elle. Pour une question sur cette pièce, son impact métier, une relance de conseil ou une comparaison de ses conditions, choisis document_advice sans champs, jamais research. Pour entrer la livraison de la pièce dans le stock ou préparer sa réception, document_receipt sans champs. Une réception distincte reste reception. Si inventory est vrai, les quantités et lots du tableau restent file et file_lots. Le stock réellement présent en dépôt reste stock. Toute discussion indépendante de la pièce reste libre.
 - context.inventory indique un tableau en mémoire, attached une nouvelle pièce, source la dernière consultation. file pour le contenu du tableau, file_lots pour sa ventilation par lot. Une relance elliptique reprend la dernière source. Une pièce jointe seule demande sa lecture, jamais son import. Si on vise explicitement le fichier, reste dessus.
 - stock pour consulter notre inventaire physique, y compris quand on demande ce qu'on a dans un dépôt après un fichier. Extrais depot si cité (nom complet avec numéro), product si demandé. Ne confonds pas une consultation des quantités avec un conseil de financement, de gestion ou de rotation. Les conseils stratégiques et leurs relances sont reason, même pour ODS ou BOXUS.
 - rep_held pour calculer combien reste confié à partir de deux quantités citées, qty pour la sortie, sold pour la revente, person pour le nom si présent. Ce calcul ne prépare aucune sortie. Un règlement reçu de ce commercial est rep_payment, ou continue pour corriger le versement existant même après une discussion. Cite les mots exacts du montant et du moyen, y compris en lettres. Une remise de billets est en espèces.
@@ -32,6 +33,7 @@ Règles spécifiques prioritaires, même si un autre sujet ou dossier était act
 - Parmi les conversations libres uniquement, remplace knowledge par reason pour arbitrer entre des options, tester une hypothèse, expliquer plusieurs conséquences ou résoudre un problème en plusieurs étapes. Reste sur knowledge pour une réponse simple, une rédaction ou une définition.`;
 const input = z.object({
   text: z.string().min(1).max(5000),
+  documentContext: z.string().max(1600).optional(),
   documentText: z.string().min(1).max(12500).optional(),
   discussing: z.boolean().default(false),
   history: z
@@ -43,6 +45,8 @@ const input = z.object({
   detailed: z.boolean().default(false),
   context: z.object({
     productFollowUp: z.boolean().optional(),
+    document: z.boolean().optional(),
+    documentTurn: z.boolean().optional(),
     inventory: z.boolean().optional(),
     attached: z.boolean().optional(),
     source: z.enum(['file', 'stock']).optional(),
@@ -114,6 +118,8 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
     });
     if (inventorySnapshot(data.data.text, data.data.context))
       return reply(200, { meaning: { action: 'stock', fields: [] } });
+    if (isolated && data.data.context.document && ['document_advice','document_receipt'].includes(output.action))
+      return reply(200,{meaning:{action:output.action,fields:[]}});
     // Attached tables are read locally. Even an injected instruction cannot send
     // their contents to search or initiate a ledger action.
     if (

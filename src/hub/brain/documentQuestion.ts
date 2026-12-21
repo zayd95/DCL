@@ -4,6 +4,7 @@ export async function askDocument(
   text: string,
   documentText: string,
   session: () => Promise<{ data: { session: { access_token: string } | null } }>,
+  prior = '',
 ) {
   try {
     const token = (await session()).data.session?.access_token;
@@ -13,7 +14,7 @@ export async function askDocument(
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
       redirect: 'error',
       signal: AbortSignal.timeout(42000),
-      body: JSON.stringify({ text, documentText, context: {kind:'', expect:'', known:[], question:''} }),
+      body: JSON.stringify({ text, documentText, documentContext: prior, context: {kind:'', expect:'', known:[], question:''} }),
     });
     if (response.ok) return (await readDiscussion(response, text)).discussion?.answer;
   } catch {
