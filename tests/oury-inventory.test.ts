@@ -2,7 +2,7 @@ import { inventorySnapshot } from '../backend/inventoryIntent';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { inspect } from '../src/hub/brain/stockStudy';
-import { fileStock, stockReport } from '../src/hub/brain/inventory';
+import { fileStock, stockReport, productFollowUp } from '../src/hub/brain/inventory';
 import { grounded } from '../src/hub/brain/meaning';
 import { publicSubject } from '../backend/knowledge';
 import { workScope } from '../src/hub/brain/work';
@@ -143,4 +143,16 @@ test('Ne jamais élargir un filtre, une pièce, un scénario ou un conseil en in
   ]) assert.equal(inventorySnapshot(text, {}), false, text);
   assert.equal(inventorySnapshot('Stock disponible ?', { attached: true }), false);
   assert.equal(inventorySnapshot('Stock disponible ?', { source: 'file' }), false);
+});
+
+test('Une restriction sur un produit du stock ne reprend pas un ancien conseil', () => {
+  const scope = { products: ['Sole', 'Thon', 'Thon rouge'] };
+  const text = 'Et si on se limite au thon ?';
+  assert.equal(productFollowUp(text, scope), 'Thon');
+  assert.equal(productFollowUp('Et pour le thon rouge ?', scope), 'Thon rouge');
+  assert.equal(productFollowUp('Comment financer le thon ?', scope), undefined);
+  assert.equal(productFollowUp('Et le saumon ?', scope), undefined);
+  assert.equal(productFollowUp(text), undefined);
+  assert.ok(inventorySnapshot(text, { source: 'stock', productFollowUp: true }));
+  assert.equal(inventorySnapshot(text, { source: 'file', productFollowUp: true }), false);
 });

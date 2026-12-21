@@ -1,4 +1,4 @@
-import { site, fileStock, stockReport, type Position, type Ownership } from '../brain/inventory';
+import { site, fileStock, stockReport, productFollowUp, type StockScope, type Position, type Ownership } from '../brain/inventory';
 import { stockQuestion, periodOf } from '../brain/stockQuestion';
 import type { Source } from '../brain/stockStudy';
 import type { Job } from '../StockLab';
@@ -14,7 +14,7 @@ import { type RepAnswer } from '../brain/repDesk';
 import type { useWork } from './useWork';
 import type { useRepDesk } from './useRepDesk';
 
-type Answer = Feedback & Knowledge & { source?: 'file' | 'stock'; study?: Job; rep?: RepAnswer };
+type Answer = Feedback & Knowledge & { stockScope?: StockScope; source?: 'file' | 'stock'; study?: Job; rep?: RepAnswer };
 
 // The active draft is the source of truth even if the user switches between
 // spoken and written messages. Never send the journal, saved notes or files.
@@ -65,6 +65,9 @@ export function useUnderstanding(
     ctx.inventory = !!sheet.current;
     ctx.attached = attached;
     ctx.source = previous?.source;
+    const scope = !attached && previous?.source === 'stock' ? previous.stockScope : undefined;
+    const filter = productFollowUp(text, scope);
+    ctx.productFollowUp = !!filter;
     const reply = await interpret(
       text,
       ctx,
@@ -109,7 +112,7 @@ export function useUnderstanding(
           (prior?.kind || work ? ' Le brouillon reste inchangé.' : ''),
       };
     const entities = [...new Set(q.match(/\b(?:ods|boxus)\b/g))].map((v) => v.toUpperCase());
-    const entity = entities.length === 1 ? entities[0] : undefined;
+    const entity = entities.length === 1 ? entities[0] : filter ? scope?.entity : undefined;
     // Entity and product are independent dimensions, even if the router conflates them.
     const productFilter = (value?: string) =>
       value && !entities.includes(value.toUpperCase()) ? value : undefined;
@@ -131,7 +134,7 @@ export function useUnderstanding(
       if (!fields) return { text: 'Pour quel dépôt ?' };
       const mentioned = [...new Set((q.match(/\b(?:almadies ?(?:deux|2)|alm2|foire)\b/g) || []).map(site))];
       if (mentioned.length > 1) return { text: 'Tu veux le détail des deux dépôts ou un seul ?' };
-      const depot = fields.depot || mentioned[0];
+      const depot = fields.depot || mentioned[0] || (filter ? scope?.depot : undefined);
       if (!depot && /\balmadies\b/.test(q)) return { text: 'Tu parles d’Almadies 2 ?' };
       try {
         const [positions, owners] = await Promise.all([
@@ -145,9 +148,12 @@ export function useUnderstanding(
         ]);
         if (positions.error || !positions.data || positions.count !== positions.data.length)
           return { text: 'Inventaire partiel. Je ne peux pas garantir le total.' };
+        const rows = positions.data as Position[];
+        const product = filter || productFilter(fields.product);
         return {
           source: 'stock',
-          text: stockReport(positions.data as Position[], owners, depot, entity, productFilter(fields.product)),
+          stockScope: { depot, entity, products: [...new Set(rows.map(row => row.product_name))] },
+          text: stockReport(rows, owners, depot, entity, product),
         };
       } catch {
         return { text: 'Stock Depotek indisponible. Je ne peux pas vérifier les quantités.' };
