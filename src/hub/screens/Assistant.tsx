@@ -40,9 +40,9 @@ import { invoicePdf } from '../brain/invoicePdf';
 type FileMeta = Pick<Attachment, 'name' | 'kind' | 'preview'>;
 type Msg = Knowledge & { source?:'file'|'stock'; study?:Job; rep?:RepAnswer; work?:Work; billing?: BillingTurn; privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
 
-export function Assistant({ profile, startVoice, direct=false, active=true, onExit, invoiceTrial=false }: {
+export function Assistant({ profile, startVoice, direct=false, active=true, onExit, invoiceTrial=false, previewDocuments=false }: {
   profile: Profile; startVoice?:React.MutableRefObject<(()=>void)|null>;
-  direct?:boolean; active?:boolean; onExit?:()=>void; invoiceTrial?:boolean;
+  direct?:boolean; active?:boolean; onExit?:()=>void; invoiceTrial?:boolean; previewDocuments?:boolean;
 }) {
   const desk=useWork(profile,active);
   const reps=useRepDesk(profile,desk.scope,active&&!invoiceTrial);
@@ -163,12 +163,12 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       inputRef.current?.focus();
     } catch (e) {
       showThread();
-      setMessages((m) => [...m, { role: 'model', text: `⚠️ ${explainError(e)}` }]);
+      setMessages((m) => [...m, { role: 'model', privateCheck:true, text: `⚠️ ${explainError(e)}` }]);
     } finally {
       setPreparing((n) => n - 1);
     }
   };
-  const picker = useDocPicker((f) => void addFile(f), { multiple: true, accept: 'image/*,application/pdf,.csv,.txt,.xlsx,.xls,.ods' });
+  const picker = useDocPicker((f) => void addFile(f), { multiple: true, accept: 'image/*,application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.csv,.tsv,.txt,.json,.xlsx,.xls,.xlsm,.ods' });
 
   useEffect(() => {
     if (!invoiceTrial) try { localStorage.setItem(STORAGE_KEY, JSON.stringify(messages.filter(m=>!m.privateCheck).slice(-40).map((m) => (m.files ? { ...m, files: m.files.map(({ name, kind }) => ({ name, kind })) } : m)))); } catch { /* stockage indisponible */ }
@@ -203,7 +203,8 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
   };
   const send = async (text: string, files = pending, byVoice = false, shortcut = false) => {
     if (!byVoice && voice.current && voice.current.phase !== 'idle') stop();
-    const original = (byVoice ? text.trim().replace(/[.?!]+$/, '') : text.trim()) || (files.length ? (files.length > 1 ? 'Analyse ces documents.' : 'Analyse ce document.') : '');
+    const localDocument=previewDocuments && files.length>0 && !(files.length===1 && files[0].inventory);
+    const original = (byVoice ? text.trim().replace(/[.?!]+$/, '') : text.trim()) || (localDocument ? 'Lecture locale' : files.length ? (files.length > 1 ? 'Analyse ces documents.' : 'Analyse ce document.') : '');
     const t = !files.length ? address(original) || original : original;
     if (!t || busy || desk.checking || preparing) { if (byVoice) stop(); return; }
     if(!trial)showThread();
@@ -229,12 +230,31 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       setMessages(prev=>[...prev,{role:'user',text:t,privateCheck:true,
         files:files.length?files.map(({name,kind})=>({name,kind})):undefined},answer]);
     };
+    if(!finance && /\b(?:soldes?|creances?|dettes?|brouillons? (?:de (?:la )?)?direction|encaiss(?:e|ements?)|tresorerie)\b/.test(norm(t)))
+      return privateReply({role:'model',privateCheck:true,text:'Ton rôle ne donne pas accès aux comptes ou brouillons de direction.'});
+    if(localDocument){
+      setBusy(true);
+      setStage('Lecture locale…');
+      try {
+        const {transcribe}=await import('../brain/reader');
+        const content=await transcribe(files,setStage);
+        let answer=content;
+        if(profile.direction && text.trim() && t!=='Lecture locale' && !localRead(t)){
+          setStage('Analyse du texte extrait…');
+          const {askDocument}=await import('../brain/documentQuestion');
+          const result=await askDocument(t,content,supabase.auth.getSession.bind(supabase.auth));
+          answer=result ? 'Lecture seule · '+files.map(f=>f.name).join(', ')+'\n'+result
+            : 'Analyse indisponible. Voici la lecture locale.\n'+content;
+        }
+        return privateReply({role:'model',privateCheck:true,text:answer});
+      }catch(err){
+        return privateReply({role:'model',privateCheck:true,text:'Lecture impossible. '+explainError(err)});
+      }finally{setBusy(false);setStage('');}
+    }
     if(table && !table.inventory && !/relev[eé]|banque|rapprochement|wave|orange money/i.test(t+' '+table.name))
       return privateReply({role:'model',privateCheck:true,text:table.inventoryError||'Tableau illisible.'});
     if(files.length>1 && files.some(f=>f.inventory))
       return privateReply({role:'model',privateCheck:true,text:'Joins un seul inventaire pour ne pas mélanger les stocks.'});
-    if(!finance && /\b(?:soldes?|creances?|dettes?|brouillons? (?:de (?:la )?)?direction|encaiss(?:e|ements?)|tresorerie)\b/.test(norm(t)))
-      return privateReply({role:'model',privateCheck:true,text:'Ton rôle ne donne pas accès aux comptes ou brouillons de direction.'});
     const eligible = !!profile.direction && !files.length;
     const cashCount = saved.cash.get() && !messages.at(-1)?.rep?.plan?.kind && !desk.focused() && /^\d/.test(t);
     if(profile.direction && !shortcut && (table?.inventory || (eligible && !cashCount))){
@@ -407,7 +427,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       const res = await call({ action_id: action.id, decision });
       setMessages((m) => [...m, { role: 'model', text: res.reply }]);
     } catch (e) {
-      setMessages((m) => [...m, { role: 'model', text: `⚠️ ${explainError(e)}` }]);
+      setMessages((m) => [...m, { role: 'model', privateCheck:true, text: `⚠️ ${explainError(e)}` }]);
     } finally {
       setStage('');
       setBusy(false);
@@ -497,7 +517,18 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
   const locked=busy||desk.checking||listening||!!preparing||!!pending.length;
 
   return (
-    <div className="hub-assistant h-full flex flex-col">
+    <div className="hub-assistant h-full flex flex-col"
+      onDragOver={e=>{if(e.dataTransfer.types.includes('Files')) e.preventDefault();}}
+      onDrop={e=>{
+        if(!e.dataTransfer.files.length)return;
+        e.preventDefault();
+        if(!trial&&!busy&&!listening) Array.from(e.dataTransfer.files).forEach(f=>void addFile(f));
+      }}
+      onPaste={e=>{
+        if(trial||busy||listening||!e.clipboardData.files.length)return;
+        e.preventDefault();
+        Array.from(e.clipboardData.files).forEach(f=>void addFile(f));
+      }}>
       {panel && active && <Oury phase={phase} caption={caption} busy={busy}
         prefs={prefs} change={updatePrefs} link={live.link} eligible={!!profile.direction} directAudio={directAudio} startFallback={live.startFallback}
         advance={()=>{
@@ -657,6 +688,8 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
           {phase === 'waiting' ? 'Je prépare la réponse…' : phase === 'speaking' ? 'Réponse vocale · carré pour arrêter' :
             caption || 'Je t’écoute · dis « stop » pour quitter'}
         </p>}
+        {previewDocuments && profile.direction && pending.length>0 && !(pending.length===1 && pending[0].inventory) &&
+          <p className="px-3 pb-2 text-caption">Lecture locale. Avec une question, le texte extrait est envoyé à GPT‑5.2. Données fictives uniquement.</p>}
         {(pending.length > 0 || preparing > 0) && (
           <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2">
             {pending.map((f, k) => (

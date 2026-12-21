@@ -30,6 +30,7 @@ Règles spécifiques prioritaires, même si un autre sujet ou dossier était act
 - Parmi les conversations libres uniquement, remplace knowledge par reason pour arbitrer entre des options, tester une hypothèse, expliquer plusieurs conséquences ou résoudre un problème en plusieurs étapes. Reste sur knowledge pour une réponse simple, une rédaction ou une définition.`;
 const input = z.object({
   text: z.string().min(1).max(5000),
+  documentText: z.string().min(1).max(12500).optional(),
   discussing: z.boolean().default(false),
   history: z
     .array(z.object({ question: z.string().max(1200), answer: z.string().max(8000) }))
@@ -88,6 +89,10 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
       recent = (usage.get(role) || []).filter((t) => now - t < 60000);
     if (recent.length >= 40) return reply(429);
     usage.set(role, [...recent, now]);
+    if (data.data.documentText) {
+      if (!isolated) return reply(403);
+      return respond({ ...data.data, history: [] }, res, false);
+    }
     const { output, response } = await generateText({
       model: 'openai/gpt-4.1-mini',
       system,

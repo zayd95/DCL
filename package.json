@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "vite build --mode oury-fixture && tsx tests/eval/runner.mjs",
+    "build": "vite build --mode oury-fixture && tsx tests/eval/document.mjs",
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit"
