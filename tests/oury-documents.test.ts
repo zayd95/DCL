@@ -28,3 +28,23 @@ test('Ordinary tables and text can be read offline together with their names', a
   assert.equal(await askDocument('Quand ?', content, async () => ({ data: {session:null} })), undefined);
   assert.equal(network.mock.calls.length, 0);
 });
+
+test('Fichiers cloud : type générique, extension absente et formats à exporter', async () => {
+  const pdf = await prepareFile(new File(['%PDF-1.7'], 'Bon.PDF', { type: 'application/octet-stream' }));
+  assert.equal(pdf.kind, 'pdf');
+  const { utils, write } = await import('xlsx');
+  const book = utils.book_new();
+  utils.book_append_sheet(book, utils.aoa_to_sheet([['Produit', 'Quantité'], ['Fictif', 12]]));
+  const bytes = write(book, { type: 'array', bookType: 'xlsx' });
+  for (const file of [
+    new File([bytes], 'Stock.XLSX', { type: '' }),
+    new File([bytes], 'Stock', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+  ]) {
+    const table = await prepareFile(file);
+    assert.equal(table.kind, 'table');
+    assert.match(await transcribe([table], () => {}), /Fictif,12/);
+  }
+  await assert.rejects(prepareFile(new File([], 'Absent.pdf')), /fichier vide/);
+  await assert.rejects(prepareFile(new File(['fake'], 'Stock.numbers')), /PDF ou en Excel/);
+  await assert.rejects(prepareFile(new File(['fake'], 'Autre.zip')), /non pris en charge/);
+});

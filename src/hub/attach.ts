@@ -49,7 +49,10 @@ function draw(img: HTMLImageElement, max: number, quality: number): string {
 
 export async function prepareFile(file: File): Promise<Attachment> {
   const name = file.name || 'Photo';
-  const lower = name.toLowerCase();
+  if (!file.size) throw Error(`${name} : fichier vide. Vérifie le téléchargement dans Fichiers puis réessaie.`);
+  const lower = name.trim().toLowerCase();
+  const mime = file.type.split(';')[0].trim().toLowerCase();
+  const extensionless = !lower.includes('.');
 
   if (file.type.startsWith('image/') || /\.(heic|heif|jpe?g|png|webp)$/.test(lower)) {
     // 2000 px suffisent pour lire une facture ; le fichier pèse ~300-600 Ko au lieu de 4-8 Mo
@@ -65,7 +68,12 @@ export async function prepareFile(file: File): Promise<Attachment> {
     return { name, mime: 'application/pdf', data, kind: 'pdf', size: data.length };
   }
 
-  if (/\.(xlsx|xlsm|xls|ods)$/.test(lower)) {
+  if (/\.(xlsx|xlsm|xls|ods)$/.test(lower) || (extensionless && [
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.ms-excel',
+    'application/vnd.oasis.opendocument.spreadsheet',
+    'application/vnd.ms-excel.sheet.macroenabled.12',
+  ].includes(mime))) {
     // Excel → texte CSV, feuille par feuille (bibliothèque chargée seulement quand il le faut)
     const XLSX = await import('xlsx');
     const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true, dateNF: "yyyy-mm-dd" });
@@ -76,7 +84,7 @@ export async function prepareFile(file: File): Promise<Attachment> {
     return { name, mime: 'text/plain', data, kind: 'table', size: data.length };
   }
 
-  if (lower.endsWith('.docx')) {
+  if (lower.endsWith('.docx') || (extensionless && mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')) {
     const { wordText } = await import('./brain/word');
     const data = textToBase64(await wordText(file));
     return { name, mime: 'text/plain', data, kind: 'text', size: data.length };
@@ -89,5 +97,7 @@ export async function prepareFile(file: File): Promise<Attachment> {
     return { name, mime: 'text/plain', data, kind: lower.endsWith('.txt') ? 'text' : 'table', size: data.length };
   }
 
+  if (/\.(pages|numbers|doc|rtf|key|pptx?)$/.test(lower))
+    throw Error(`${name} : exporte ce document en PDF${lower.endsWith('.numbers') ? ' ou en Excel' : ''} puis joins la copie.`);
   throw new Error(`${name} : format non pris en charge (photo, PDF, Word .docx, texte, Excel ou CSV).`);
 }
