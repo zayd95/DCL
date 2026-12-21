@@ -88,7 +88,13 @@ export function grounded(text: string, meaning: Meaning): Change | undefined {
       )
         return;
       used.add(part);
-      const digits = numbers(part.replace(/\s*(?:fcfa|francs?(?: cfa)?|xof|f)$/, '').trim());
+      // The router may quote a full noun phrase. Keep the exact-quote and
+      // number-boundary checks above, then strip only a compatible unit.
+      const quantity = key === 'qty' || key === 'sold';
+      const unit = quantity
+        ? /\s+cartons?(?: (?:confies?|revendus?|vendus?))?$/
+        : /\s*(?:fcfa|francs?(?: cfa)?|xof|f)$/;
+      const digits = numbers(part.replace(unit, '').trim());
       if (!/^(?:\d+|\d{1,3}(?: \d{3})+)$/.test(digits)) return;
       const n = Number(digits.replaceAll(' ', ''));
       if (
@@ -136,6 +142,12 @@ export async function interpret(
       redirect: 'error',
     });
     clearTimeout(timer);
+    // A saturated router must not reinterpret a correction through another service.
+    if (response.status === 429)
+      return { text: '⚠️ Trop de demandes en ce moment. Réessaie dans un instant. Aucun brouillon modifié.' };
+    if (response.status === 401 || response.status === 403)
+      return { text: '⚠️ Accès non autorisé pour cette session.' };
+    if (response.status >= 500) return { text: unavailable };
     if (response.ok && response.headers.get('content-type')?.includes('application/x-ndjson')) {
       return readDiscussion(response, text, options?.display).catch(() => ({ text: unavailable }));
     }

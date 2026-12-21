@@ -98,7 +98,7 @@ export function useUnderstanding(
     const q = norm(text);
     if (
       result?.action === 'promise' ||
-      (/\b(?:reglera|paiera|payera|versera|promet|compte (?:solder|payer)|va (?:payer|regler|verser))\b/.test(
+      (/\b(?:reglera|paiera|payera|versera|enverra|promet|(?:prevoit de|compte|projette de) (?:me |nous )?(?:faire parvenir|envoyer|verser|solder|payer|regler)|va (?:payer|regler|verser))\b/.test(
         q,
       ) &&
         !text.includes('?'))
@@ -110,6 +110,9 @@ export function useUnderstanding(
       };
     const entities = [...new Set(q.match(/\b(?:ods|boxus)\b/g))].map((v) => v.toUpperCase());
     const entity = entities.length === 1 ? entities[0] : undefined;
+    // Entity and product are independent dimensions, even if the router conflates them.
+    const productFilter = (value?: string) =>
+      value && !entities.includes(value.toUpperCase()) ? value : undefined;
     if (result?.action === 'file' || result?.action === 'file_lots') {
       const src = sheet.current;
       if (!src) return { text: 'Joins le tableau à lire.' };
@@ -118,7 +121,7 @@ export function useUnderstanding(
       if (!fields) return { text: 'Quelle partie du fichier veux-tu vérifier ?' };
       return {
         source: 'file',
-        text: fileStock(src, result.action === 'file_lots', fields.depot, fields.product, entity),
+        text: fileStock(src, result.action === 'file_lots', fields.depot, productFilter(fields.product), entity),
         study: topic ? { src, topic, days: periodOf(text) || 7 } : undefined,
       };
     }
@@ -144,7 +147,7 @@ export function useUnderstanding(
           return { text: 'Inventaire partiel. Je ne peux pas garantir le total.' };
         return {
           source: 'stock',
-          text: stockReport(positions.data as Position[], owners, depot, entity, fields.product),
+          text: stockReport(positions.data as Position[], owners, depot, entity, productFilter(fields.product)),
         };
       } catch {
         return { text: 'Stock Depotek indisponible. Je ne peux pas vérifier les quantités.' };
