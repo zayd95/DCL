@@ -17,6 +17,7 @@ export const actions = [
   'encaissement',
   'clarify',
   'knowledge',
+  'reason',
   'research',
   'other',
 ] as const;

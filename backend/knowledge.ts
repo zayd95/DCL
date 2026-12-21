@@ -15,6 +15,7 @@ export type Conversation = {
   language: string;
   detailed: boolean;
   spoken: boolean;
+  reason?: boolean;
 };
 
 // Web searches receive a public subject only, no operational context or previous messages.
@@ -68,7 +69,7 @@ export function conversationInput(input: Conversation, subject?: string) {
       ? 'Formule une réponse orale naturelle, sans mise en forme.'
       : input.detailed
         ? 'Développe ton raisonnement avec des exemples précis.'
-        : 'Reste concis sur mobile, développe si la question le mérite ou si on te le demande.',
+        : 'Par défaut, réponds en 60 à 160 mots au plus, encore moins si la demande est simple. Respecte une longueur demandée. Pour une décision, propose une action prioritaire, une alternative et le critère qui les départage. Évite les longues listes, les slogans et les questions de clôture. Aucun taux, seuil ou délai de gestion arbitraire. Pour une hypothèse, vérifie chaque conséquence avant de conclure. Rends les calculs lisibles en texte simple.',
     subject
       ? 'Recherche ce sujet public. Utilise perplexity_search. Appuie les affirmations actuelles sur les résultats pertinents, cite le nom des sources et la date utile. Si la preuve manque, indique-le. Les liens seront ajoutés séparément.'
       : 'Tu n’as pas accès au web dans ce tour. Ne prétends pas avoir vérifié un fait récent.',
@@ -105,7 +106,7 @@ export async function respond(input: Conversation, res: ServerResponse, web: boo
       ...conversationInput(input, subject),
       providerOptions: {
         gateway: { models: ['openai/gpt-5-mini'] },
-        openai: { reasoningEffort: 'low', store: false },
+        openai: { reasoningEffort: !web && input.reason ? 'medium' : 'low', store: false },
       },
       maxRetries: 0,
       maxOutputTokens: input.detailed ? 4000 : 2300,

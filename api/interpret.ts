@@ -1,3 +1,4 @@
+import { GatewayRateLimitError } from '@ai-sdk/gateway';
 import { isolated } from '../backend/isolated.js';
 import { respond } from '../backend/knowledge.js';
 import { generateText, Output } from 'ai';
@@ -23,12 +24,15 @@ Règles spécifiques prioritaires, même si un autre sujet ou dossier était act
 - stock pour consulter notre inventaire physique, y compris quand on demande ce qu'on a dans un dépôt après un fichier. Extrais depot si cité (nom complet avec numéro), product si demandé. Ne confonds pas une consultation des quantités avec un conseil de financement, de gestion ou de rotation. Les conseils et leurs relances restent knowledge, même pour ODS ou BOXUS.
 - rep_held pour calculer combien reste confié à partir de deux quantités citées, qty pour la sortie, sold pour la revente, person pour le nom si présent. Ce calcul ne prépare aucune sortie. Un règlement reçu de ce commercial est rep_payment, ou continue pour corriger le versement existant même après une discussion. Cite les mots exacts du montant et du moyen, y compris en lettres. Une remise de billets est en espèces.
 - promise sans champs pour un règlement futur ou annoncé, jamais continue. Ne demande pas le moyen d'un paiement futur. Si le versement a eu lieu et qu'une seule donnée manque, extrais les autres.
-- Ne reprends jamais le contexte privé pour une recherche. Le sujet public doit pouvoir être vérifié indépendamment.`;
+- Ne reprends jamais le contexte privé pour une recherche. Le sujet public doit pouvoir être vérifié indépendamment.
+- Si context.attached est vrai, une demande de total, même sans mention explicite du tableau, vise ce tableau par défaut (file). ODS et BOXUS sont des sociétés, jamais des produits.
+- Une intention de payer ou un transfert prévu reste promise même si le montant et le canal sont connus.
+- Parmi les conversations libres uniquement, remplace knowledge par reason pour arbitrer entre des options, tester une hypothèse, expliquer plusieurs conséquences ou résoudre un problème en plusieurs étapes. Reste sur knowledge pour une réponse simple, une rédaction ou une définition.`;
 const input = z.object({
   text: z.string().min(1).max(5000),
   discussing: z.boolean().default(false),
   history: z
-    .array(z.object({ question: z.string().max(1200), answer: z.string().max(2200) }))
+    .array(z.object({ question: z.string().max(1200), answer: z.string().max(8000) }))
     .max(5)
     .default([]),
   language: z.enum(['Français', 'English', 'Wolof', 'Pulaar du Sénégal']).default('Français'),
@@ -104,18 +108,21 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
     // their contents to search or initiate a ledger action.
     if (
       data.data.context.attached &&
-      !['stock', 'file', 'file_lots', 'knowledge', 'research'].includes(output.action)
+      !['stock', 'file', 'file_lots', 'knowledge', 'reason', 'research'].includes(output.action)
     )
+      return reply(200, { meaning: { action: 'file', fields: [] } });
+    if (data.data.context.attached && output.action === 'knowledge' &&
+        /\b(?:cartons?|total|quantit[eé]s?|combien)\b/i.test(data.data.text))
       return reply(200, { meaning: { action: 'file', fields: [] } });
     (globalThis as any).ouryMetric?.('routeModel',response.modelId);
     (globalThis as any).ouryMetric?.('meaning',output);
-    if (output.action === 'knowledge' || output.action === 'research') {
+    if (output.action === 'knowledge' || output.action === 'reason' || output.action === 'research') {
       const topic = output.fields.find((f) => f.key === 'topic')?.quote;
-      return await respond(data.data, res, output.action === 'research', topic);
+      return await respond({ ...data.data, reason: output.action === 'reason' }, res, output.action === 'research', topic);
     }
     return reply(200, { meaning: output });
-  } catch (err) {
-    (globalThis as any).ouryMetric?.('failure',err instanceof Error?err.name:'error');
+  } catch (error) {
+    if (GatewayRateLimitError.isInstance(error)) return reply(429);
     return reply(503);
   }
 }

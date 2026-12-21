@@ -4,6 +4,10 @@ export type Knowledge = { text: string; discussion?: Discussion; sources?: Sourc
 
 // Keep only successful, explicitly general exchanges in this chat. In particular,
 // no ledger responses, document contents, draft summaries or personal notes.
+function excerpt(answer: string) {
+  // Preserve the recommendation at the end of a long answer as well as its assumptions.
+  return answer.length <= 8000 ? answer : answer.slice(0, 4990) + '\n[…]\n' + answer.slice(-3000);
+}
 export function recentDiscussion(messages: { discussion?: Discussion }[]) {
   return messages
     .flatMap((m) =>
@@ -11,7 +15,7 @@ export function recentDiscussion(messages: { discussion?: Discussion }[]) {
         ? [
             {
               question: m.discussion.question.slice(0, 1200),
-              answer: m.discussion.answer.slice(0, 2200),
+              answer: excerpt(m.discussion.answer),
             },
           ]
         : [],
