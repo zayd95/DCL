@@ -1,6 +1,6 @@
 import { GatewayRateLimitError } from '@ai-sdk/gateway';
 import { isolated } from '../backend/isolated.js';
-import { inventorySnapshot } from '../backend/inventoryIntent.js';
+import { inventorySnapshot, documentFollowUp } from '../backend/inventoryIntent.js';
 import { respond } from '../backend/knowledge.js';
 import { generateText, Output } from 'ai';
 import { z } from 'zod';
@@ -118,6 +118,8 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
     });
     (globalThis as any).ouryMetric?.('routeModel',response.modelId);
     (globalThis as any).ouryMetric?.('meaning',output);
+    if (isolated && documentFollowUp(data.data.text, data.data.context, output.action))
+      return reply(200, { meaning: { action: 'document_advice', fields: [] } });
     if (inventorySnapshot(data.data.text, data.data.context))
       return reply(200, { meaning: { action: 'stock', fields: [] } });
     if (isolated && data.data.context.document && ['document_advice','document_receipt'].includes(output.action))

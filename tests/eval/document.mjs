@@ -40,6 +40,7 @@ app.post('/api/interpret',async(req,res)=>{
   const row=requests.get(req.get('X-Benchmark'))||{statuses:[]};
   const id=req.get('X-Benchmark');
   if(!id||!Object.values(cases).flat().includes(req.body.text))return res.sendStatus(400);
+  if(req.body.documentText?.includes('REC-123'))row.usedDocument=true;
   requests.set(id,row);
   const start=performance.now();
   await logs.run(row,()=>handler(req,res));
@@ -116,7 +117,7 @@ async function run(key,w) {
     page.off('response',report);
     const raw=JSON.stringify({id,before,status,...requests.get(id),...info,answer:answer.slice(0,12000)});
     for(let off=0;off<raw.length;off+=1300) console.log('MEASURE',id,off,raw.slice(off,off+1300));
-    if(i===1 && (!requests.get(id)?.answerModel || !/réception|fournisseur|échéance/i.test(answer)))throw Error('Advice not grounded');
+    if(i===1 && (!requests.get(id)?.answerModel || !requests.get(id)?.usedDocument || !/r[eé]ception/i.test(answer.split('Voir le texte extrait')[0])))throw Error('Advice not grounded');
     if(i===2){
       const dlg=page.getByRole('dialog');
       await dlg.getByText('Cartons comptés').waitFor({timeout:8000});

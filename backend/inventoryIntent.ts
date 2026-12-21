@@ -27,3 +27,17 @@ export function inventorySnapshot(text: string, context: { attached?: boolean; s
     return /\b(dispos?|disponibles?|actuels?|maintenant|actuellement|en ce moment|physique|reste|combien|notre|nos|mes|mon|depotek|foire|almadies|alm2|ods|boxus)\b/.test(q);
   return /\bcombien\b/.test(q) && /\bcartons?\b/.test(q) && /\b(dispos?|disponibles?|depots?)\b/.test(q);
 }
+
+// The model can mistake a request for advice about the last document for
+// general strategy. Resolve explicit references before a free answer or search.
+export function documentFollowUp(
+  text: string,
+  context: { document?: boolean; documentTurn?: boolean; attached?: boolean },
+  action: string,
+) {
+  if (!context.document || !(context.documentTurn || context.attached)) return false;
+  if (!['knowledge','reason','research','other','clarify'].includes(action)) return false;
+  const q = fold(text);
+  if (/\b(oublie|laisse de cote|sans tenir compte|autre sujet|independamment)\b/.test(q)) return false;
+  return /\b(ces? (conditions|termes|delais|prix|montants|chiffres|volumes|bon|document|fichier|devis|pdf|contrat)|cette (piece|commande|facture|livraison|clause|echeance|offre)|ci joint|piece jointe|dans (le pdf|le document|le bon|la facture))\b/.test(q);
+}
