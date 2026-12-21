@@ -24,7 +24,7 @@ createRoot(document.getElementById('root')!).render(
     </header>
     <NavContext.Provider value={{ openCommercial: review, openOp: review, openSettings: review }}>
       <main className="oury-home min-h-0 flex-1">
-        <Assistant profile={profile} />
+        <Assistant profile={profile} previewDocuments />
       </main>
     </NavContext.Provider>
   </div>,
