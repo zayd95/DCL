@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import documentReceipt from '../../supabase/proposals/document_receipt.sql?raw';
 // Preview-only transport. No network, no persistent database, no new UI.
 import { PGlite } from '@electric-sql/pglite';
 import stub from '../../supabase/tests/00_supabase_stub.sql?raw';
@@ -18,6 +19,7 @@ const ready=(async()=>{
   await db.exec(stub);
   for(const path of Object.keys(migrations).sort())
     await db.exec(migrations[path].replace('create extension if not exists pgcrypto;',''));
+  await db.exec(documentReceipt);
   await db.exec(`
     create function public.seed_demo_identity() returns trigger language plpgsql security definer as $$
     begin
@@ -42,7 +44,7 @@ const ready=(async()=>{
   `);
   return db;
 })();
-const allowed=new Set('confirm_operation_once direction_mode rep_snapshot pilot_snapshot operations_day confirm_container_receipt create_client sale_quote create_sale transfer_stock record_client_payment record_payment rep_post direction_receipts'.split(' '));
+const allowed=new Set('confirm_document_receipt confirm_operation_once direction_mode rep_snapshot pilot_snapshot operations_day confirm_container_receipt create_client sale_quote create_sale transfer_stock record_client_payment record_payment rep_post direction_receipts'.split(' '));
 const blocked=()=>{throw Error('Indisponible en recette isolée.')};
 const name=(s:string)=>/^[a-z_]+$/.test(s)?s:blocked();
 function from(table:string){

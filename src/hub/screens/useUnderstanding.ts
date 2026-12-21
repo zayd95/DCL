@@ -14,7 +14,7 @@ import { type RepAnswer } from '../brain/repDesk';
 import type { useWork } from './useWork';
 import type { useRepDesk } from './useRepDesk';
 
-type Answer = Feedback & Knowledge & { stockScope?: StockScope; source?: 'file' | 'stock'; study?: Job; rep?: RepAnswer };
+type Answer = Feedback & Knowledge & { documentAction?:'document_advice'|'document_receipt'; stockScope?: StockScope; source?: 'file' | 'stock'; study?: Job; rep?: RepAnswer };
 
 // The active draft is the source of truth even if the user switches between
 // spoken and written messages. Never send the journal, saved notes or files.
@@ -35,6 +35,8 @@ export function useUnderstanding(
     display?: (text: string) => void,
     general = false,
     attached = false,
+    document = false,
+    documentTurn = false,
   ): Promise<Answer | undefined> {
     if (
       !profile.direction ||
@@ -64,6 +66,8 @@ export function useUnderstanding(
     const ctx = frame(work, prior, discussing ? '' : question?.slice(0, 180));
     ctx.inventory = !!sheet.current;
     ctx.attached = attached;
+    ctx.document = document;
+    ctx.documentTurn = documentTurn;
     ctx.source = previous?.source;
     const scope = !attached && previous?.source === 'stock' ? previous.stockScope : undefined;
     const filter = productFollowUp(text, scope);
@@ -85,6 +89,10 @@ export function useUnderstanding(
     if (reply && 'text' in reply) return reply;
     const result = reply && 'action' in reply ? reply : undefined;
     if (general) return;
+    if (document && (result?.action==='document_advice'||result?.action==='document_receipt'))
+      return {text:'',documentAction:result.action};
+    if (document && !sheet.current && (result?.action==='file'||result?.action==='file_lots'))
+      return {text:'',documentAction:'document_advice'};
     if (
       work?.id !== desk.current()?.id ||
       (!work && JSON.stringify(reps.current()) !== JSON.stringify(prior))

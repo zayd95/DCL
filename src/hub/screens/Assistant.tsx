@@ -1,3 +1,5 @@
+import {DeliveryReview} from './DeliveryReview';
+import {readDelivery, readingSummary, deliveryIntent, type Reading} from '../brain/delivery';
 import {pdfRequest, registeredInvoice} from '../brain/registeredInvoice';
 import type {Knowledge} from '../brain/discussion';
 import {useUnderstanding} from './useUnderstanding';
@@ -37,7 +39,7 @@ import { asksAudit, audit, compareFiles } from '../pilot/chatControl';
 import { cx as cn } from '../cx';
 
 type FileMeta = Pick<Attachment, 'name' | 'kind' | 'preview'>;
-type Msg = Knowledge & { invoiceNumber?:string; source?:'file'|'stock'; study?:Job; rep?:RepAnswer; work?:Work;  privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
+type Msg = Knowledge & { reading?:Reading; documentTurn?:boolean; invoiceNumber?:string; source?:'file'|'stock'; study?:Job; rep?:RepAnswer; work?:Work;  privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
 
 export function Assistant({ profile, startVoice, direct=false, active=true, onExit, previewDocuments=false }: {
   profile: Profile; startVoice?:React.MutableRefObject<(()=>void)|null>;
@@ -67,6 +69,8 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
   const STORAGE_KEY = 'depotek.assistant.history.'+desk.scope;
   const [landing,showHome]=useState(true);
   const sheet=useRef<Source | undefined>(undefined);
+  const [reading,setReading]=useState<Reading>();
+  const [reviewReading,setReviewReading]=useState<Reading>();
   const [issue,setIssue]=useState('');
   const page=useRef<HTMLDivElement>(null);
   const home=()=>{showHome(true);setIssue('');page.current?.scrollTo(0,0);};
@@ -95,7 +99,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
   const [classic,setClassic]=useState(()=>{
     try{return localStorage.getItem(prefsKey+'.classic')==='true';}catch{return false;}
   });
-  const directAudio=!!profile.direction && !manual && !classic && !sheet.current;
+  const directAudio=!!profile.direction && !manual && !classic && !sheet.current && !reading;
   const understandTurn=useUnderstanding(profile,desk,reps,messages,prefs,sheet);
   const live=useLive((next,text)=>{setPhase(next);setCaption(text);},
     (role,text)=>{showThread();setMessages(prev=>[...prev,{role,text,privateCheck:true}]);},
@@ -209,7 +213,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     if(error||!data)throw Error('Détail par dépôt indisponible.');
     return data as Location[];
   };
-  const send = async (text: string, files = pending, byVoice = false, shortcut = false) => {
+  const send = async (text: string, files = pending, byVoice = false, shortcut = false, advice = false) => {
     if (!byVoice && voice.current && voice.current.phase !== 'idle') stop();
     const localDocument=previewDocuments && files.length>0 && !(files.length===1 && files[0].inventory);
     const original = (byVoice ? text.trim().replace(/[.?!]+$/, '') : text.trim()) || (localDocument ? 'Lecture locale' : files.length ? (files.length > 1 ? 'Analyse ces documents.' : 'Analyse ce document.') : '');
@@ -222,11 +226,17 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     }
     const table=files.length===1 && files[0].kind==='table' ? files[0] : undefined;
     if(files.length){
+      setReading(undefined);
       sheet.current=table?.inventory;
       sentFiles.current.clear();
       sentFiles.current.set(messages.length,files);
     }
+    let currentReading = files.length ? undefined : reading;
     const privateReply=(answer:Msg)=>{
+      if(currentReading && (files.length || answer.documentTurn || answer.source==='file')) {
+        answer.reading=currentReading;
+        answer.documentTurn=true;
+      }
       setInput('');setPending([]);
       setMessages(prev=>[...prev,{role:'user',text:t,privateCheck:true,
         files:files.length?files.map(({name,kind})=>({name,kind})):undefined},answer]);
@@ -239,25 +249,45 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       return privateReply({role:'model',privateCheck:true,invoiceNumber:requestedPdf||undefined,
         text:requestedPdf?'Depotek · Consultation de '+requestedPdf:'Quelle facture veux-tu ouvrir ?'});
     }
-    if(localDocument){
+    const prepare=(doc:Reading)=>{
+      const allowed=profile.direction&&finance&&profile.role!=='cfo';
+      if(allowed&&!doc.blocked)setReviewReading(doc);
+      return privateReply({role:'model',privateCheck:true,documentTurn:true,
+        text:!allowed?'Ton rôle ne permet pas cette réception.':doc.blocked||'Vérifie les lots et indique le comptage physique. Aucun mouvement enregistré.'});
+    };
+    const advise=async(doc:Reading)=>{
+      setStage('Analyse du document…');
+      const {askDocument}=await import('../brain/documentQuestion');
+      const previous=messages.at(-1);
+      const prior=previous?.reading===doc && previous?.documentTurn && !files.length
+        ? '\nDernier échange sur cette pièce (contexte uniquement)\n'+messages.at(-2)?.text.slice(0,400)+'\n'+previous.text.slice(0,1000):'';
+      const result=await askDocument(t,doc.content,supabase.auth.getSession.bind(supabase.auth),prior);
+      return privateReply({role:'model',privateCheck:true,documentTurn:true,
+        text:result||'Analyse indisponible. Tu peux consulter le texte extrait et réessayer.'});
+    };
+    if(advice && currentReading && profile.direction){
       setBusy(true);
-      setStage('Lecture locale…');
+      try {return await advise(currentReading)} finally {setBusy(false);setStage('')}
+    }
+    if(previewDocuments && files.length){
+      setBusy(true);
+      setStage('Lecture du document…');
       try {
         const {transcribe}=await import('../brain/reader');
         const content=await transcribe(files,setStage);
-        let answer=content;
-        if(profile.direction && text.trim() && t!=='Lecture locale' && !localRead(t)){
-          setStage('Analyse du texte extrait…');
-          const {askDocument}=await import('../brain/documentQuestion');
-          const result=await askDocument(t,content,supabase.auth.getSession.bind(supabase.auth));
-          answer=result ? 'Lecture seule · '+files.map(f=>f.name).join(', ')+'\n'+result
-            : 'Analyse indisponible. Voici la lecture locale.\n'+content;
+        currentReading=readDelivery(files.map(f=>f.name).join(' · '),content,table?.inventory,files.length>1);
+        setReading(currentReading);
+        if(deliveryIntent(t))return prepare(currentReading);
+        if(localDocument){
+          if(profile.direction && text.trim() && t!=='Lecture locale' && !localRead(t))return await advise(currentReading);
+          return privateReply({role:'model',privateCheck:true,text:readingSummary(currentReading)});
         }
-        return privateReply({role:'model',privateCheck:true,text:answer});
       }catch(err){
         return privateReply({role:'model',privateCheck:true,text:'Lecture impossible. '+explainError(err)});
       }finally{setBusy(false);setStage('');}
     }
+    if(currentReading && !files.length && deliveryIntent(t) && (messages.at(-1)?.reading===currentReading || refersToFile(t)))
+      return prepare(currentReading);
     if(table && !table.inventory && !/relev[eé]|banque|rapprochement|wave|orange money/i.test(t+' '+table.name))
       return privateReply({role:'model',privateCheck:true,text:table.inventoryError||'Tableau illisible.'});
     if(files.length>1 && files.some(f=>f.inventory))
@@ -272,7 +302,9 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
           showPartial(value);
           const box=page.current;
           if(box&&box.scrollHeight-box.scrollTop-box.clientHeight<110)requestAnimationFrame(()=>endRef.current?.scrollIntoView());
-        },false,!!table?.inventory);
+        },false,!!table?.inventory,!!currentReading,!!currentReading && messages.at(-1)?.reading===currentReading);
+        if(currentReading&&inferred?.documentAction==='document_receipt')return prepare(currentReading);
+        if(currentReading&&inferred?.documentAction==='document_advice')return await advise(currentReading);
         if(inferred) return privateReply({role:'model',...inferred,privateCheck:true});
       }finally{echo('');showPartial('');setBusy(false);setStage('');}
     }
@@ -562,7 +594,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       {!landing && messages.length > 0 && (
         <div className="px-5 pt-3 flex justify-between">
           {<button className="text-caption text-brand font-semibold" disabled={locked} onClick={home}>Accueil OURY</button>}
-          <button disabled={busy || preparing > 0} onClick={() => { home(); stop(); desk.pause(); conversation.current=saved.topic.get()??emptyConversation(); sentFiles.current.clear(); sheet.current=undefined; setPending([]); setMessages([]); setInput(''); }} className="text-caption text-brand font-semibold">Nouvelle conversation</button>
+          <button disabled={busy || preparing > 0} onClick={() => { home(); stop(); desk.pause(); conversation.current=saved.topic.get()??emptyConversation(); sentFiles.current.clear(); sheet.current=undefined; setReading(undefined);setReviewReading(undefined); setPending([]); setMessages([]); setInput(''); }} className="text-caption text-brand font-semibold">Nouvelle conversation</button>
         </div>
       )}
 
@@ -606,7 +638,20 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
                         </span>)}
                   </div>
                 )}
-                {m.role === 'user' ? m.text : <RichText text={m.text} />}
+                {m.reading&&<p className="text-caption font-semibold text-brand mb-2 break-all">{m.reading.name}</p>}
+                {m.role === 'user' ? (m.files?.length&&m.text==='Lecture locale' ? null : m.text) : <RichText text={m.text} />}
+                {m.reading&&<>
+                  <details className="mt-3 border-t border-border-default pt-2 text-caption">
+                    <summary className="cursor-pointer text-brand">Voir le texte extrait</summary>
+                    <pre className="font-sans whitespace-pre-wrap break-words max-h-60 overflow-auto mt-2">{m.reading.content}</pre>
+                  </details>
+                  {profile.direction&&reading===m.reading&&!messages.slice(i+1).some(x=>x.reading===reading)&&
+                    <div className="oury-review">
+                      <button disabled={locked} onClick={()=>void send('Que me conseilles-tu pour ODS à partir de cette pièce ?',[],false,false,true)}>Conseil pour ODS</button>
+                      {finance&&profile.role!=='cfo'&&!reading.blocked&&<button disabled={locked} onClick={()=>setReviewReading(reading)}>Préparer la réception</button>}
+                      {reading.blocked&&<p>{reading.blocked}</p>}
+                    </div>}
+                </>}
                 {m.study&&<StockLab job={m.study}
                   update={study=>setMessages(ms=>ms.map((item,k)=>i===k?{...item,study}:item))}
                   close={()=>setMessages(ms=>ms.map((item,k)=>i===k?{...item,study:undefined}:item))}/>}
@@ -670,6 +715,11 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       </div>
 
       {!landing&&issue&&<p role="alert" className="px-4 text-caption text-status-danger">{issue}</p>}
+      {reviewReading&&reviewReading===reading&&active&&profile.direction&&finance&&profile.role!=='cfo'&&
+        <DeliveryReview reading={reviewReading} close={()=>setReviewReading(undefined)} done={text=>{
+          setReviewReading(undefined);setReading(undefined);sheet.current=undefined;sentFiles.current.clear();
+          setMessages(ms=>[...ms,{role:'model',privateCheck:true,text}]);
+        }}/>}
       {picker.element}
       <form onSubmit={(e) => { e.preventDefault(); send(input); }}
         className={"px-3 pt-2 pb-[max(96px,calc(76px+env(safe-area-inset-bottom)))]"}>
@@ -677,8 +727,8 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
           {phase === 'waiting' ? 'Je prépare la réponse…' : phase === 'speaking' ? 'Réponse vocale · carré pour arrêter' :
             caption || 'Je t’écoute · dis « stop » pour quitter'}
         </p>}
-        {previewDocuments && profile.direction && pending.length>0 && !(pending.length===1 && pending[0].inventory) &&
-          <p className="px-3 pb-2 text-caption">Lecture locale. Avec une question, le texte extrait est envoyé à GPT‑5.2. Données fictives uniquement.</p>}
+        {previewDocuments && profile.direction && pending.length>0 &&
+          <p className="px-3 pb-2 text-caption">Lecture locale. Pour un conseil ou une question sur la pièce, le texte extrait est transmis à GPT‑5.2. Données fictives uniquement.</p>}
         {(pending.length > 0 || preparing > 0) && (
           <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2">
             {pending.map((f, k) => (

@@ -9,7 +9,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 const live=isolated && process.env.VERCEL_GIT_COMMIT_REF==='codex/oury-evaluation';
 if(!live && !process.argv.includes('--dry')) throw Error('Private evaluation only');
-const cases={document:['Quel est le numéro de facture et quand doit-on payer ?']};
+const cases={document:['Quel est le numéro de facture et quand doit-on payer ?', 'Vu ces conditions, que me conseilles-tu pour protéger la caisse d’ODS si la rotation ralentit ?', 'Fais entrer cette livraison en magasin.']};
 for (const f of readdirSync('dist/assets').filter(f=>f.endsWith('.js')))
   if (/sb_publishable_|upvxglsoscvqtkdfekpi/.test(readFileSync('dist/assets/'+f,'utf8'))) throw Error('Unexpected client');
 const requests=new Map();
@@ -37,7 +37,7 @@ globalThis.fetch=async(input,init)=>{
 const app=express();
 app.use(express.json());
 app.post('/api/interpret',async(req,res)=>{
-  const row={statuses:[]};
+  const row=requests.get(req.get('X-Benchmark'))||{statuses:[]};
   const id=req.get('X-Benchmark');
   if(!id||!Object.values(cases).flat().includes(req.body.text))return res.sendStatus(400);
   requests.set(id,row);
@@ -77,8 +77,8 @@ async function run(key,w) {
     await page.getByText('Choisir des fichiers',{exact:false}).click();
     const picker=await chooser;
     if(await picker.element().getAttribute('accept')!==null)throw Error('Restricted picker');
-    await picker.setFiles('tests/eval/fictif.pdf');
-    await page.getByLabel('Retirer fictif.pdf').waitFor();
+    await picker.setFiles('tests/eval/bon.pdf');
+    await page.getByLabel('Retirer bon.pdf').waitFor();
   }
   if(key==='excel'){
     if(before)await page.getByText('Mon fichier',{exact:true}).click();
@@ -116,7 +116,16 @@ async function run(key,w) {
     page.off('response',report);
     const raw=JSON.stringify({id,before,status,...requests.get(id),...info,answer:answer.slice(0,12000)});
     for(let off=0;off<raw.length;off+=1300) console.log('MEASURE',id,off,raw.slice(off,off+1300));
-    if(!answer.includes('7321') || !/r[eé]ception/i.test(answer) || !requests.get(id)?.answerModel || info.wide)throw Error('Document response incorrect');
+    if(i===1 && (!requests.get(id)?.answerModel || !/réception|fournisseur|échéance/i.test(answer)))throw Error('Advice not grounded');
+    if(i===2){
+      const dlg=page.getByRole('dialog');
+      await dlg.getByText('Cartons comptés').waitFor({timeout:8000});
+      const fields=await dlg.locator('select,input').evaluateAll(els=>els.map(x=>x.value));
+      const rows=await page.evaluate(async()=> (await (await window.testLedger).query("select quantity from v_stock_lots where sku='POU'")).rows);
+      console.log('REVIEW',w,JSON.stringify(fields),rows.length);
+      if(fields[0]!=='REC-123'||fields[3]!=='POU'||fields[6]!=='100'||fields[7]!==''||rows.length)throw Error('Incorrect receipt');
+    }
+    if(i===0&&(!answer.includes('7321') || !/r[eé]ception/i.test(answer) || !requests.get(id)?.answerModel || info.wide))throw Error('Document response incorrect');
     console.log('OURY_RESULT',id,status||'local',requests.get(id)?.meaning?.action||'none',info.ms);
     if(requests.get(id)?.cooldown!=null && [...requests.values()].filter(r=>r.cooldown!=null).length>=2)throw Error('Gateway busy');
   }
