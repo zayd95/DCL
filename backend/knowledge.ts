@@ -136,7 +136,7 @@ export async function respond(input: Conversation, res: ServerResponse, web: boo
       },
       maxRetries: 0,
       maxOutputTokens: input.detailed || input.reason ? 4000 : 2300,
-      abortSignal: AbortSignal.any([abort.signal, AbortSignal.timeout(34000)]),
+      abortSignal: AbortSignal.any([abort.signal, AbortSignal.timeout(input.documentText ? 60000 : 34000)]),
       ...(web
         ? {
             tools: { perplexity_search: gateway.tools.perplexitySearch({ maxResults: 5, maxTokens: 3600 }) },
