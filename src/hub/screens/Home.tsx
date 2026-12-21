@@ -49,7 +49,7 @@ export function Home({
         )}
         <b>
           <i aria-hidden="true" />
-          OURY
+          {__RECEPTION_PREVIEW__ ? 'OURY · Test fictif' : 'OURY'}
         </b>
         {main ? (
           <button className="oury-tasks" onClick={() => show('inbox')}>
@@ -63,6 +63,8 @@ export function Home({
       </header>
       <div hidden={!main || !chat} className="oury-home workspace-pane">
         <Assistant
+          key={JSON.stringify([profile.id,profile.role,profile.direction,profile.depot_id])}
+          previewDocuments={__RECEPTION_PREVIEW__}
           profile={profile}
           active={active && main && chat}
           direct={direct}

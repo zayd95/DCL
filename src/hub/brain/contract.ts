@@ -1,5 +1,10 @@
 // These are ledger capabilities, not words the operator must use.
 export const actions = [
+  'file',
+  'file_lots',
+  'stock',
+  'rep_held',
+  'promise',
   'continue',
   'rep_payment',
   'rep_issue',
@@ -12,6 +17,7 @@ export const actions = [
   'encaissement',
   'clarify',
   'knowledge',
+  'reason',
   'research',
   'other',
 ] as const;
@@ -20,6 +26,7 @@ export const keys = [
   'person',
   'amount',
   'qty',
+  'sold',
   'price',
   'product',
   'lot',

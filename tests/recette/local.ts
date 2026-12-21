@@ -1,0 +1,69 @@
+/// <reference types="vite/client" />
+// Preview-only transport. No network, no persistent database, no new UI.
+import { PGlite } from '@electric-sql/pglite';
+import stub from '../../supabase/tests/00_supabase_stub.sql?raw';
+const migrations = import.meta.glob('../../supabase/migrations/*.sql',{query:'?raw',import:'default',eager:true}) as Record<string,string>;
+const owner='00000000-0000-0000-0000-000000000001';
+const worker='00000000-0000-0000-0000-000000000002';
+const depot=new URLSearchParams(location.search).has('depot');
+const id=depot?worker:owner;
+const session={user:{id},access_token:depot?'disabled':'fixture-isolated-direction'};
+const ready=(async()=>{
+  const db=new PGlite();
+  await db.exec(stub);
+  for(const path of Object.keys(migrations).sort())
+    await db.exec(migrations[path].replace('create extension if not exists pgcrypto;',''));
+  await db.exec(`
+    insert into auth.users(id,email) values ('${owner}','qa@example.invalid'),('${worker}','stock@example.invalid');
+    insert into depots(code,name,type) values ('ALM2','Almadies 2','frozen'),('FOIRE','Foire','frozen');
+    insert into products(name,sku,unit_type) values ('Thon','TH','carton'),('Sole','SO','carton'),('Poulet témoin','POU','carton');
+    update profiles set role='magasinier',active=${depot},depot_id=(select id from depots where code='ALM2') where id='${worker}';
+    ${depot?'':"insert into direction_pair(owner_id) values ('"+owner+"');"}
+    select set_config('request.jwt.claims','{"sub":"${owner}","role":"authenticated"}',false);
+    set role authenticated;
+    select receive_lot(p_product=>'TH',p_qty=>63,p_lot_number=>'A1',p_depot=>'ALM2',p_expiry_date=>'2099-12-31');
+    select receive_lot(p_product=>'SO',p_qty=>41,p_lot_number=>'F1',p_depot=>'FOIRE',p_expiry_date=>'2099-12-31');
+    select review_lot(lot_id,0,case when sku='TH' then 'ODS' else 'BOXUS' end,'BOXUS',quantity,0,'Test fictif') from v_stock_lots;
+    select rep_post('{"kind":"create","name":"Malick Test"}');
+    select rep_post(jsonb_build_object('kind','deposit','account',rep_snapshot()->'accounts'->0->>'id','ref','D1','qty',40,'price',20000,'lot',lot_id,'depot',depot_id,'due','2099-01-01')) from v_stock_lots where sku='TH';
+    select rep_post(jsonb_build_object('kind','sold','account',rep_snapshot()->'accounts'->0->>'id','ref','R1','qty',10,'parent',rep_snapshot()->'events'->0->>'id','due','2099-01-01'));
+    select set_config('request.jwt.claims','{"sub":"${id}","role":"authenticated"}',false);
+  `);
+  return db;
+})();
+const allowed=new Set('direction_mode rep_snapshot pilot_snapshot operations_day confirm_container_receipt create_client sale_quote create_sale transfer_stock record_client_payment record_payment rep_post direction_receipts'.split(' '));
+const blocked=()=>{throw Error('Indisponible en recette isolée.')};
+const name=(s:string)=>/^[a-z_]+$/.test(s)?s:blocked();
+function from(table:string){
+  const conditions:string[]=[], params:unknown[]=[];
+  let single=false;
+  const query={
+    select:()=>query,order:()=>query,limit:()=>query,
+    eq:(k:string,v:unknown)=>{conditions.push(name(k)+'=$'+params.push(v));return query},
+    gt:(k:string,v:unknown)=>{conditions.push(name(k)+'>$'+params.push(v));return query},
+    is:(k:string)=>{conditions.push(name(k)+' is null');return query},
+    not:(k:string)=>{conditions.push(name(k)+' is not null');return query},
+    single:()=>{single=true;return query},maybeSingle:()=>{single=true;return query},
+    async then(resolve:(x:unknown)=>void){
+      try {
+        const rows=(await (await ready).query('select * from '+name(table)+(conditions.length?' where '+conditions.join(' and '):''),params)).rows;
+        resolve({data:single?rows[0]:rows,count:rows.length,error:null});
+      } catch(error){resolve({error,data:null})}
+    }
+  };
+  return query;
+}
+const channel={on:()=>channel,subscribe:()=>channel};
+export const supabase={
+  auth:{getSession:async()=>{await ready;return {data:{session}}},onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}}),signOut:blocked},
+  from,channel:()=>channel,removeChannel(){},functions:{invoke:blocked},storage:{from:blocked},
+  async rpc(fn:string,args:Record<string,unknown>){
+    if(!allowed.has(fn))return blocked();
+    const keys=Object.keys(args);
+    const sql='select '+name(fn)+'('+keys.map((k,i)=>name(k)+'=> $'+(i+1)).join(',')+') as result';
+    const values=Object.values(args).map(x=>typeof x==='object'?JSON.stringify(x):x);
+    const data=(await (await ready).query<{result:unknown}>(sql,values)).rows[0].result;
+    return {data,error:null};
+  }
+};
+if(import.meta.env.MODE==='recette') Object.assign(window,{testLedger:ready});

@@ -497,11 +497,13 @@ export function resolveWork(work: Work, catalog: Catalog): Record<string, string
       throw Error('Ce produit ne se vend pas au carton. Vérifie son unité dans Opérations.');
     v.product = p.sku;
   }
-  if (v.client) v.client = match(catalog.clients, v.client, (r) => r.name, 'Client').name;
+  const newClient = work.kind === 'vente' && v.client && !catalog.clients.some(c =>
+    norm(c.name).includes(norm(v.client!)) || norm(v.client!).includes(norm(c.name)));
+  if (v.client && !newClient) v.client = match(catalog.clients, v.client, (r) => r.name, 'Client').name;
   for (const k of ['depot', 'from', 'to'] as const)
     if (v[k]) v[k] = match(catalog.depots, v[k]!, (r) => r.code, 'Dépôt').code;
   if (v.from && v.from === v.to) throw Error('Les deux dépôts correspondent au même site.');
-  return { ...v, ouryWork: work.id };
+  return { ...v, ...(newClient ? {newClient:v.client!} : {}), ouryWork: work.id };
 }
 
 export function workScope(profile: {

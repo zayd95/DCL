@@ -2,6 +2,8 @@
 // Gemini lit directement les images et les PDF (texte, tableaux, écriture manuscrite).
 
 export type Attachment = {
+  inventory?: import('./brain/stockStudy').Source;
+  inventoryError?: string;
   name: string;
   mime: string;
   data: string; // base64, sans préfixe
@@ -74,6 +76,12 @@ export async function prepareFile(file: File): Promise<Attachment> {
     return { name, mime: 'text/plain', data, kind: 'table', size: data.length };
   }
 
+  if (lower.endsWith('.docx')) {
+    const { wordText } = await import('./brain/word');
+    const data = textToBase64(await wordText(file));
+    return { name, mime: 'text/plain', data, kind: 'text', size: data.length };
+  }
+
   if (file.type.startsWith('text/') || /\.(csv|txt|tsv|json)$/.test(lower)) {
     const text = await file.text();
     if (text.length > 400_000) throw Error('Fichier trop long. Envoie-le en plusieurs parties.');
@@ -81,5 +89,5 @@ export async function prepareFile(file: File): Promise<Attachment> {
     return { name, mime: 'text/plain', data, kind: lower.endsWith('.txt') ? 'text' : 'table', size: data.length };
   }
 
-  throw new Error(`${name} : format non pris en charge (photo, PDF, Excel ou CSV).`);
+  throw new Error(`${name} : format non pris en charge (photo, PDF, Word .docx, texte, Excel ou CSV).`);
 }
