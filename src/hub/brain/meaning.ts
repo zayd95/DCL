@@ -92,7 +92,7 @@ export function grounded(text: string, meaning: Meaning): Change | undefined {
       // number-boundary checks above, then strip only a compatible unit.
       const quantity = key === 'qty' || key === 'sold';
       const unit = quantity
-        ? /\s+cartons?(?: (?:confies?|revendus?|vendus?))?$/
+        ? /\s+((?:cartons? )?(?:confies?|revendus?|vendus?)|cartons?)$/
         : /\s*(?:fcfa|francs?(?: cfa)?|xof|f)$/;
       const digits = numbers(part.replace(unit, '').trim());
       if (!/^(?:\d+|\d{1,3}(?: \d{3})+)$/.test(digits)) return;

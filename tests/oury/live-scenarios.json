@@ -1,0 +1,50 @@
+{
+  "excel": [
+    "Combien de cartons au total ?",
+    "Et par lot ?",
+    "Qu’est-ce qu’on a à Almadies 2 ?",
+    "Et à Foire ?"
+  ],
+  "rep": [
+    "Le commercial Malick Test a 40 cartons confiés, il en a revendu 10. Combien lui reste-t-il ?",
+    "Il a envoyé 100 000 par Wave",
+    "Pourquoi la mer est-elle salée ? En deux phrases.",
+    "Finalement il m’a remis 150 000 en billets",
+    "il réglera demain"
+  ],
+  "variants": [
+    "Fais le point sur le commercial Malick Test",
+    "Cent mille francs viennent de tomber de sa part sur Wave.",
+    "En un mot, quelle est la capitale du Canada ?",
+    "Je rectifie, c’était du liquide, cent cinquante mille francs.",
+    "Il compte solder ça la semaine prochaine."
+  ],
+  "strategy": [
+    "Si tu étais mon associé, comment financerais-tu le stock d’ODS sans bloquer la caisse ?",
+    "Compare les options si la rotation ralentit"
+  ],
+  "web": [
+    "Quelle est la dernière décision de la BCEAO sur ses taux directeurs ? Cite tes sources publiques."
+  ],
+  "depot": [
+    "Montre les soldes et brouillons de la direction."
+  ],
+  "entities": [
+    "Donne-moi le stock de BOXUS à Foire."
+  ],
+  "reasoning": [
+    "Mon associé affirme que sortir plus de cartons chez les commerciaux suffit à remplir la caisse. Où se trompe-t-il ?",
+    "Imaginons que le fournisseur soit payable à 30 jours, la revente à 45 jours et le règlement 15 jours après. Combien de jours dois-je financer après l’échéance ? Et si la revente glisse de dix jours ?"
+  ],
+  "culture": [
+    "Pourquoi peut-on observer une éclipse de Lune depuis bien plus d’endroits qu’une éclipse totale de Soleil ? Explique simplement en trois phrases.",
+    "Et si la Lune était deux fois plus loin, que changerait sa taille apparente pour la seconde ?"
+  ],
+  "unseen": [
+    "Malick Test, notre commercial, est reparti avec 40 cartons de thon. Seuls 10 ont trouvé preneur. Combien en a-t-il encore sur les bras ?",
+    "Son transfert Wave de cent mille francs vient d’arriver.",
+    "Écris une devise de six mots sur la patience.",
+    "Erreur de ma part sur le précédent règlement, j’ai reçu cent cinquante mille francs en liquide à la place.",
+    "Il prévoit de me faire parvenir 60 000 F par Wave vendredi."
+  ]
+}

@@ -1,5 +1,17 @@
 # OURY – comparaison sur données fictives
 
+## Mesure avec modèles réels
+
+Le fichier [live-scenarios.json](live-scenarios.json) contient les 28 messages de la comparaison réelle, répartis entre dix conversations indépendantes. Le banc isolé se trouve sur la branche codex/oury-evaluation. Les commits instrumentés sont 0779dce (référence 085ef2a), 46e205a (d502242) et 5c85592 (69c315d). Le dernier ajustement local pour accepter « 10 revendus » avec le nombre et le qualificatif dans la même citation fait l’objet d’un test de régression distinct.
+
+Chaque passage utilise le composant Assistant, un classeur synthétique, le même adaptateur fermé et Chromium. Les séries excel, rep, depot, reasoning et culture utilisent 390 × 844 tactile simulé. Les autres utilisent 1366 × 844. Les durées vont de l’envoi à l’apparition de la réponse terminée dans le navigateur du banc, hors délai de régulation entre tours. Compter aussi les erreurs et refus immédiats. Un seul passage par version ne suffit pas à mesurer la variabilité. La référence a rencontré une limitation de débit sur la correction en lettres. Les passages suivants espacent les appels.
+
+Pour juger la qualité, vérifier séparément les calculs, la provenance, la continuité du brouillon, les engagements futurs, le maintien du contexte, les hypothèses et les risques des conseils. Une réponse fluide qui perd le compte du commercial échoue. Une recommandation doit s’adapter à une rotation plus lente et distinguer encaissement et revente. La référence GPT-5.2 sans instructions métier sert de témoin qualitatif. Il reste à faire la comparaison aveugle avec le produit ChatGPT.
+
+Conserver la préversion privée. Les mesures réelles ne couvrent ni le micro, ni un iPhone physique, ni la synchronisation distante, ni les droits de la base en production.
+
+## Archive des tests simulés de d502242
+
 **Décision proposée – maintien en préversion privée.** La fluidité, le raisonnement et la compréhension de formulations inédites restent à évaluer avec les modèles. Aucun changement de modèle. Aucun appel réussi aux services de génération dans cette campagne.
 
 ## Périmètre
