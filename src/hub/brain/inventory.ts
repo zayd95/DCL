@@ -132,3 +132,20 @@ export function stockReport(
   if (unknown) lines.push('Certains propriétaires restent à vérifier. Aucun rattachement supposé.');
   return lines.join('\n');
 }
+
+
+// Keep the last lookup local. Only a product literally named in the new
+// message can be marked as a filter, never the rest of the catalogue.
+export type StockScope = { depot?: string; entity?: string; products: string[] };
+
+export function productFollowUp(text: string, scope?: StockScope) {
+  if (!scope) return;
+  const q = fold(text);
+  for (const product of scope.products) {
+    const name = fold(product);
+    if (!name || !q.endsWith(name)) continue;
+    const prefix = q.slice(0, -name.length);
+    if (/^(et )?((si )?on (se limite|filtre|regarde) |seulement |uniquement )?(pour |sur |au |aux )?(le |la |les |l )?$/.test(prefix))
+      return product;
+  }
+}

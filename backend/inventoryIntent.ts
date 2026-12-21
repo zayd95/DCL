@@ -13,8 +13,9 @@ const vocabulary = new Set(
     'quantite quantites depot depots depotek foire almadies alm2 2 deux ods boxus uniquement seulement').split(' '),
 );
 
-export function inventorySnapshot(text: string, context: { attached?: boolean; source?: string }) {
+export function inventorySnapshot(text: string, context: { attached?: boolean; source?: string; productFollowUp?: boolean }) {
   if (context.attached) return false;
+  if (context.source === 'stock' && context.productFollowUp) return true;
   const q = fold(text);
   if (context.source === 'file' && !/\b(depotek|depots?|maintenant|actuellement|en ce moment)\b/.test(q))
     return false;
