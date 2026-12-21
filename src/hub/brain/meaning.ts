@@ -9,7 +9,7 @@ export type Meaning = {
   action: (typeof actions)[number];
   fields: { key: Key; quote: string; value: (typeof values)[number] }[];
 };
-export type Context = { kind: string; expect: string; known: string[]; question: string; document?:boolean; documentTurn?:boolean; productFollowUp?:boolean; inventory?:boolean; attached?:boolean; source?:'file'|'stock' };
+export type Context = { kind: string; expect: string; known: string[]; question: string; document?:boolean; documentTurn?:boolean; productFollowUp?:boolean; stockAdviceFollowUp?:boolean; inventory?:boolean; attached?:boolean; source?:'file'|'stock' };
 export type Change = Partial<Record<Key, string>>;
 export function frame(work?: Work, rep?: RepPlan, question = ''): Context {
   if (work)
@@ -125,6 +125,7 @@ export async function interpret(
     detailed: boolean;
     spoken: boolean;
     display?: (text: string) => void;
+    stockEvidence?: string;
   },
 ): Promise<Meaning | Knowledge | undefined> {
   if (!text || text.length > 5000) return {text:unavailable};
