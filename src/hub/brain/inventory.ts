@@ -80,6 +80,7 @@ export type Position = {
   lot_number: string;
   quantity: number | string;
   unit_type: string;
+  fefo_status?: string;
 };
 export type Ownership = { id: string; reviews: { owner: string }[] };
 export function stockReport(
@@ -93,7 +94,7 @@ export function stockReport(
   if (depot && !code) return 'De quel dépôt parles-tu ?';
   const ownership = new Map(owners.map((l) => [l.id, l.reviews[0]?.owner?.trim().toUpperCase()]));
   const groups = new Map<string, { name: string; qty: number; unit: string; details: string[] }>();
-  const source = 'Depotek · stock physique et contrôles de propriété';
+  const source = 'Depotek · stock physique en dépôt';
   let unknown = false;
   for (const row of rows) {
     if (code && site(row.depot_code) !== code) continue;
@@ -112,7 +113,8 @@ export function stockReport(
       return 'Quantité non vérifiable. Aucun total annoncé.';
     group.qty += Math.round(n * 1000);
     if (!Number.isSafeInteger(group.qty)) return 'Volume trop élevé pour fournir un total fiable.';
-    group.details.push(row.product_name + ' · ' + row.lot_number + ' · ' + n.toLocaleString('fr-FR'));
+    group.details.push(row.product_name + ' · ' + row.lot_number + ' · ' + n.toLocaleString('fr-FR') +
+      (row.fefo_status === 'EXPIRE' ? ' (périmé)' : row.fefo_status === 'INCONNU' ? ' (date inconnue)' : ''));
     groups.set(key, group);
   }
   const lines = [source];
@@ -126,6 +128,7 @@ export function stockReport(
     );
   if (!groups.size)
     lines.push('Aucun lot identifié pour cette demande' + (entity ? ' chez ' + entity : '') + '.');
+  if (groups.size) lines.push('Hors transit et cartons confiés. Réservations non vérifiées.');
   if (unknown) lines.push('Certains propriétaires restent à vérifier. Aucun rattachement supposé.');
   return lines.join('\n');
 }

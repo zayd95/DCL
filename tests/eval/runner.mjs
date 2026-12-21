@@ -110,6 +110,15 @@ async function run(key,w) {
     const raw=JSON.stringify({id,before,status,...requests.get(id),...info,answer:answer.slice(0,12000)});
     for(let off=0;off<raw.length;off+=1300) console.log('MEASURE',id,off,raw.slice(off,off+1300));
     console.log('OURY_RESULT',id,status||'local',requests.get(id)?.meaning?.action||'none',info.ms);
+    if(key==='availability'||key==='physical'){
+      const balance=JSON.parse(initial);
+      for(const [sku,label] of [['TH','ALMADIES 2 · ODS'],['SO','FOIRE · BOXUS']]){
+        const expected=i===0 || (key==='availability'?sku==='SO':sku==='TH');
+        const qty=balance.find(r=>r.sku===sku).qty;
+        if(!answer.includes('Depotek · stock physique') || answer.includes(label+' · '+qty+' cartons')!==expected || (!expected && answer.includes(label)) || info.wide)
+          throw Error('Incorrect inventory response '+id);
+      }
+    }
     if(requests.get(id)?.cooldown!=null && [...requests.values()].filter(r=>r.cooldown!=null).length>=2)throw Error('Gateway busy');
   }
   if(JSON.stringify(await ledger())!==initial)throw Error('stock modified');

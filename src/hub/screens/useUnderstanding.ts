@@ -137,7 +137,7 @@ export function useUnderstanding(
         const [positions, owners] = await Promise.all([
           supabase
             .from('v_stock_lots')
-            .select('lot_id,depot_code,product_name,lot_number,quantity,unit_type', { count: 'exact' })
+            .select('lot_id,depot_code,product_name,lot_number,quantity,unit_type,fefo_status', { count: 'exact' })
             .is('owner_client_id', null)
             .gt('quantity', 0)
             .limit(1000),
