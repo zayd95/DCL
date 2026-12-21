@@ -35,6 +35,7 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
   const [client, setClient] = useState(initial?.newClient?'':initialClient ?? '');
   const [proposed, propose]=useState(initial?.newClient||'');
   const submitting=useRef(false);
+  const [requestId]=useState(()=>initial?.ouryWork||crypto.randomUUID());
   const [depot, setDepot] = useState(initial?.depot??'');
   const [lines, setLines] = useState<Line[]>([{ product: initial?.product??'', qty: initial?.qty??'', price: initial?.price??'' }]);
   const [dueDays, setDueDays] = useState('');
@@ -91,9 +92,9 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
     if(currentDraft&&!currentDraft()){setError('Brouillon remplacé ou expiré. Reviens dans OURY.');return;}
     submitting.current=true; setBusy(true); setError(null);
     try {
-      const r = await rpc<{ invoice_id: string; invoice_number: string; total_xof: number }>('create_sale', {
-        p_client: client, p_lines: payload, p_depot: depot || null,
-        p_due_days: dueDays ? Number(dueDays) : null, p_force: force, p_notes: notes || null,
+      const r = await rpc<{ invoice_id: string; invoice_number: string; total_xof: number }>('confirm_operation_once', {
+        p_id: requestId, p_kind:'sale',
+        p_values:{client,lines:payload,depot:depot||null,days:dueDays?Number(dueDays):null,force,notes:notes||null},
       });
       onDone(r);
     } catch (e) { setError((e as Error).message.replace(/^VENTE BLOQUÉE — /, 'Bloquée : ')); }

@@ -42,13 +42,14 @@ export function useWork(profile: Profile, active: boolean) {
     try {
       const [p, c, d] = await Promise.all([
         w.values.product ? supabase.from('products').select('name,sku,unit_type').eq('active', true) : null,
-        w.values.client ? supabase.from('clients').select('name').eq('active', true) : null,
+        w.values.client ? supabase.from('clients').select('name',{count:'exact'}).eq('active', true) : null,
         w.values.depot || w.values.from
           ? supabase.from('depots').select('name,code').eq('active', true)
           : null,
       ]);
       if (!session.current) return;
       if (p?.error || c?.error || d?.error) throw Error('Catalogue indisponible. Réessaie dans un instant.');
+      if (c && (!c.data || c.count!==c.data.length)) throw Error('Catalogue clients incomplet. Création suspendue.');
       if (!desk.list().some((r) => r.id === w.id))
         throw Error('Brouillon modifié ou expiré. Reprends-le pour vérifier.');
       const preset = resolveWork(w, {

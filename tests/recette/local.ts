@@ -10,10 +10,21 @@ const id=depot?worker:owner;
 const session={user:{id},access_token:depot?'disabled':'fixture-isolated-direction'};
 const ready=(async()=>{
   const db=new PGlite();
+  const logo=document.createElement('canvas');
+  logo.width=logo.height=96;
+  const ctx=logo.getContext('2d')!;
+  ctx.fillStyle='#153157';ctx.fillRect(0,0,96,96);
+  ctx.fillStyle='white';ctx.font='bold 27px sans-serif';ctx.fillText('TEST',10,57);
   await db.exec(stub);
   for(const path of Object.keys(migrations).sort())
     await db.exec(migrations[path].replace('create extension if not exists pgcrypto;',''));
   await db.exec(`
+    create function public.seed_demo_identity() returns trigger language plpgsql security definer as $$
+    begin
+      insert into public.invoice_print_identity values(new.id,'Société Test fictive',(select name from clients where id=new.client_id),'${logo.toDataURL()}');
+      return new;
+    end $$;
+    create trigger seed_demo after insert on invoices for each row execute function public.seed_demo_identity();
     insert into auth.users(id,email) values ('${owner}','qa@example.invalid'),('${worker}','stock@example.invalid');
     insert into depots(code,name,type) values ('ALM2','Almadies 2','frozen'),('FOIRE','Foire','frozen');
     insert into products(name,sku,unit_type) values ('Thon','TH','carton'),('Sole','SO','carton'),('Poulet témoin','POU','carton');
@@ -31,7 +42,7 @@ const ready=(async()=>{
   `);
   return db;
 })();
-const allowed=new Set('direction_mode rep_snapshot pilot_snapshot operations_day confirm_container_receipt create_client sale_quote create_sale transfer_stock record_client_payment record_payment rep_post direction_receipts'.split(' '));
+const allowed=new Set('confirm_operation_once direction_mode rep_snapshot pilot_snapshot operations_day confirm_container_receipt create_client sale_quote create_sale transfer_stock record_client_payment record_payment rep_post direction_receipts'.split(' '));
 const blocked=()=>{throw Error('Indisponible en recette isolée.')};
 const name=(s:string)=>/^[a-z_]+$/.test(s)?s:blocked();
 function from(table:string){
