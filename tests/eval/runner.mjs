@@ -127,7 +127,7 @@ try {
   // One conversation at a time. Identical viewport mapping on both builds.
   const selected=JSON.parse(readFileSync('tests/eval/selection.json'));
   for(const [key,w] of [['excel',390],['rep',390],['variants',1366],['web',1366],['depot',390],['entities',1366],
-                        ['strategy',1366],['reasoning',390],['culture',390],['unseen',1366]]) {
+                        ['strategy',1366],['reasoning',390],['culture',390],['unseen',1366],['availability',390],['physical',1366]]) {
     if(selected.length&&!selected.includes(key))continue;
     try{await run(key,w)}catch(err){
       console.log('OURY_ERROR',key,w,err.message.split('\n')[0].slice(0,200));

@@ -47,5 +47,13 @@
     "Écris une devise de six mots sur la patience.",
     "Erreur de ma part sur le précédent règlement, j’ai reçu cent cinquante mille francs en liquide à la place.",
     "Il prévoit de me faire parvenir 60 000 F par Wave vendredi."
+  ],
+  "availability": [
+    "Alors tu peu pas me dire le stock disponible en ce moment ?",
+    "Et à Foire ?"
+  ],
+  "physical": [
+    "Tu peux voir combien de cartons on a en stock là maintenant ?",
+    "Et pour ODS uniquement ?"
   ]
 }
