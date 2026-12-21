@@ -1,3 +1,4 @@
+import { inventorySnapshot } from '../backend/inventoryIntent';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { inspect } from '../src/hub/brain/stockStudy';
@@ -69,6 +70,8 @@ test('Séparation par site, propriétaire de la dernière revue et unité', () =
   const answer = stockReport(rows, owners, 'Almadies 2', 'ODS');
   assert.match(answer, /ALMADIES 2 · ODS · 23 cartons/);
   assert.match(answer, /2 kg/);
+  assert.match(answer, /Hors transit et cartons confiés. Réservations non vérifiées/);
+  assert.match(stockReport([{ ...rows[0], fefo_status: "EXPIRE" }], owners), /périmé/);
   assert.doesNotMatch(answer, /FOIRE|BOXUS|41 cartons|25 cartons/);
   assert.match(stockReport(rows, owners, 'FOIRE', 'BOXUS'), /41 cartons/);
   assert.doesNotMatch(stockReport(rows, [], 'FOIRE', 'BOXUS'), /41 cartons/);
@@ -110,4 +113,34 @@ test('Une rétrogradation au dépôt ne reprend pas le brouillon de direction su
   store('admin', 'Super Admin').put({ id: 'a', name: 'Commercial test', kind: 'cash', amount: 100000 });
   assert.equal(store('magasinier').get(), undefined);
   assert.equal(store('admin', 'Super Admin').get()?.amount, 100000);
+});
+
+
+test('Demande indirecte du stock actuel, même après une autre discussion', () => {
+  for (const text of [
+    'Alors tu peu pas me dire le stock disponible en ce moment ?',
+    'Tu peux voir combien de cartons on a en stock là maintenant ?',
+    'Vous pouvez me montrer nos stocks ?',
+    'On a combien de cartons dispo à Foire ?',
+    'Et le stock ODS à Almadies 2 ?',
+  ]) assert.ok(inventorySnapshot(text, {}), text);
+  assert.ok(inventorySnapshot("Et à Foire ?", { source: "stock" }));
+  assert.equal(inventorySnapshot("Et à Foire ?", {}), false);
+  assert.ok(inventorySnapshot('Stock Depotek maintenant ?', { source: 'file' }));
+});
+
+test('Ne jamais élargir un filtre, une pièce, un scénario ou un conseil en inventaire général', () => {
+  for (const text of [
+    'Comment calculer le stock disponible ?',
+    'Comment financer notre stock ODS ?',
+    'Si la rotation ralentit, quel stock disponible demain ?',
+    'Donne le stock actuel de thon',
+    'Le stock disponible du fichier ?',
+    'Le stock de pétrole disponible dans le monde en ce moment ?',
+    'Il reste combien de cartons confiés ?',
+    'Donne le stock du lot 2',
+    'Transfère le stock disponible à Foire',
+  ]) assert.equal(inventorySnapshot(text, {}), false, text);
+  assert.equal(inventorySnapshot('Stock disponible ?', { attached: true }), false);
+  assert.equal(inventorySnapshot('Stock disponible ?', { source: 'file' }), false);
 });

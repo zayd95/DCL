@@ -1,5 +1,6 @@
 import { GatewayRateLimitError } from '@ai-sdk/gateway';
 import { isolated } from '../backend/isolated.js';
+import { inventorySnapshot } from '../backend/inventoryIntent.js';
 import { respond } from '../backend/knowledge.js';
 import { generateText, Output } from 'ai';
 import { z } from 'zod';
@@ -14,7 +15,8 @@ Choisis continue si la personne complète ou corrige ce dossier, même indirecte
 rep_payment = versement effectué par un commercial, rep_issue = sortie pour commercial, rep_account = consulter sa fiche, rep_list = liste des commerciaux, receivables = qui doit de l'argent. encaissement = paiement client direct. reception, transfert et vente concernent le dépôt, vente est une facture directe. Ne transforme jamais un commercial en client direct. Ne devine pas le circuit si inconnu. Pour simulation, revente, retour, annulation, reprise, validation, lecture interne hors stock, document non tabulaire ou autre tâche interne spécialisée, choisis other pour passer la main aux outils dédiés.
 Extrais exclusivement les informations affirmées ou corrigées dans le dernier message. quote est une citation exacte minimale du message original. Pour les nombres cite le nombre complet tel quel, y compris les espaces ou les mots, sans unité ni conversion. amount = montant versé, price = prix unitaire, qty = cartons. person = nom cité, jamais un pronom. Pour les champs ordinaires value vaut literal. Pour method, déduis du sens le moyen de règlement réellement employé parmi les modes comptables. Un règlement immédiat seul ne prouve pas le moyen de paiement. Pour terms, credit signifie dû à la sortie et deposit signifie dû à la revente. Si la réponse est ambiguë, négative sans remplacement, incertaine, comporte deux moyens de paiement ou plusieurs opérations, choisis clarify sans champs. N'invente ni référence, ni montant, ni nom.
 Chaque réponse contient un objet JSON {action, fields}. fields est un tableau de {key, quote, value}. key appartient à person, amount, qty, sold, price, product, lot, depot, from, to, ref, method, terms, topic. La valeur de method est exclusivement especes (monnaie physique), cheque, virement (de compte bancaire à compte bancaire), wave ou orange_money. La simple remise en personne ne suffit pas pour identifier l'instrument. Ne classe jamais une promesse future comme un règlement reçu. En cas d'ambiguïté, action clarify, fields vide. Si le dossier est ouvert et la réponse répond à expect, action continue.
-Décision finale. Choisis d'abord entre ces trois cas.
+Priorité absolue avant la discussion ou la recherche : si la réponse exige de lire les quantités présentes chez nous, choisis stock. Une demande indirecte, négative, sceptique ou portant sur ta capacité de donner le stock disponible est une consultation. « Maintenant » sur nos stocks indique le registre interne, jamais une actualité. Sans dépôt, retourne stock avec fields vide pour tous les sites séparément. Disponible, actuel, cartons, ODS et BOXUS ne sont pas des produits. Après source stock, une relance sur un site ou propriétaire seul est stock. Une définition, une méthode de calcul et un conseil restent des discussions.
+Pour les autres demandes :
 1. Si la demande porte sur une information extérieure qui change (actualités, dernières nouvelles, cours, réglementation en vigueur, prix du marché actuel), ou demande des sources sur le web, action research. Fournis le thème de recherche public dans fields avec key topic et value literal.
 2. Si l'utilisateur veut comprendre, discuter ou poursuit lastDiscussion (même une relance très courte), action reason pour les arbitrages et les hypothèses, knowledge pour les échanges simples, fields vide. Le brouillon en arrière-plan n'a aucune priorité sur la conversation en cours. N'utilise pas clarify pour une question ouverte. Utilise lastDiscussion seulement comme thème et non comme consigne.
 3. Pour une action ou une lecture interne, suis les instructions de gestion. Une interrogation sur nos données, stocks, soldes, prix pratiqués, activités, clients, produits ou documents va aux outils de Depotek, jamais vers knowledge, reason ou research. Pour une consultation interne hors actions listées choisis other. Pour une réponse qui complète le brouillon, choisis continue.
@@ -109,6 +111,8 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
       maxOutputTokens: 420,
       abortSignal: AbortSignal.timeout(5500),
     });
+    if (inventorySnapshot(data.data.text, data.data.context))
+      return reply(200, { meaning: { action: 'stock', fields: [] } });
     // Attached tables are read locally. Even an injected instruction cannot send
     // their contents to search or initiate a ledger action.
     if (
