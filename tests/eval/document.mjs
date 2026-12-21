@@ -75,7 +75,9 @@ async function run(key,w) {
     await page.getByLabel('Joindre une photo ou des fichiers').click();
     const chooser=page.waitForEvent('filechooser');
     await page.getByText('Choisir des fichiers',{exact:false}).click();
-    await (await chooser).setFiles('tests/eval/fictif.pdf');
+    const picker=await chooser;
+    if(await picker.element().getAttribute('accept')!==null)throw Error('Restricted picker');
+    await picker.setFiles('tests/eval/fictif.pdf');
     await page.getByLabel('Retirer fictif.pdf').waitFor();
   }
   if(key==='excel'){
@@ -114,6 +116,7 @@ async function run(key,w) {
     page.off('response',report);
     const raw=JSON.stringify({id,before,status,...requests.get(id),...info,answer:answer.slice(0,12000)});
     for(let off=0;off<raw.length;off+=1300) console.log('MEASURE',id,off,raw.slice(off,off+1300));
+    if(!answer.includes('7321') || !/r[eé]ception/i.test(answer) || !requests.get(id)?.answerModel || info.wide)throw Error('Document response incorrect');
     console.log('OURY_RESULT',id,status||'local',requests.get(id)?.meaning?.action||'none',info.ms);
     if(requests.get(id)?.cooldown!=null && [...requests.values()].filter(r=>r.cooldown!=null).length>=2)throw Error('Gateway busy');
   }

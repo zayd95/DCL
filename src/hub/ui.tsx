@@ -114,7 +114,7 @@ export function ErrorNote({ error }: { error?: string | null }) {
 }
 
 /** Choix d'un document : prendre une photo OU choisir un fichier (photo, PDF) déjà sur le téléphone. */
-export function useDocPicker(onFile: (f: File) => void, opts: { multiple?: boolean; accept?: string } = {}) {
+export function useDocPicker(onFile: (f: File) => void, opts: { multiple?: boolean; unrestrictedPicker?: boolean } = {}) {
   const camRef = React.useRef<HTMLInputElement>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
   const [open, setOpen] = React.useState(false);
@@ -127,7 +127,7 @@ export function useDocPicker(onFile: (f: File) => void, opts: { multiple?: boole
   const element = (
     <>
       <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={pick} />
-      <input ref={fileRef} type="file" accept={opts.accept ?? 'image/*,application/pdf'} multiple={opts.multiple} className="hidden" onChange={pick} />
+      <input ref={fileRef} type="file" accept={opts.unrestrictedPicker ? undefined : 'image/*,application/pdf'} multiple={opts.multiple} className="hidden" onChange={pick} />
       {open && (
         <div className="hub-overlay fixed inset-0 z-[700] flex items-end justify-center" onClick={() => setOpen(false)}>
           <div className="w-full max-w-[480px] p-3 pb-8 space-y-2" onClick={(e) => e.stopPropagation()}>

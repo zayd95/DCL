@@ -174,7 +174,9 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       setPreparing((n) => n - 1);
     }
   };
-  const picker = useDocPicker((f) => void addFile(f), { multiple: true, accept: 'image/*,application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.csv,.tsv,.txt,.json,.xlsx,.xls,.xlsm,.ods' });
+  // iOS Files may grey out cloud documents when the provider cannot report
+  // their type before download. Validate after selection in prepareFile.
+  const picker = useDocPicker((f) => void addFile(f), { multiple: true, unrestrictedPicker: true });
 
   useEffect(() => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(messages.filter(m=>!m.privateCheck).slice(-40).map((m) => (m.files ? { ...m, files: m.files.map(({ name, kind }) => ({ name, kind })) } : m)))); } catch { /* stockage indisponible */ }
