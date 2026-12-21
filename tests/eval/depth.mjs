@@ -46,6 +46,7 @@ app.post('/api/interpret',async(req,res)=>{
   const row=requests.get(req.get('X-Benchmark'))||{statuses:[]};
   const id=req.get('X-Benchmark');
   if(!id||!Object.values(cases).flat().includes(req.body.text))return res.sendStatus(400);
+  if(req.body.documentText)row.turns=req.body.documentHistory?.length;
   if(req.body.documentText?.includes('REC-123')){row.usedDocument=true;extraction??=req.body.documentText;}
   requests.set(id,row);
   const start=performance.now();
