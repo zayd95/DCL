@@ -124,3 +124,16 @@ test('Une relance sur la pièce diffuse le conseil sans recherche ni journal', a
   assert.equal(answer, 'Négocie un délai.');
   assert.deepEqual(seen, ['Négocie', answer]);
 });
+
+import { documentFollowUp } from '../backend/inventoryIntent';
+test('Les références à la pièce ne partent pas en discussion libre ni en recherche publique', () => {
+  const ctx = {document:true, documentTurn:true};
+  const q = 'Vu ces conditions, que me conseilles-tu pour la caisse ?';
+  assert.ok(documentFollowUp(q, ctx, 'reason'));
+  assert.ok(documentFollowUp('Compare les termes de cette offre', ctx, 'research'));
+  assert.equal(documentFollowUp('Oublie cette commande, parle-moi de la rotation',ctx,'reason'),false);
+  assert.equal(documentFollowUp('Quel est le stock de thon ?',ctx,'stock'),false);
+  assert.equal(documentFollowUp('Entre cette livraison dans Depotek',ctx,'document_receipt'),false);
+  assert.equal(documentFollowUp('Pourquoi la mer est-elle salée ?',ctx,'knowledge'),false);
+  assert.equal(documentFollowUp(q, {document:false},'reason'),false);
+});
