@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { conversationInput } from '../backend/knowledge';
-import { askDocument } from '../src/hub/brain/documentQuestion';
+import { askDocument, documentHistory } from '../src/hub/brain/documentQuestion';
 import { transcribe } from '../src/hub/brain/reader';
 import { prepareFile } from '../src/hub/attach';
 
@@ -114,13 +114,13 @@ test('Une relance sur la pièce diffuse le conseil sans recherche ni journal', a
     assert.equal(url, '/api/interpret');
     const body = JSON.parse(String(init.body));
     assert.equal(body.documentText, 'Bon 123');
-    assert.equal(body.documentContext, 'règlement à réception');
+    assert.deepEqual(body.documentHistory, [{question:'Quelle condition ?',answer:'règlement à réception'}]);
     assert.equal(body.history, undefined);
     return new Response('{"type":"text","value":"Négocie"}\n{"type":"text","value":" un délai."}\n{"type":"done"}\n');
   });
   const answer = await askDocument('Quel risque ?', 'Bon 123',
     async () => ({ data: { session: { access_token: 'fiction' } } }),
-    'règlement à réception', s => seen.push(s));
+    [{question:'Quelle condition ?',answer:'règlement à réception'}], s => seen.push(s));
   assert.equal(answer, 'Négocie un délai.');
   assert.deepEqual(seen, ['Négocie', answer]);
 });
@@ -136,4 +136,29 @@ test('Les références à la pièce ne partent pas en discussion libre ni en rec
   assert.equal(documentFollowUp('Entre cette livraison dans Depotek',ctx,'document_receipt'),false);
   assert.equal(documentFollowUp('Pourquoi la mer est-elle salée ?',ctx,'knowledge'),false);
   assert.equal(documentFollowUp(q, {document:false},'reason'),false);
+});
+
+test('Document continuity retains initial constraints, not journal, another file, or an unrelated topic', () => {
+  const reading = {name:'bon.pdf'};
+  const messages = Array.from({length: 7}, (_,i)=>({
+    reading, documentExchange:{question:i?'relance '+i:'minimum 450000',answer:'avis '+i},
+  }));
+  const history = documentHistory([
+    ...messages,
+    {reading:{...reading},documentExchange:{question:'secret',answer:'pas ici'}},
+    {reading},
+  ],reading);
+  assert.deepEqual(history.map(t=>t.question),['minimum 450000','relance 3','relance 4','relance 5','relance 6']);
+  assert.deepEqual(documentHistory(messages,{...reading}),[]);
+  const request = {text:'Et maintenant ?', history:[{question:'journal',answer:'privé'}],
+    language:'Français', detailed:false, spoken:false, documentText:'lot R12', documentHistory:history};
+  const input = conversationInput(request);
+  assert.equal(input.messages.length,11);
+  assert.match(input.messages[0].content,/minimum 450000/);
+  assert.equal(input.messages[1].role,'assistant');
+  assert.equal(input.messages.at(-1)?.content,request.text);
+  assert.doesNotMatch(JSON.stringify(input.messages),/secret|journal|privé/);
+  const web = conversationInput(request, 'Question publique');
+  assert.deepEqual(web.messages,[{role:'user',content:'Question publique'}]);
+  assert.ok(documentFollowUp('Et si la rotation de ce lot ralentit ?', {document:true,documentTurn:true}, 'reason'));
 });

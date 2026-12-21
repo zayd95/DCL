@@ -1,7 +1,7 @@
 import {DeliveryReview} from './DeliveryReview';
 import {readDelivery, readingSummary, deliveryIntent, type Reading} from '../brain/delivery';
 import {pdfRequest, registeredInvoice} from '../brain/registeredInvoice';
-import type {Knowledge} from '../brain/discussion';
+import type {Knowledge, Discussion} from '../brain/discussion';
 import {useUnderstanding} from './useUnderstanding';
 import {useRepDesk} from './useRepDesk';
 import type {RepAnswer} from '../brain/repDesk';
@@ -39,7 +39,7 @@ import { asksAudit, audit, compareFiles } from '../pilot/chatControl';
 import { cx as cn } from '../cx';
 
 type FileMeta = Pick<Attachment, 'name' | 'kind' | 'preview'>;
-type Msg = Knowledge & { reading?:Reading; documentTurn?:boolean; invoiceNumber?:string; source?:'file'|'stock'; study?:Job; rep?:RepAnswer; work?:Work;  privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
+type Msg = Knowledge & { reading?:Reading; documentExchange?:Discussion; documentTurn?:boolean; invoiceNumber?:string; source?:'file'|'stock'; study?:Job; rep?:RepAnswer; work?:Work;  privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
 
 export function Assistant({ profile, startVoice, direct=false, active=true, onExit, previewDocuments=false }: {
   profile: Profile; startVoice?:React.MutableRefObject<(()=>void)|null>;
@@ -257,19 +257,18 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     };
     const advise=async(doc:Reading)=>{
       setStage('Analyse du document…');
-      const {askDocument}=await import('../brain/documentQuestion');
-      const previous=messages.at(-1);
-      const prior=previous?.reading===doc && previous?.documentTurn && !files.length
-        ? '\nDernier échange sur cette pièce (contexte uniquement)\n'+messages.at(-2)?.text.slice(0,400)+'\n'+previous.text.slice(0,1000):'';
+      const {askDocument,documentHistory}=await import('../brain/documentQuestion');
+      const prior=documentHistory(messages,doc);
       const result=await askDocument(t,doc.content,supabase.auth.getSession.bind(supabase.auth),prior,value=>{
         setStage('');
         showPartial(value);
         const box=page.current;
         if(box&&box.scrollHeight-box.scrollTop-box.clientHeight<110)requestAnimationFrame(()=>endRef.current?.scrollIntoView());
-      });
+      },prefs.style==='Détaillé');
       showPartial('');
       setStage('');
       return privateReply({role:'model',privateCheck:true,documentTurn:true,
+        documentExchange:result?{question:t,answer:result}:undefined,
         text:result||'Analyse indisponible. Tu peux consulter le texte extrait et réessayer.'});
     };
     if(advice && currentReading && profile.direction){
