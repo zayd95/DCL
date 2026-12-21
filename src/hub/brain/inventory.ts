@@ -89,6 +89,7 @@ export function stockReport(
   depot?: string,
   entity?: string,
   product?: string,
+  forAdvice = false,
 ) {
   const code = site(depot);
   if (depot && !code) return 'De quel dépôt parles-tu ?';
@@ -106,14 +107,15 @@ export function stockReport(
     const name = [label(site(row.depot_code) || row.depot_code), owner || 'Propriétaire à vérifier'].join(
       ' · ',
     );
-    const key = JSON.stringify([name, unit]);
-    const group = groups.get(key) || { name, qty: 0, unit, details: [] };
+    const groupName = forAdvice ? name + ' · ' + row.product_name : name;
+    const key = JSON.stringify([groupName, unit]);
+    const group = groups.get(key) || { name: groupName, qty: 0, unit, details: [] };
     const n = Number(row.quantity);
     if (!Number.isFinite(n) || n <= 0 || !Number.isSafeInteger(Math.round(n * 1000)))
       return 'Quantité non vérifiable. Aucun total annoncé.';
     group.qty += Math.round(n * 1000);
     if (!Number.isSafeInteger(group.qty)) return 'Volume trop élevé pour fournir un total fiable.';
-    group.details.push(row.product_name + ' · ' + row.lot_number + ' · ' + n.toLocaleString('fr-FR') +
+    if (!forAdvice) group.details.push(row.product_name + ' · ' + row.lot_number + ' · ' + n.toLocaleString('fr-FR') +
       (row.fefo_status === 'EXPIRE' ? ' (périmé)' : row.fefo_status === 'INCONNU' ? ' (date inconnue)' : ''));
     groups.set(key, group);
   }
@@ -129,6 +131,7 @@ export function stockReport(
   if (!groups.size)
     lines.push('Aucun lot identifié pour cette demande' + (entity ? ' chez ' + entity : '') + '.');
   if (groups.size) lines.push('Hors transit et cartons confiés. Réservations non vérifiées.');
+  if (forAdvice) lines.push('Inclut les volumes physiques éventuellement bloqués ou périmés.');
   if (unknown) lines.push('Certains propriétaires restent à vérifier. Aucun rattachement supposé.');
   return lines.join('\n');
 }

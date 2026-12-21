@@ -1,4 +1,5 @@
 import { site, fileStock, stockReport, productFollowUp, type StockScope, type Position, type Ownership } from '../brain/inventory';
+import { directSalesForAdvice } from '../brain/stockAdvice';
 import { stockQuestion, periodOf } from '../brain/stockQuestion';
 import type { Source } from '../brain/stockStudy';
 import type { Job } from '../StockLab';
@@ -14,7 +15,7 @@ import { type RepAnswer } from '../brain/repDesk';
 import type { useWork } from './useWork';
 import type { useRepDesk } from './useRepDesk';
 
-type Answer = Feedback & Knowledge & { documentAction?:'document_advice'|'document_receipt'; stockScope?: StockScope; source?: 'file' | 'stock'; study?: Job; rep?: RepAnswer };
+type Answer = Feedback & Knowledge & { privateStockAdvice?: string; documentAction?:'document_advice'|'document_receipt'; stockScope?: StockScope; source?: 'file' | 'stock'; study?: Job; rep?: RepAnswer };
 
 // The active draft is the source of truth even if the user switches between
 // spoken and written messages. Never send the journal, saved notes or files.
@@ -72,19 +73,17 @@ export function useUnderstanding(
     const scope = !attached && previous?.source === 'stock' ? previous.stockScope : undefined;
     const filter = productFollowUp(text, scope);
     ctx.productFollowUp = !!filter;
-    const reply = await interpret(
-      text,
-      ctx,
-      async () => (await supabase.auth.getSession()).data.session?.access_token,
-      {
+    ctx.stockAdviceFollowUp = !!previous?.privateStockAdvice;
+    const token = async () => (await supabase.auth.getSession()).data.session?.access_token;
+    const options = {
         history: recentDiscussion(latest.current),
         discussing,
         language: languages[prefs.lang],
         detailed: prefs.style === 'Détaillé',
         spoken,
         display,
-      },
-    );
+    };
+    const reply = await interpret(text, ctx, token, options);
     if (!valid()) return;
     if (reply && 'text' in reply) return reply;
     const result = reply && 'action' in reply ? reply : undefined;
@@ -136,7 +135,7 @@ export function useUnderstanding(
         study: topic ? { src, topic, days: periodOf(text) || 7 } : undefined,
       };
     }
-    if (result?.action === 'stock') {
+    if (result?.action === 'stock' || result?.action === 'stock_advice') {
       if (!canSeeFinance(profile.role)) return { text: 'Cette consultation est réservée à la direction.' };
       const fields = grounded(text, result);
       if (!fields) return { text: 'Pour quel dépôt ?' };
@@ -158,11 +157,29 @@ export function useUnderstanding(
           return { text: 'Inventaire partiel. Je ne peux pas garantir le total.' };
         const rows = positions.data as Position[];
         const product = filter || productFilter(fields.product);
-        return {
-          source: 'stock',
+        const stock = {
+          source: 'stock' as const,
           stockScope: { depot, entity, products: [...new Set(rows.map(row => row.product_name))] },
           text: stockReport(rows, owners, depot, entity, product),
         };
+        if (result.action === 'stock') return stock;
+        if (!valid()) return;
+        const recourse = stock.text + '\n\nJe n’ai pas pu compléter le conseil. Les ventes par produit et les réservations restent à vérifier.';
+        // Do not send lot references or an arbitrary truncated set of groups.
+        const summary = stockReport(rows, owners, depot, entity, product, true);
+        const directSales = depot ? undefined : directSalesForAdvice(owners, product, entity);
+        const evidence = summary + '\n' + (directSales ?? 'Ventes par produit non vérifiées pour ce périmètre.');
+        if (!evidence.startsWith('Depotek · stock physique') || evidence.length > 5500)
+          return { ...stock, text: recourse };
+        const privateHistory = previous?.privateStockAdvice && previous.discussion
+          ? [...options.history.slice(0, -1), { question: previous.discussion.question, answer: previous.privateStockAdvice.slice(0, 8000) }]
+          : options.history;
+        const advice = await interpret(text, ctx, token, { ...options, history: privateHistory, stockEvidence: evidence });
+        if (!valid()) return;
+        if (!advice || !('text' in advice) || !advice.discussion) return { ...stock, text: recourse };
+        // Keep this conversational turn, but never store its ledger evidence in
+        // the general history. A later public search gets only its public topic.
+        return { ...stock, text: advice.text + '\n\nSource : Depotek · stock physique (essai fictif). Réservations non vérifiées.' + (directSales ? ' Ventes directes : journal des lots.' : ' Ventes par produit non vérifiées.'), privateStockAdvice: advice.text, discussion: { question: text, answer: 'Conseil de stock donné à partir d’un relevé fictif; ventes et réservations non vérifiées.' } };
       } catch {
         return { text: 'Stock Depotek indisponible. Je ne peux pas vérifier les quantités.' };
       }

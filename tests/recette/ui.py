@@ -1,7 +1,8 @@
 from playwright.sync_api import sync_playwright
-import sys,json
+import sys,json,os
 p=sync_playwright().start()
-b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+exe=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE') or ('/usr/bin/chromium' if os.path.exists('/usr/lib/chromium/chromium') else None)
+b=p.chromium.launch(executable_path=exe,args=['--no-sandbox'])
 def boot(w=390,url=''):
  page=b.new_context(viewport={'width':w,'height':844},is_mobile=w==390,has_touch=w==390,service_workers='block').new_page()
  page.set_default_timeout(9000)

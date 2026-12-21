@@ -14,7 +14,7 @@ export default defineConfig(({mode}) => {
     '@tesseract.js-data/fra/4.0.0_best_int/fra.traineddata.gz',
     'pdfjs-dist/legacy/build/pdf.worker.min.mjs',
   ]) copyFileSync(path.resolve('node_modules', file), path.join(dir, path.basename(file)));
-  const preview = mode === 'recette' || (process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_GIT_COMMIT_REF === 'codex/oury-consolidation');
+  const preview = mode === 'recette' || (process.env.VERCEL_ENV === 'preview' && ['codex/oury-consolidation', 'codex/oury-personal-assistant'].includes(process.env.VERCEL_GIT_COMMIT_REF || ''));
   const env = loadEnv(mode, '.', '');
   return {
     plugins: [react(), tailwindcss(), preview && {

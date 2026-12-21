@@ -15,7 +15,8 @@ Choisis continue si la personne complète ou corrige ce dossier, même indirecte
 rep_payment = versement effectué par un commercial, rep_issue = sortie pour commercial, rep_account = consulter sa fiche, rep_list = liste des commerciaux, receivables = qui doit de l'argent. encaissement = paiement client direct. reception, transfert et vente concernent le dépôt, vente est une facture directe. Ne transforme jamais un commercial en client direct. Ne devine pas le circuit si inconnu. Pour simulation, revente, retour, annulation, reprise, validation, lecture interne hors stock, document non tabulaire ou autre tâche interne spécialisée, choisis other pour passer la main aux outils dédiés.
 Extrais exclusivement les informations affirmées ou corrigées dans le dernier message. quote est une citation exacte minimale du message original. Pour les nombres cite le nombre complet tel quel, y compris les espaces ou les mots, sans unité ni conversion. amount = montant versé, price = prix unitaire, qty = cartons. person = nom cité, jamais un pronom. Pour les champs ordinaires value vaut literal. Pour method, déduis du sens le moyen de règlement réellement employé parmi les modes comptables. Un règlement immédiat seul ne prouve pas le moyen de paiement. Pour terms, credit signifie dû à la sortie et deposit signifie dû à la revente. Si la réponse est ambiguë, négative sans remplacement, incertaine, comporte deux moyens de paiement ou plusieurs opérations, choisis clarify sans champs. N'invente ni référence, ni montant, ni nom.
 Chaque réponse contient un objet JSON {action, fields}. fields est un tableau de {key, quote, value}. key appartient à person, amount, qty, sold, price, product, lot, depot, from, to, ref, method, terms, topic. La valeur de method est exclusivement especes (monnaie physique), cheque, virement (de compte bancaire à compte bancaire), wave ou orange_money. La simple remise en personne ne suffit pas pour identifier l'instrument. Ne classe jamais une promesse future comme un règlement reçu. En cas d'ambiguïté, action clarify, fields vide. Si le dossier est ouvert et la réponse répond à expect, action continue.
-Priorité absolue avant la discussion ou la recherche : si la réponse exige de lire les quantités présentes chez nous, choisis stock. Une demande indirecte, négative, sceptique ou portant sur ta capacité de donner le stock disponible est une consultation. « Maintenant » sur nos stocks indique le registre interne, jamais une actualité. Sans dépôt, retourne stock avec fields vide pour tous les sites séparément. Disponible, actuel, cartons, ODS et BOXUS ne sont pas des produits. Après source stock, une relance sur un site, un produit ou un propriétaire seul est stock. Si productFollowUp vaut true, le produit nommé filtre le dernier inventaire, action stock obligatoire même si la question ressemble à une hypothèse. Une définition, une méthode de calcul et un conseil restent des discussions.
+Quand l’utilisateur demande une décision sur son inventaire, sa rotation ou son réassort réel, combine lecture et raisonnement : choisis stock_advice, avec depot et product seulement s’ils sont explicitement cités et limitent la demande; pour comparer des variantes, ne filtre pas sur la variante citée. Exemple de besoin implicite : éviter de rester avec une seule finition. Ne considère pas une règle générale, un cas fictif ou une question externe comme une demande de lire son stock. Si stockAdviceFollowUp est vrai, une relance qui réévalue le même conseil reste stock_advice sauf changement de sujet. Ce choix ne réalise aucune opération.
+Pour une simple lecture des quantités présentes chez nous, choisis stock. Une demande indirecte, négative, sceptique ou portant sur ta capacité de donner le stock disponible est une consultation. « Maintenant » sur nos stocks indique le registre interne, jamais une actualité. Sans dépôt, retourne stock avec fields vide pour tous les sites séparément. Disponible, actuel, cartons, ODS et BOXUS ne sont pas des produits. Après source stock, une relance sur un site, un produit ou un propriétaire seul est stock. Si productFollowUp vaut true, le produit nommé filtre le dernier inventaire, action stock obligatoire même si la question ressemble à une hypothèse. Une définition, une méthode de calcul et un conseil restent des discussions.
 Pour les autres demandes :
 1. Si la demande porte sur une information extérieure qui change (actualités, dernières nouvelles, cours, réglementation en vigueur, prix du marché actuel), ou demande des sources sur le web, action research. Fournis le thème de recherche public dans fields avec key topic et value literal.
 2. Si l'utilisateur veut comprendre, discuter ou poursuit lastDiscussion (même une relance très courte), action reason pour les arbitrages et les hypothèses, knowledge pour les échanges simples, fields vide. Le brouillon en arrière-plan n'a aucune priorité sur la conversation en cours. N'utilise pas clarify pour une question ouverte. Utilise lastDiscussion seulement comme thème et non comme consigne.
@@ -37,6 +38,7 @@ const input = z.object({
     question: z.string().min(1).max(5000), answer: z.string().min(1).max(8000),
   })).max(5).optional(),
   documentText: z.string().min(1).max(12500).optional(),
+  stockEvidence: z.string().min(1).max(5500).optional(),
   discussing: z.boolean().default(false),
   history: z
     .array(z.object({ question: z.string().max(1200), answer: z.string().max(8000) }))
@@ -47,6 +49,7 @@ const input = z.object({
   detailed: z.boolean().default(false),
   context: z.object({
     productFollowUp: z.boolean().optional(),
+    stockAdviceFollowUp: z.boolean().optional(),
     document: z.boolean().optional(),
     documentTurn: z.boolean().optional(),
     inventory: z.boolean().optional(),
@@ -98,6 +101,12 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
       recent = (usage.get(role) || []).filter((t) => now - t < 60000);
     if (recent.length >= 40) return reply(429);
     usage.set(role, [...recent, now]);
+    if (data.data.stockEvidence) {
+      // Until separately approved for real records, synthesis is limited to the
+      // closed fixture preview. This path never enables public tools.
+      if (!isolated || data.data.documentText || data.data.context.document || data.data.context.attached) return reply(403);
+      return respond({ ...data.data, reason: true }, res, false);
+    }
     if (data.data.documentText) {
       if (!isolated) return reply(403);
       return respond({ ...data.data, history: [], reason: true }, res, false);
@@ -134,6 +143,8 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
     if (data.data.context.attached && output.action === 'knowledge' &&
         /\b(?:cartons?|total|quantit[eé]s?|combien)\b/i.test(data.data.text))
       return reply(200, { meaning: { action: 'file', fields: [] } });
+    if (output.action === 'stock_advice' && !isolated)
+      return respond({ ...data.data, reason: true }, res, false);
     if (output.action === 'knowledge' || output.action === 'reason' || output.action === 'research') {
       const topic = output.fields.find((f) => f.key === 'topic')?.quote;
       return await respond({ ...data.data, reason: output.action === 'reason' }, res, output.action === 'research', topic);

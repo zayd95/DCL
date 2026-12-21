@@ -36,7 +36,7 @@ export function documentFollowUp(
   action: string,
 ) {
   if (!context.document || !(context.documentTurn || context.attached)) return false;
-  if (!['knowledge','reason','research','other','clarify'].includes(action)) return false;
+  if (!['knowledge','reason','research','other','clarify','stock_advice'].includes(action)) return false;
   const q = fold(text);
   if (/\b(oublie|laisse de cote|sans tenir compte|autre sujet|independamment)\b/.test(q)) return false;
   return /\b(ces? (conditions|termes|delais|prix|montants|chiffres|volumes|lots?|bon|document|fichier|devis|pdf|contrat)|cette (piece|commande|facture|livraison|clause|echeance|offre)|ci joint|piece jointe|dans (le pdf|le document|le bon|la facture))\b/.test(q);

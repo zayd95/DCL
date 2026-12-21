@@ -5,6 +5,7 @@ export const actions = [
   'file',
   'file_lots',
   'stock',
+  'stock_advice',
   'rep_held',
   'promise',
   'continue',
