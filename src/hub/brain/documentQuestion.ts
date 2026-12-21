@@ -30,7 +30,7 @@ export async function askDocument(
       method: 'POST',
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
       redirect: 'error',
-      signal: AbortSignal.timeout(42000),
+      signal: AbortSignal.timeout(68000),
       body: JSON.stringify({ text, documentText, documentHistory: prior, detailed, context: {kind:'', expect:'', known:[], question:''} }),
     });
     if (response.ok) return (await readDiscussion(response, text, display)).discussion?.answer;

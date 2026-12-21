@@ -114,7 +114,7 @@ async function run(key,w) {
     await page.getByLabel('Envoyer',{exact:true}).click();
     if(intercepted)await page.waitForTimeout(50);
     const node=intercepted?page.locator('[role=alert]').last():page.locator('.hub-assistant .items-start > .rounded-bl-md').nth(i);
-    const answer=await node.innerText({timeout:52000});
+    const answer=await node.innerText({timeout:80000});
     const info=await page.evaluate(()=>({
       ms:Math.round(performance.now()-window.submitAt),first:window.onset?Math.round(window.onset):null,
       wide:document.documentElement.scrollWidth>innerWidth,
@@ -124,6 +124,7 @@ async function run(key,w) {
     page.off('response',report);
     const raw=JSON.stringify({id,before,status,...requests.get(id),...info,answer:answer.slice(0,12000)});
     for(let off=0;off<raw.length;off+=1300) console.log('MEASURE',id,off,raw.slice(off,off+1300));
+    if(!requests.get(id)?.usedDocument || !requests.get(id)?.answerModel || requests.get(id)?.turns!==i || info.wide || answer.includes("Analyse indisponible"))throw Error("Document answer incomplete");
     console.log('OURY_RESULT',id,status||'local',requests.get(id)?.meaning?.action||'none',info.ms);
     if(requests.get(id)?.cooldown!=null && [...requests.values()].filter(r=>r.cooldown!=null).length>=2)throw Error('Gateway busy');
   }
