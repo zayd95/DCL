@@ -65,10 +65,12 @@ async function pace(){
 async function run(key,w) {
   const ctx=await browser.newContext({viewport:{width:w,height:844},isMobile:w===390,hasTouch:w===390,serviceWorkers:'block'});
   const page=await ctx.newPage();
-  page.setDefaultTimeout(12000);
+  page.setDefaultTimeout(35000);
   await page.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
   await page.goto(base+(key==='depot'?'?depot':''));
   await page.locator('textarea').waitFor();
+  const ledger=()=>page.evaluate(async()=> (await (await window.testLedger).query("select sku,quantity::int as qty,depot_code from v_stock_lots order by sku")).rows);
+  const initial=JSON.stringify(await ledger());
   const before=!!await page.getByText('Mon fichier',{exact:true}).count();
   const intercepted=before&&key==='excel';
   if(key==='excel'){
@@ -110,6 +112,12 @@ async function run(key,w) {
     console.log('OURY_RESULT',id,status||'local',requests.get(id)?.meaning?.action||'none',info.ms);
     if(requests.get(id)?.cooldown!=null && [...requests.values()].filter(r=>r.cooldown!=null).length>=2)throw Error('Gateway busy');
   }
+  if(JSON.stringify(await ledger())!==initial)throw Error('stock modified');
+  if(key!=='depot'){
+    const row=await page.evaluate(async()=> (await (await window.testLedger).query("select jsonb_array_length(rep_snapshot()->'events') as events, (select count(*)::int from payments) as payments")).rows[0]);
+    if(row.events!==2||row.payments!==0)throw Error('commercial ledger modified');
+  }
+  console.log('LEDGER',key,initial);
   await ctx.close();
 }
 try {

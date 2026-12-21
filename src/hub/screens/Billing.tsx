@@ -32,7 +32,9 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
   const [products, setProducts] = useState<Product[]>([]);
   const [clients, setClients] = useState<{ name: string }[]>([]);
   const [depots, setDepots] = useState<{ code: string; name: string }[]>([]);
-  const [client, setClient] = useState(initialClient ?? '');
+  const [client, setClient] = useState(initial?.newClient?'':initialClient ?? '');
+  const [proposed, propose]=useState(initial?.newClient||'');
+  const submitting=useRef(false);
   const [depot, setDepot] = useState(initial?.depot??'');
   const [lines, setLines] = useState<Line[]>([{ product: initial?.product??'', qty: initial?.qty??'', price: initial?.price??'' }]);
   const [dueDays, setDueDays] = useState('');
@@ -58,21 +60,36 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
   // Aperçu en direct (prix, stock, marge, crédit)
   useEffect(() => {
     window.clearTimeout(timer.current);
-    if (!payload.length) { setQuote(null); return; }
+    let cancelled=false;
+    setQuote(null);
+    setForce(false);
+    if (!client || !payload.length) return;
     timer.current = window.setTimeout(async () => {
-      try { setQuote(await rpc<Quote>('sale_quote', { p_client: client || null, p_lines: payload, p_depot: depot || null })); }
+      try { const next=await rpc<Quote>('sale_quote', { p_client: client, p_lines: payload, p_depot: depot || null }); if(!cancelled)setQuote(next); }
       catch { /* aperçu indisponible */ }
     }, 350);
-    return () => window.clearTimeout(timer.current);
+    return () => {cancelled=true; window.clearTimeout(timer.current);};
   }, [payload, client, depot]);
 
   const setLine = (i: number, k: keyof Line, val: string) => setLines(lines.map((l, j) => (j === i ? { ...l, [k]: val } : l)));
   const qline = (sku: string) => quote?.lines.find((q) => q.sku === sku);
   const blocked = !!quote && !quote.ok;
 
+  const createClient=async()=>{
+    if(!finance||!proposed||submitting.current||client)return;
+    if(currentDraft&&!currentDraft()){setError('Brouillon remplacé ou expiré.');return;}
+    submitting.current=true;setBusy(true);setError(null);
+    try {
+      await rpc('create_client',{p_name:proposed});
+      setClients(rows=>[...rows,{name:proposed}]);
+      setClient(proposed);propose('');
+    } catch(e){setError((e as Error).message);}
+    finally{submitting.current=false;setBusy(false);}
+  };
   const submit = async () => {
+    if(submitting.current||!quote||quote.lines.length!==payload.length)return;
     if(currentDraft&&!currentDraft()){setError('Brouillon remplacé ou expiré. Reviens dans OURY.');return;}
-    setBusy(true); setError(null);
+    submitting.current=true; setBusy(true); setError(null);
     try {
       const r = await rpc<{ invoice_id: string; invoice_number: string; total_xof: number }>('create_sale', {
         p_client: client, p_lines: payload, p_depot: depot || null,
@@ -80,11 +97,12 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
       });
       onDone(r);
     } catch (e) { setError((e as Error).message.replace(/^VENTE BLOQUÉE — /, 'Bloquée : ')); }
-    finally { setBusy(false); }
+    finally { submitting.current=false; setBusy(false); }
   };
 
   return (
     <div className="space-y-3">
+      {proposed&&!client&&finance&&<Button disabled={busy} onClick={createClient}>Créer le client {proposed}</Button>}
       <Field label="Client"><Select options={clients.map((c) => ({ value: c.name, label: c.name }))} value={client} onChange={(e) => setClient(e.target.value)} /></Field>
       {quote?.client && finance && (
         <div className="flex flex-wrap gap-2">
@@ -146,13 +164,14 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
           {quote.over_limit && <p className="text-caption text-status-danger font-semibold pt-1">Limite de crédit dépassée avec cette facture.</p>}
         </div>
       )}
+      {blocked&&!manager&&<p>Vente bloquée. Fais vérifier le dossier par la direction.</p>}
       {blocked && manager && (
         <label className="flex items-center gap-2 text-caption text-text-secondary">
           <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> Dérogation manager (sera signalée)
         </label>
       )}
       <ErrorNote error={error} />
-      <Button className="w-full" disabled={busy || !client || !payload.length || (blocked && !force)} onClick={submit}>
+      <Button className="w-full" disabled={busy || !client || !quote || !quote.total || quote.lines.length!==payload.length || !payload.length || (blocked && !force)} onClick={submit}>
         {busy ? '…' : quote?.total ? `Créer la facture · ${fcfa(quote.total)}` : 'Créer la facture'}
       </Button>
       <p className="text-caption text-text-muted text-center">Les lots qui expirent en premier sortent d’abord (FEFO). Le stock et la créance se mettent à jour tout de suite.</p>

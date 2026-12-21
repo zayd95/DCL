@@ -7,7 +7,7 @@ export async function wordText(file: File) {
   if (!body) throw Error('Document Word illisible. Exporte-le en PDF.');
   const xml = await new Promise<string>((resolve, reject) => {
     let result = '';
-    const reader = body.internalStream('string');
+    const reader = (body as typeof body & { internalStream(type: 'string'): import('jszip').JSZipStreamHelper<string> }).internalStream('string');
     reader.on('data', chunk => {
       if (result.length + chunk.length > 4_000_000) {
         reader.pause();

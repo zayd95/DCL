@@ -143,9 +143,12 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
   const desk=workspace(workScope(profile));
   const currentDraft=()=>!v.ouryWork||desk.list().some(w=>w.id===v.ouryWork && w.kind===form);
   const finishDraft=()=>{if(v.ouryWork)desk.remove(v.ouryWork);};
+  const submitting=useRef(false);
+  const container=form==='reception' && !!v.container?.trim();
   const submit = async () => {
+    if(submitting.current)return;
     if(!currentDraft()){setError('Brouillon remplacé ou expiré. Reviens dans OURY.');return;}
-    setBusy(true); setError(null);
+    submitting.current=true; setBusy(true); setError(null);
     try {
       let msg = '';
       switch (form) {
@@ -158,6 +161,18 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
           break;
         }
         case 'reception': {
+          if(container) {
+            if(v.owner||v.room||v.supplier||v.cost||v.fx) throw Error('Les champs chambre, propriétaire, fournisseur et coût ne sont pas encore pris en charge pour un conteneur. Aucun enregistrement.');
+            if(!v.depot || !v.bl?.trim() || !/^\d+$/.test(v.expected||'') || !/^\d+$/.test(v.qty||''))
+              throw Error('Vérifie le dépôt, le B/L et les deux comptages entiers.');
+            const receipt=await rpc<{duplicate:boolean;received:number;difference:number;bl:string}>('confirm_container_receipt',{
+              p_container:v.container,p_bl:v.bl,p_depot:v.depot,
+              p_lines:[{product:v.product,lot:v.lot,expected:Number(v.expected),received:Number(v.qty),expiry:v.expiry||null}],
+            });
+            msg='B/L '+receipt.bl+' · '+receipt.received+' cartons · écart '+receipt.difference+(receipt.duplicate?' · déjà enregistré, aucun doublon':'');
+            break;
+          }
+          if(v.bl||v.expected) throw Error('Numéro du conteneur requis.');
           const room = rooms.find((r) => r.room_id === v.room);
           await rpc('receive_lot', {
             p_product: v.product, p_qty: n(v.qty), p_lot_number: v.lot, p_depot: room?.depot_code ?? (depotCode || undefined),
@@ -233,7 +248,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setBusy(false);
+      submitting.current=false; setBusy(false);
     }
   };
 
@@ -388,8 +403,8 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
           </div>
           <Field label="Date d’expiration"><Input type="date" value={v.expiry ?? ''} onChange={set('expiry')} /></Field>
           <Field label="Marchandise d’un locataire (optionnel)"><Select options={clientOpts} value={v.owner ?? ''} onChange={set('owner')} /></Field>
-          {v.ouryWork&&<Field label="Dépôt"><Select options={depotOpts} value={v.depot} onChange={e=>setV({...v,depot:e.target.value,room:''})}/></Field>}
-          <Field label="Chambre froide"><Select options={v.ouryWork?receptionRooms.filter(opt=>rooms.some(r=>r.room_id===opt.value&&r.depot_code===v.depot)):receptionRooms} value={v.room ?? ''} onChange={set('room')} /></Field>
+          {<Field label="Dépôt"><Select options={depotOpts} value={v.depot??''} onChange={e=>setV({...v,depot:e.target.value,room:''})}/></Field>}
+          <Field label="Chambre froide"><Select options={v.depot?receptionRooms.filter(opt=>rooms.some(r=>r.room_id===opt.value&&r.depot_code===v.depot)):receptionRooms} value={v.room ?? ''} onChange={set('room')} /></Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Coût unitaire"><Input inputMode="decimal" value={v.cost ?? ''} onChange={set('cost')} /></Field>
             <Field label="Devise"><Select options={[{ value: 'XOF', label: 'FCFA' }, { value: 'EUR', label: 'EUR' }, { value: 'USD', label: 'USD' }]}
@@ -400,6 +415,12 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
             <Field label="Fournisseur"><Input value={v.supplier ?? ''} onChange={set('supplier')} /></Field>
             <Field label="N° conteneur"><Input value={v.container ?? ''} onChange={set('container')} /></Field>
           </div>
+          {(container||v.bl||v.expected)&&<>
+            <Field label="B/L"><Input value={v.bl??''} onChange={set('bl')}/></Field>
+            <Field label="Cartons prévus"><Input inputMode="numeric" value={v.expected??''} onChange={set('expected')}/></Field>
+            <p>Réception définitive d’un conteneur à lot unique. Ne valide pas un conteneur multi-lots.</p>
+            {v.qty&&v.expected&&<p>Comptés {v.qty} · Écart {Number(v.qty)-Number(v.expected)}</p>}
+          </>}
         </>}
 
         {form === 'encaissement' && <>
@@ -501,7 +522,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
 
         {form !== 'vente' && <>
           <ErrorNote error={error} />
-          <Button className="w-full" disabled={busy || !ready(form, v) || !!v.ouryWork && form==='reception' && !v.depot} onClick={submit}>{busy ? '…' : 'Valider'}</Button>
+          <Button className="w-full" disabled={busy || !ready(form, v) || form==='reception' && (!v.depot || (container && (!v.bl||!v.expected||!v.expiry)))} onClick={submit}>{busy ? '…' : 'Valider'}</Button>
         </>}
       </Sheet>
     </Screen>
