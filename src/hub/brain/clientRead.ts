@@ -73,7 +73,12 @@ export async function clientRead(text:string,meaning:Meaning,previous:ClientSubj
   const follow=(projection && !meaning.fields.some(f=>f.key==='person')) || meaning.action==='client_follow'||meaning.action==='client_payment_follow';
   const paymentOnly=meaning.action==='client_payment_read'||meaning.action==='client_payment_follow';
   if(!projection && !follow && meaning.action!=='client_read' && meaning.action!=='client_payment_read')return ask;
-  const patch=grounded(text,meaning);
+  // A router can include a trailing qualifier in the cited amount. Only
+  // shorten a verbatim quote, then apply the usual numeric boundary checks.
+  const patch=grounded(text, projection ? {...meaning,fields:meaning.fields.map(f=>
+    f.key==='amount' && text.includes(f.quote)
+      ? {...f,quote:f.quote.replace(/\s+(seulement|uniquement|only)$/i,'')}
+      : f)} : meaning);
   if (projection) {
     if (!patch?.amount || Number(patch.amount) <= 0 ||
         meaning.fields.some(f => f.key !== 'person' && f.key !== 'amount'))

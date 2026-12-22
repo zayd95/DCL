@@ -14,7 +14,7 @@ const median = (a: number[]) => {
 };
 
 // Count purchase days once even if an invoice spans several lots.
-export function reorder(lots: Lot[], today: string) {
+export function reorder(lots: Lot[], today: string, concise = false) {
   const history = new Map<
     string,
     {
@@ -90,7 +90,10 @@ export function reorder(lots: Lot[], today: string) {
       continue;
     results.push({
       delta,
-      text:
+      text: concise
+        ? item.name+' · '+item.product+' ('+item.owner+') · cycle '+cycle+' j · '+
+          (delta<=0?'besoin à vérifier aujourd’hui':'besoin possible dans '+delta+' j')
+        :
         '• **' +
         item.name +
         '** · ' +
@@ -110,7 +113,7 @@ export function reorder(lots: Lot[], today: string) {
     });
   }
   return [
-    '**Réassort · estimations à 7 jours**',
+    ...(concise?[]:['**Réassort · estimations à 7 jours**']),
     ...results
       .sort((a, b) => a.delta - b.delta)
       .slice(0, 3)
@@ -123,7 +126,7 @@ export function reorder(lots: Lot[], today: string) {
   ].join('\n');
 }
 
-export function capital(book: Snapshot, today: string) {
+export function capital(book: Snapshot, today: string, concise = false) {
   const accounts = book.accounts
     .map((a) => {
       const s = summary(a, book.events, today);
@@ -140,18 +143,19 @@ export function capital(book: Snapshot, today: string) {
     .sort((a, b) => b.exposure - a.exposure);
   const total = accounts.reduce((n, a) => n + a.exposure, 0);
   return [
-    '**Exposition commerciale · ' + fmt(total) + '**',
+    ...(concise && accounts.length ? [] : ['**Exposition commerciale · ' + fmt(total) + '**']),
     ...accounts
       .slice(0, 3)
       .map(
         (s) =>
+          (concise ? s.name+' · ' :
           '• **' +
           s.name +
           '** · ' +
           fmt(s.exposure) +
           ' (' +
           Math.round((100 * s.exposure) / total) +
-          ' %)\n' +
+          ' %)\n') +
           (s.balance < 0
             ? fmt(-s.balance) + ' d’avance'
             : fmt(s.balance) + ' dus') +
@@ -168,11 +172,11 @@ export function capital(book: Snapshot, today: string) {
           (s.check ? ' Vérifier ' + s.check + ' carton(s).' : '') +
           (s.room !== null && s.room <= 0 ? ' Plafond atteint.' : ''),
       ),
-    'Avances déduites par compte. Chèques à confirmer en banque.',
+    ...(concise ? [] : ['Avances déduites par compte. Chèques à confirmer en banque.']),
   ].join('\n');
 }
 
-export function margins(lots: Lot[], today: string) {
+export function margins(lots: Lot[], today: string, concise = false) {
   const results: { score: number; text: string }[] = [];
   for (const lot of lots) {
     const l = analyse(lot, today);
@@ -209,7 +213,10 @@ export function margins(lots: Lot[], today: string) {
     const qty = Math.ceil(l.stock / l.days);
     results.push({
       score: qty * unit,
-      text:
+      text: concise
+        ? l.product+' · '+l.owner+' · lot '+l.lot+' · '+l.stock+' cartons · DLC dans '+l.days+
+          ' j · cible '+qty+' par jour · '+(unit>0?'marge estimée '+fmt(qty*unit)+'/jour au prix historique':'prix à revoir')
+        :
         '• **' +
         l.product +
         '** · ' +
@@ -239,13 +246,13 @@ export function margins(lots: Lot[], today: string) {
     });
   }
   return [
-    '**Marge et DLC · 30 jours**',
+    ...(concise?[]:['**Marge et DLC · 30 jours**']),
     ...results
       .sort((a, b) => b.score - a.score)
       .slice(0, 3)
       .map((x) => x.text),
     results.length
-      ? 'Scénario au prix historique du lot sur 90 jours. Demande et état du stock à confirmer.'
+      ? concise ? '' : 'Scénario au prix historique du lot sur 90 jours. Demande et état du stock à confirmer.'
       : 'Aucun lot éligible avec coût rendu et prix soldé vérifiables.',
   ].join('\n');
 }
