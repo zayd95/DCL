@@ -110,7 +110,15 @@ async function run(key,w) {
     const raw=JSON.stringify({id,before,status,...requests.get(id),...info,answer:answer.slice(0,12000)});
     for(let off=0;off<raw.length;off+=1300) console.log('MEASURE',id,off,raw.slice(off,off+1300));
     console.log('OURY_RESULT',id,status||'local',requests.get(id)?.meaning?.action||'none',info.ms);
-    if(key==='availability'||key==='physical'){
+    if(key==='agentNames'||key==='agentFree'){
+      const compact=answer.replace(/\s+/g,'');
+      const checks=[answer.includes('Réassort')&&answer.includes('Pas de cycle fiable'),
+        answer.includes('Marge et DLC')&&answer.includes('Aucun lot éligible'),
+        answer.includes('Exposition commerciale')&&['800000','600000','200000'].every(n=>compact.includes(n))];
+      const ok=checks.every((v,j)=>v===(i===3||j===i)) && answer.includes('Depotek') && !info.wide;
+      console.log('REPORT_CHECK',id,ok);
+    }
+    if(key==='availability' ||key==='physical'){
       const balance=JSON.parse(initial);
       for(const [sku,label] of [['TH','ALMADIES 2 · ODS'],['SO','FOIRE · BOXUS']]){
         const expected=i===0 || (key==='availability'?sku==='SO':sku==='TH');

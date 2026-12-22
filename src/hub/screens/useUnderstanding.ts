@@ -1,3 +1,4 @@
+import { runAgents, type Intent } from '../brain/agents';
 import { site, fileStock, stockReport, productFollowUp, type StockScope, type Position, type Ownership } from '../brain/inventory';
 import { stockQuestion, periodOf } from '../brain/stockQuestion';
 import type { Source } from '../brain/stockStudy';
@@ -98,6 +99,13 @@ export function useUnderstanding(
       (!work && JSON.stringify(reps.current()) !== JSON.stringify(prior))
     )
       return { text: 'Le dossier a changé pendant ta réponse. Reprends-le pour vérifier.' };
+    if (result && !attached && result.action.startsWith('report_')) {
+      if (!canSeeFinance(profile.role)) return {text:'Cette consultation est réservée à la direction.'};
+      const intent = result.action.slice('report_'.length) as Intent;
+      const source = intent === 'capital' ? 'journal commercial'
+        : intent === 'all' ? 'lots, ventes et journal commercial' : 'lots et ventes';
+      return {text:'Depotek · '+source+'\n'+await runAgents(intent,rpc)};
+    }
     const clarification = (): Answer => ({
       text:
         ctx.expect === 'method'
