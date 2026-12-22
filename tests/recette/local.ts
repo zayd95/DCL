@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import saleErrorPrivacy from '../../supabase/proposals/sale_error_privacy.sql?raw';
 import documentReceipt from '../../supabase/proposals/document_receipt.sql?raw';
 // Preview-only transport. No network, no persistent database, no new UI.
 import { PGlite } from '@electric-sql/pglite';
@@ -31,6 +32,7 @@ const ready=(async()=>{
   for(const path of Object.keys(migrations).sort())
     await db.exec(migrations[path].replace('create extension if not exists pgcrypto;',''));
   await db.exec(documentReceipt);
+  await db.exec(saleErrorPrivacy);
   await db.exec(`
     create function public.seed_demo_identity() returns trigger language plpgsql security definer as $$
     begin
