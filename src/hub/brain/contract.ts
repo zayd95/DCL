@@ -1,5 +1,9 @@
 // These are ledger capabilities, not words the operator must use.
 export const actions = [
+  'report_reorder',
+  'report_margins',
+  'report_capital',
+  'report_all',
   'document_advice',
   'document_receipt',
   'file',

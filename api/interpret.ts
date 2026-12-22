@@ -1,3 +1,4 @@
+import { reportRequest } from '../src/hub/brain/language.js';
 import { GatewayRateLimitError } from '@ai-sdk/gateway';
 import { isolated } from '../backend/isolated.js';
 import { inventorySnapshot, documentFollowUp } from '../backend/inventoryIntent.js';
@@ -22,6 +23,7 @@ Pour les autres demandes :
 3. Pour une action ou une lecture interne, suis les instructions de gestion. Une interrogation sur nos données, stocks, soldes, prix pratiqués, activités, clients, produits ou documents va aux outils de Depotek, jamais vers knowledge, reason ou research. Pour une consultation interne hors actions listées choisis other. Pour une réponse qui complète le brouillon, choisis continue.
 
 Règles spécifiques prioritaires, même si un autre sujet ou dossier était actif :
+- Les agents de direction sont des rapports internes sans champs. report_reorder pour prévoir quels clients vont repasser commande selon leurs achats, report_margins pour les priorités de vente selon marge et péremption, report_capital pour classer les commerciaux par exposition (dette et stock confié), report_all pour lancer les agents ou réunir les trois. Une consultation de ces rapports passe avant reason, même après une discussion. Une explication générale, un cas hypothétique ou une stratégie de financement reste une discussion. Ne confonds pas la commande fournisseur et le réassort des clients.
 - Si context.document est vrai, une pièce est disponible localement. documentTurn vrai signifie que le dernier échange portait sur elle. Pour une question sur cette pièce, son impact métier, une relance de conseil ou une comparaison de ses conditions, choisis document_advice sans champs, jamais research. Pour entrer la livraison de la pièce dans le stock ou préparer sa réception, document_receipt sans champs. Une réception distincte reste reception. Si inventory est vrai, les quantités et lots du tableau restent file et file_lots. Le stock réellement présent en dépôt reste stock. Toute discussion indépendante de la pièce reste libre. Si documentTurn est vrai, une correction, une hypothèse ou une demande de revoir un calcul lié à la décision précédente reste document_advice, même sans répéter le nom du document.
 - context.inventory indique un tableau en mémoire, attached une nouvelle pièce, source la dernière consultation. file pour le contenu du tableau, file_lots pour sa ventilation par lot. Une relance elliptique reprend la dernière source. Une pièce jointe seule demande sa lecture, jamais son import. Si on vise explicitement le fichier, reste dessus.
 - stock pour consulter notre inventaire physique, y compris quand on demande ce qu'on a dans un dépôt après un fichier. Extrais depot si cité (nom complet avec numéro), product si demandé. Ne confonds pas une consultation des quantités avec un conseil de financement, de gestion ou de rotation. Les conseils stratégiques et leurs relances sont reason, même pour ODS ou BOXUS.
@@ -120,6 +122,10 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
     });
     if (isolated && documentFollowUp(data.data.text, data.data.context, output.action))
       return reply(200, { meaning: { action: 'document_advice', fields: [] } });
+    if (!data.data.context.attached && !['document_advice','document_receipt'].includes(output.action)) {
+      const report = reportRequest(data.data.text);
+      if (report) return reply(200, { meaning: { action: 'report_' + report, fields: [] } });
+    }
     if (inventorySnapshot(data.data.text, data.data.context))
       return reply(200, { meaning: { action: 'stock', fields: [] } });
     if (isolated && data.data.context.document && ['document_advice','document_receipt'].includes(output.action))

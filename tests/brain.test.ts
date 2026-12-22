@@ -220,3 +220,19 @@ test('Dossier mixte, ne transmettre que le PDF au modèle et comparer une fois',
   );
   assert.equal(out.privateText, 'A,B');
 });
+
+import { reportRequest } from '../src/hub/brain/language';
+test('Rapports internes et discussions métier restent distincts', () => {
+  assert.equal(reportRequest('Lance les agents'), 'all');
+  assert.equal(reportRequest('Réassort'), 'reorder');
+  assert.equal(reportRequest('Qui va repasser commande cette semaine ?'), 'reorder');
+  assert.equal(reportRequest('Quels lots approchent de la DLC avec une bonne marge ?'), 'margins');
+  assert.equal(reportRequest('Quel commercial immobilise le plus de cash ?'), 'capital');
+  for (const q of [
+    'Comment calculer une marge ?',
+    'Explique la relation entre nos lots, la marge et la DLC',
+    'Si la rotation ralentit, comment financer le réassort ?',
+    'Dans ce fichier, qui va repasser commande ?',
+    'Combien a revendu le commercial ?',
+  ]) assert.equal(reportRequest(q), undefined, q);
+});

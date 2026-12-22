@@ -148,3 +148,19 @@ export function bilingual(s: string) {
     )
     .join('\n');
 }
+
+// A report reads internal data. Explicit report titles remain reliable even
+// if the router mistakes the request for a general discussion.
+export function reportRequest(text: string): Intent | undefined {
+  const q = clean(text);
+  if (/\b(explique|definition|pourquoi|comment|exemple|simule|simulation|fichier|document|pdf|hypothese|sans|ne|pas|si)\b/.test(q))
+    return;
+  const named = understand(text).intent;
+  if (named) return named;
+  if (/\b(qui|quels? clients?)\b/.test(q) && /\b(recommander|repasser commande|renouveler (sa|leur) commande)\b/.test(q))
+    return 'reorder';
+  if (/\b(nos|mes|quels?) lots?\b/.test(q) && /\b(marge|marges|rentabilite)\b/.test(q) &&
+      /\b(dlc|peremption|expirent|expiration)\b/.test(q)) return 'margins';
+  if (/\b(commerciaux|commercial)\b/.test(q) && /\b(qui|lequel|quel|classe|classement)\b/.test(q) &&
+      /\b(immobilis\w*|exposition)\b/.test(q)) return 'capital';
+}
