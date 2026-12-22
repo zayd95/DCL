@@ -40,6 +40,7 @@ app.post('/api/interpret',async(req,res)=>{
   const row={statuses:[]};
   const id=req.get('X-Benchmark');
   if(!id||!Object.values(cases).flat().includes(req.body.text))return res.sendStatus(400);
+  if(req.body.brief){Object.assign(row,requests.get(id));row.privateFacts=Object.keys(req.body.brief.facts);row.depth=req.body.brief.previous.length;}
   requests.set(id,row);
   const start=performance.now();
   await logs.run(row,()=>handler(req,res));
