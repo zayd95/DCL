@@ -77,9 +77,9 @@ async function run(key,w) {
     if(paid!==7200||(await ledger()).find(x=>x.sku==='POU')?.qty!==10)throw Error('Invalid fixture');
   }
   const accounts=()=>page.evaluate(async()=> (await (await window.testLedger).query("select (select sum(balance_xof) from v_receivables) due,(select sum(amount_xof) from payments) paid,(select max(paid_at) from payments) last_date,(select count(*) from invoices) invoices")).rows);
-  if(key==='client')await page.evaluate(async sql=>{await (await window.testLedger).exec(sql)},readFileSync('tests/recette/client.sql','utf8'));
+  if(['resumeClient','client'].includes(key))await page.evaluate(async sql=>{await (await window.testLedger).exec(sql)},readFileSync('tests/recette/client.sql','utf8'));
   const startBook=JSON.stringify(await accounts());
-  if(key==='client')console.log('BOOK',startBook);
+  if(['resumeClient','client'].includes(key))console.log('BOOK',startBook);
   const initial=JSON.stringify(await ledger());
   const before=!!await page.getByText('Mon fichier',{exact:true}).count();
   const intercepted=before&&key==='excel';
@@ -142,9 +142,9 @@ async function run(key,w) {
   if(JSON.stringify(await ledger())!==initial)throw Error('stock modified');
   if(key!=='depot'){
     const row=await page.evaluate(async()=> (await (await window.testLedger).query("select jsonb_array_length(rep_snapshot()->'events') as events, (select count(*)::int from payments) as payments")).rows[0]);
-    if(row.events!==2||row.payments!==(positive?3:key==='client'?2:0))throw Error('commercial ledger modified');
+    if(row.events!==2||row.payments!==(positive?3:['resumeClient','client'].includes(key)?2:0))throw Error('commercial ledger modified');
   }
-  if(key==='client'&&JSON.stringify(await accounts())!==startBook)throw Error('ledger changed');
+  if(['resumeClient','client'].includes(key)&&JSON.stringify(await accounts())!==startBook)throw Error('ledger changed');
   console.log('LEDGER',key,initial);
   await ctx.close();
 }
@@ -154,7 +154,7 @@ try {
   console.log('OURY_START',browser.version(),live);
   // One conversation at a time. Identical viewport mapping on both builds.
   const selected=JSON.parse(readFileSync('tests/eval/selection.json'));
-  for(const [key,w] of [['client',390],['excel',390],['rep',390],['variants',1366],['web',1366],['depot',390],['entities',1366],
+  for(const [key,w] of [['resumeClient',390],['client',390],['excel',390],['rep',390],['variants',1366],['web',1366],['depot',390],['entities',1366],
                         ['strategy',1366],['reasoning',390],['culture',390],['unseen',1366],['availability',390],['physical',1366],['agentNames',390],['agentFree',1366]]) {
     if(selected.length&&!selected.includes(key))continue;
     try{await run(key,w)}catch(err){

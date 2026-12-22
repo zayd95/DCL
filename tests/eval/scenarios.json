@@ -73,5 +73,11 @@
     "Ouvre le dossier du client Awa Test.",
     "Combien doit ce client, quels produits sont déjà sortis pour lui, et quand a-t-il fait son dernier versement ?",
     "Et combien a-t-il versé la dernière fois ?"
+  ],
+  "resumeClient": [
+    "Ouvre la fiche du client Awa Test.",
+    "Petite parenthèse : pourquoi une entreprise rentable peut-elle manquer de trésorerie ? Réponds en deux phrases.",
+    "Revenons à cette cliente. Quand a-t-elle payé pour la dernière fois et combien ?",
+    "Et si elle nous versait encore 12 000 F, quel serait le reste à payer ? Ne prépare rien."
   ]
 }
