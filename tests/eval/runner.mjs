@@ -70,6 +70,12 @@ async function run(key,w) {
   await page.goto(base+(key==='depot'?'?depot':''));
   await page.locator('textarea').waitFor();
   const ledger=()=>page.evaluate(async()=> (await (await window.testLedger).query("select sku,quantity::int as qty,depot_code from v_stock_lots order by sku")).rows);
+  const positive=key==='agentNames'||key==='agentFree';
+  if(positive) {
+    await page.evaluate(async sql=>{await (await window.testLedger).exec(sql)},readFileSync('tests/recette/agents.sql','utf8'));
+    const paid=await page.evaluate(async()=> (await (await window.testLedger).query('select sum(amount_xof)::int as paid from payments')).rows[0].paid);
+    if(paid!==7200||(await ledger()).find(x=>x.sku==='POU')?.qty!==10)throw Error('Invalid fixture');
+  }
   const initial=JSON.stringify(await ledger());
   const before=!!await page.getByText('Mon fichier',{exact:true}).count();
   const intercepted=before&&key==='excel';
@@ -112,8 +118,8 @@ async function run(key,w) {
     console.log('OURY_RESULT',id,status||'local',requests.get(id)?.meaning?.action||'none',info.ms);
     if(key==='agentNames'||key==='agentFree'){
       const compact=answer.replace(/\s+/g,'');
-      const checks=[answer.includes('Réassort')&&answer.includes('Pas de cycle fiable'),
-        answer.includes('Marge et DLC')&&answer.includes('Aucun lot éligible'),
+      const checks=[answer.includes('Réassort')&&['Client témoin','rythme médian 7 j','dans 3 j'].every(t=>answer.includes(t)),
+        answer.includes('Marge et DLC')&&['REG01','2carton(s)/jour','200F','400F'].every(t=>compact.includes(t)),
         answer.includes('Exposition commerciale')&&['800000','600000','200000'].every(n=>compact.includes(n))];
       const ok=checks.every((v,j)=>v===(i===3||j===i)) && answer.includes('Depotek') && !info.wide;
       console.log('REPORT_CHECK',id,ok);
@@ -132,7 +138,7 @@ async function run(key,w) {
   if(JSON.stringify(await ledger())!==initial)throw Error('stock modified');
   if(key!=='depot'){
     const row=await page.evaluate(async()=> (await (await window.testLedger).query("select jsonb_array_length(rep_snapshot()->'events') as events, (select count(*)::int from payments) as payments")).rows[0]);
-    if(row.events!==2||row.payments!==0)throw Error('commercial ledger modified');
+    if(row.events!==2||row.payments!==(positive?3:0))throw Error('commercial ledger modified');
   }
   console.log('LEDGER',key,initial);
   await ctx.close();
