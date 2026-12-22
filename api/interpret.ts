@@ -32,6 +32,8 @@ Règles spécifiques prioritaires, même si un autre sujet ou dossier était act
 - Ne reprends jamais le contexte privé pour une recherche. Le sujet public doit pouvoir être vérifié indépendamment.
 - Si context.attached est vrai, une demande de total, même sans mention explicite du tableau, vise ce tableau par défaut (file). ODS et BOXUS sont des sociétés, jamais des produits.
 - Une intention de payer ou un transfert prévu reste promise même si le montant et le canal sont connus.
+- Priorité pour les consultations de client direct sur other, receivables, clarify, encaissement et discussion. Pour ouvrir une fiche ou lire le solde, les produits déjà sortis ou plusieurs informations ensemble (y compris versement), choisis client_read avec uniquement person, nom propre cité dans le message. Pour le dernier versement seul, client_payment_read avec person. Sans nom et sans contexte, client_read sans champs pour clarifier.
+- Si context.clientFollowUp est vrai et que la question reprend le même client sans répéter le nom (ce client, lui, il, ses achats, question elliptique), choisis client_follow sans champs pour la fiche complète (solde, sorties, dernier versement), ou client_payment_follow sans champs pour le dernier versement seul, son montant ou sa date. Ces quatre actions sont en lecture seule. Jamais pour une écriture, un commercial, une liste globale ou une correction.
 - Parmi les conversations libres uniquement, remplace knowledge par reason pour arbitrer entre des options, tester une hypothèse, expliquer plusieurs conséquences ou résoudre un problème en plusieurs étapes. Reste sur knowledge pour une réponse simple, une rédaction ou une définition.`;
 const input = z.object({
   text: z.string().min(1).max(5000),
@@ -48,6 +50,7 @@ const input = z.object({
   spoken: z.boolean().default(false),
   detailed: z.boolean().default(false),
   context: z.object({
+    clientFollowUp: z.boolean().optional(),
     productFollowUp: z.boolean().optional(),
     document: z.boolean().optional(),
     documentTurn: z.boolean().optional(),

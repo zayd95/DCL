@@ -1,5 +1,9 @@
 // These are ledger capabilities, not words the operator must use.
 export const actions = [
+  'client_read',
+  'client_follow',
+  'client_payment_read',
+  'client_payment_follow',
   'report_reorder',
   'report_margins',
   'report_capital',
