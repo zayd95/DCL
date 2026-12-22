@@ -32,6 +32,7 @@ Règles spécifiques prioritaires, même si un autre sujet ou dossier était act
 - Ne reprends jamais le contexte privé pour une recherche. Le sujet public doit pouvoir être vérifié indépendamment.
 - Si context.attached est vrai, une demande de total, même sans mention explicite du tableau, vise ce tableau par défaut (file). ODS et BOXUS sont des sociétés, jamais des produits.
 - Une intention de payer ou un transfert prévu reste promise même si le montant et le canal sont connus.
+- Priorité sur other, receivables, reason et encaissement : client_read pour ouvrir le dossier d’un client direct ou consulter sa dette, ses sorties passées ou son dernier versement. Jamais pour une écriture, une correction, un commercial ou une liste globale. Champ topic obligatoire, value literal, quote liste séparée par virgules de toutes les lectures nécessaires : clients (dossier ou solde), deliveries (produits sortis), payments (dernier versement ou sa date ou son montant). Champ person = nom exact cité sans le mot client. Si clientFollowUp est vrai et la demande poursuit ce dossier sans nom (ce client, lui, il, relance elliptique), ajoute same_subject au topic et omets person. Sans contexte ni nom, client_read sans person pour clarifier. Ne demande jamais un enregistrement pour une consultation.
 - Parmi les conversations libres uniquement, remplace knowledge par reason pour arbitrer entre des options, tester une hypothèse, expliquer plusieurs conséquences ou résoudre un problème en plusieurs étapes. Reste sur knowledge pour une réponse simple, une rédaction ou une définition.`;
 const input = z.object({
   text: z.string().min(1).max(5000),
@@ -48,6 +49,7 @@ const input = z.object({
   spoken: z.boolean().default(false),
   detailed: z.boolean().default(false),
   context: z.object({
+    clientFollowUp: z.boolean().optional(),
     productFollowUp: z.boolean().optional(),
     document: z.boolean().optional(),
     documentTurn: z.boolean().optional(),

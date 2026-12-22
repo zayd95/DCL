@@ -1,3 +1,4 @@
+import { clientRead, clientReader, type ClientSubject } from '../brain/clientRead';
 import { runAgents, type Intent } from '../brain/agents';
 import { site, fileStock, stockReport, productFollowUp, type StockScope, type Position, type Ownership } from '../brain/inventory';
 import { stockQuestion, periodOf } from '../brain/stockQuestion';
@@ -15,7 +16,7 @@ import { type RepAnswer } from '../brain/repDesk';
 import type { useWork } from './useWork';
 import type { useRepDesk } from './useRepDesk';
 
-type Answer = Feedback & Knowledge & { documentAction?:'document_advice'|'document_receipt'; stockScope?: StockScope; source?: 'file' | 'stock'; study?: Job; rep?: RepAnswer };
+type Answer = Feedback & Knowledge & { clientSubject?: ClientSubject; documentAction?:'document_advice'|'document_receipt'; stockScope?: StockScope; source?: 'file' | 'stock'; study?: Job; rep?: RepAnswer };
 
 // The active draft is the source of truth even if the user switches between
 // spoken and written messages. Never send the journal, saved notes or files.
@@ -65,6 +66,7 @@ export function useUnderstanding(
       : latest.current.at(-1);
     const discussing = !!previous?.discussion;
     const ctx = frame(work, prior, discussing ? '' : question?.slice(0, 180));
+    ctx.clientFollowUp = !!previous?.clientSubject && !attached;
     ctx.inventory = !!sheet.current;
     ctx.attached = attached;
     ctx.document = document;
@@ -99,6 +101,8 @@ export function useUnderstanding(
       (!work && JSON.stringify(reps.current()) !== JSON.stringify(prior))
     )
       return { text: 'Le dossier a changé pendant ta réponse. Reprends-le pour vérifier.' };
+    if (result?.action==='client_read' && !attached)
+      return clientRead(text,result,previous?.clientSubject,clientReader(supabase),canSeeFinance(profile.role));
     if (result && !attached && result.action.startsWith('report_')) {
       if (!canSeeFinance(profile.role)) return {text:'Cette consultation est réservée à la direction.'};
       const intent = result.action.slice('report_'.length) as Intent;

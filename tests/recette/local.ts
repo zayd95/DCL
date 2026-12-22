@@ -63,6 +63,7 @@ function from(table:string){
   let single=false;
   const query={
     select:()=>query,order:()=>query,limit:()=>query,
+    in:(k:string,values:string[])=>{conditions.push(name(k)+' in ('+values.map(v=>'$'+params.push(v)).join(',')+')');return query},
     eq:(k:string,v:unknown)=>{conditions.push(name(k)+'=$'+params.push(v));return query},
     gt:(k:string,v:unknown)=>{conditions.push(name(k)+'>$'+params.push(v));return query},
     is:(k:string)=>{conditions.push(name(k)+' is null');return query},
