@@ -8,6 +8,17 @@ const owner='00000000-0000-0000-0000-000000000001';
 const worker='00000000-0000-0000-0000-000000000002';
 const depot=new URLSearchParams(location.search).has('depot');
 const id=depot?worker:owner;
+// window.open may copy sessionStorage. Discard only the ephemeral test
+// account's memory before the other test role can start the application.
+try {
+  if (sessionStorage.getItem('recette.owner') !== id) {
+    for (const key of Object.keys(sessionStorage)) {
+      if (key.startsWith('oury.') || key.startsWith('depotek.assistant.history.'))
+        sessionStorage.removeItem(key);
+    }
+    sessionStorage.setItem('recette.owner',id);
+  }
+} catch { /* memory-only mode */ }
 const session={user:{id},access_token:depot?'disabled':'fixture-isolated-direction'};
 const ready=(async()=>{
   const db=new PGlite();

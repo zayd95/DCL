@@ -1,3 +1,4 @@
+import { privateStorage } from '../brain/privateStorage';
 import {DeliveryReview} from './DeliveryReview';
 import {readDelivery, readingSummary, deliveryIntent, type Reading} from '../brain/delivery';
 import {pdfRequest, registeredInvoice} from '../brain/registeredInvoice';
@@ -49,7 +50,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
   const reps=useRepDesk(profile,desk.scope,active);
   const offers=React.useMemo(()=>negotiation(desk.scope),[desk.scope]);
   const saved=React.useMemo(()=>continuity(desk.scope),[desk.scope]);
-  const memory=React.useMemo(()=>scenarioMemory(desk.scope,()=>localStorage,7*86400000),[desk.scope,reps.version]);
+  const memory=React.useMemo(()=>scenarioMemory(desk.scope,privateStorage,7*86400000),[desk.scope,reps.version]);
   const prefsKey = 'oury.preferences.' + profile.id;
   const [panel,showPanel] = useState(direct);
   const [prefs,setPrefs] = useState(()=> {
@@ -76,7 +77,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
   const home=()=>{showHome(true);setIssue('');page.current?.scrollTo(0,0);};
   const showThread=()=>{showHome(false);setIssue('');requestAnimationFrame(()=>endRef.current?.scrollIntoView());};
   const [messages, setMessages] = useState<Msg[]>(() => {
-    try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch { return []; }
+    try { return JSON.parse(privateStorage().getItem(STORAGE_KEY) || '[]'); } catch { return []; }
   });
   const [input, setInput] = useState('');
   const [partial,showPartial]=useState('');
@@ -183,7 +184,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
   const picker = useDocPicker((f) => void addFile(f), { multiple: true, unrestrictedPicker: true });
 
   useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(messages.filter(m=>!m.privateCheck).slice(-40).map((m) => (m.files ? { ...m, files: m.files.map(({ name, kind }) => ({ name, kind })) } : m)))); } catch { /* stockage indisponible */ }
+    try { privateStorage().setItem(STORAGE_KEY, JSON.stringify(messages.filter(m=>!m.privateCheck).slice(-40).map((m) => (m.files ? { ...m, files: m.files.map(({ name, kind }) => ({ name, kind })) } : m)))); } catch { /* stockage indisponible */ }
     if (messages.length) endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 

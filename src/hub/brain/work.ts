@@ -1,3 +1,4 @@
+import { privateStorage } from './privateStorage';
 import type { Change } from './meaning';
 import { numbers } from './spokenNumbers';
 import { address } from './oury';
@@ -275,7 +276,7 @@ function parse(kind: Kind, text: string, w?: Work): Values | string {
 }
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
-export function workspace(scope: string, storage: () => StorageLike = () => localStorage) {
+export function workspace(scope: string, storage: () => StorageLike = privateStorage) {
   const key = 'oury.work.1.' + scope;
   let volatile: Work[] | undefined;
   let focus: string | undefined;
@@ -520,7 +521,7 @@ export function shortMemory<T>(
   key: string,
   ttl: number,
   check: (x: T) => boolean,
-  store: () => StorageLike = () => localStorage,
+  store: () => StorageLike = privateStorage,
 ) {
   let fallback: { until: number; value: T } | undefined;
   function put(value?: T) {

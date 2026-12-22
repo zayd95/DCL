@@ -68,5 +68,10 @@
     "Qui parmi nos clients risque de repasser commande dans les prochains jours ?",
     "Regarde nos lots proches de la péremption et dis-moi lesquels écouler en priorité selon la marge.",
     "Chez lequel de nos commerciaux avons-nous le plus de capital immobilisé ?"
+  ],
+  "client": [
+    "Ouvre le dossier du client Awa Test.",
+    "Combien doit ce client, quels produits sont déjà sortis pour lui, et quand a-t-il fait son dernier versement ?",
+    "Et combien a-t-il versé la dernière fois ?"
   ]
 }
