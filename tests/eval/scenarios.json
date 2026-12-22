@@ -57,5 +57,16 @@
   "physical": [
     "Tu peux voir combien de cartons on a en stock là maintenant ?",
     "Et pour ODS uniquement ?"
+  ],
+  "agentNames": [
+    "Réassort",
+    "Marges et DLC",
+    "Exposition commerciale",
+    "Lance les agents"
+  ],
+  "agentFree": [
+    "Qui parmi nos clients risque de repasser commande dans les prochains jours ?",
+    "Regarde nos lots proches de la péremption et dis-moi lesquels écouler en priorité selon la marge.",
+    "Chez lequel de nos commerciaux avons-nous le plus de capital immobilisé ?"
   ]
 }
