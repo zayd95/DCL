@@ -1,3 +1,4 @@
+import { privateStorage } from '../brain/privateStorage';
 import type { Change, Meaning } from '../brain/meaning';
 
 import { useEffect, useMemo, useState, useRef } from 'react';
@@ -53,7 +54,7 @@ export function useRepDesk(profile: Profile, scope: string, active: boolean) {
       paused = false;
     let sync: ReturnType<typeof synchronizer>;
     try {
-      sync = synchronizer(scope, localStorage, remoteStore(supabase, profile.id));
+      sync = synchronizer(scope, privateStorage(), remoteStore(supabase, profile.id));
     } catch {
       report('Mémoire locale indisponible.');
       return;
@@ -63,13 +64,13 @@ export function useRepDesk(profile: Profile, scope: string, active: boolean) {
       if (!alive || busy || (paused && !choice)) return false;
       busy = true;
       try {
-        const before = localStorage.getItem('oury.scenario.' + scope);
+        const before = privateStorage().getItem('oury.scenario.' + scope);
         const conflicts = await sync(force, choice);
         if (!alive) return false;
         paused = !!conflicts.length;
         setConflict(paused);
         report(paused ? 'Ce dossier a été modifié sur deux appareils. Quel exemplaire garder ?' : '');
-        if (before !== localStorage.getItem('oury.scenario.' + scope)) renew((n) => n + 1);
+        if (before !== privateStorage().getItem('oury.scenario.' + scope)) renew((n) => n + 1);
         if (force || paused) refresh((n) => n + 1);
         return !paused;
       } catch {

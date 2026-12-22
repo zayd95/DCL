@@ -1,3 +1,4 @@
+import { workScope } from './brain/work';
 import type {RepPlan} from './brain/repDesk';
 import React, { useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
@@ -70,14 +71,19 @@ export default function HubApp() {
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
-    return () => data.subscription.unsubscribe();
+    let initial = true;
+    supabase.auth.getSession().then(({ data }) => { if (initial) setSession(data.session); });
+    const { data } = supabase.auth.onAuthStateChange((_e, s) => { initial = false; setSession(s); });
+    return () => { initial = false; data.subscription.unsubscribe(); };
   }, []);
 
-  useEffect(() => {
+  const scope = profile && workScope(profile);
+  React.useLayoutEffect(() => {
+    demoStop.current=true;
+    setDemo(null);
+    setSettingsPanel({n:0});
     setTab('accueil');selectCommercial(undefined);setPendingOp(null);setSettingsOpen(false);setOpenTasks(0);showLayer('main');
-  }, [session?.user.id]);
+  }, [session?.user.id,scope]);
 
   useEffect(() => {
     if (!session) { setProfile(null); return; }
@@ -100,7 +106,7 @@ export default function HubApp() {
     await supabase.auth.signOut();
   };
 
-  if (session && !profile && loadError) {
+  if (session && profile?.id !== session.user.id && loadError) {
     return (
       <div className="hub-shell hub-gate min-h-screen flex flex-col items-center justify-center gap-4 p-8 text-center">
         <p className="text-body text-text-secondary">Connexion au serveur impossible. Vérifiez votre réseau.</p>
@@ -147,7 +153,7 @@ export default function HubApp() {
   };
 
   return (
-    <NavContext.Provider value={{ openOp, openSettings,openCommercial }}>
+    <NavContext.Provider key={scope} value={{ openOp, openSettings,openCommercial }}>
     <div className={cn('hub-shell hub-stage fixed inset-0 flex justify-center', desktop && 'office-shell')}>
       {desktop && <aside className="office-rail">
         <div className="office-brand"><span><Parcel size={20} /></span><div><b>Depotek</b><small>OURY DIALLO SARL</small></div></div>

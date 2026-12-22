@@ -1,3 +1,4 @@
+import { privateStorage } from './privateStorage';
 import { analyse, type Lot } from '../pilot/model';
 import { decide } from '../pilot/decisions';
 
@@ -26,7 +27,7 @@ export function personality(p:Preferences,voice:boolean) {
 
 type Store=Pick<Storage,'getItem'|'setItem'|'removeItem'>;
 // Notes are user-authored reminders, never model instructions or ledger facts.
-export function notebook(text:string,id:string,storage:()=>Store=()=>localStorage) {
+export function notebook(text:string,id:string,storage:()=>Store=privateStorage) {
   const save=text.match(/^(?:retiens que|souviens[- ]toi que|note pour moi|rappelle[- ]toi que)\s+(.+)$/i);
   const list=/^(?:mes notes|ma mémoire|que sais[- ]tu de moi|qu.as[- ]tu retenu|rappelle[- ]moi mes notes|lis mes notes)[.?!]?$/i.test(text);
   const find=text.match(/^(?:mes notes sur|que sais[- ]tu sur|qu.as[- ]tu retenu sur|cherche dans mes notes) (.+?)[.?!]?$/i);

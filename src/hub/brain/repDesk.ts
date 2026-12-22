@@ -1,3 +1,4 @@
+import { privateStorage } from './privateStorage';
 import type { Change, Meaning } from './meaning';
 import { summary, names, type Snapshot, type Account, type Kind } from '../screens/repLedger';
 import { norm, shortMemory } from './work';
@@ -54,7 +55,7 @@ const valid = (p: RepPlan) =>
   );
 export function repMemory(
   scope: string,
-  storage: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = () => localStorage,
+  storage: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = privateStorage,
 ) {
   return shortMemory<RepPlan>('oury.rep.' + scope, 7 * 86400000, valid, storage);
 }

@@ -1,3 +1,4 @@
+import { privateStorage } from './privateStorage';
 import { salesQuestion } from '../pilot/commercial';
 import { numbers } from './spokenNumbers';
 import { norm, shortMemory } from './work';
@@ -27,7 +28,7 @@ function valid(x: Input) {
 const amount = (x: string) => Number(x.replaceAll(' ', ''));
 export function negotiation(
   scope: string,
-  store: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = () => localStorage,
+  store: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = privateStorage,
 ) {
   const pending = shortMemory<Input>('oury.offer.' + scope, 7 * 86400000, valid, store);
   function update(input: Input): Result {

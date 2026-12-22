@@ -14,7 +14,7 @@ for width in [390,1366]:
     attach('Livraison.txt',bon)
     button('Préparer la réception').wait_for()
     assert not ledger()
-    assert 'ABC45' not in page.evaluate('JSON.stringify(localStorage)')
+    assert 'ABC45' not in page.evaluate('JSON.stringify([localStorage,sessionStorage])')
     page.screenshot(path='/tmp/bon-'+str(width)+'.png')
     page.locator('textarea').fill('Ajoute ça au stock')
     button('Envoyer').click()

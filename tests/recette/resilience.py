@@ -8,7 +8,7 @@ def ask(pg,q):
  pg.get_by_label('Envoyer',exact=True).click()
  print(q,sel.nth(n).inner_text(timeout=17000)[:110],flush=True)
 def draft(pg):
- return pg.evaluate("""()=>Object.keys(localStorage).filter(k=>k.startsWith('oury.rep.')&&!k.endsWith('.base')).map(k=>JSON.parse(localStorage[k]).value)""")
+ return pg.evaluate("""()=>Object.keys(sessionStorage).filter(k=>k.startsWith('oury.rep.')&&!k.endsWith('.base')).map(k=>JSON.parse(sessionStorage[k]).value)""")
 def route(r):
  t=r.request.post_data_json['text']
  f=[dict(key='person',quote='Malick Test',value='literal')]
@@ -34,12 +34,19 @@ tab=ctx.new_page()
 tab.goto('http://127.0.0.1:4382/')
 tab.locator('textarea').wait_for(timeout=18000)
 print('tab',draft(tab),flush=True)
+assert not draft(tab), 'Each sandbox tab has an independent ledger'
+assert not page.evaluate("Object.keys(localStorage).some(k=>k.startsWith('oury.rep.')||k.startsWith('depotek.assistant.history.'))")
+# Reproduce a tab with copied sessionStorage (window.open).
+tab.evaluate('data=>Object.assign(sessionStorage,data)',page.evaluate('({...sessionStorage})'))
 assert draft(tab)==a
 tab.goto('http://127.0.0.1:4382/?depot')
 tab.locator('textarea').wait_for(timeout=18000)
 ask(tab,'Montre les soldes et les brouillons de direction')
 assert not any(v in tab.locator('body').inner_text() for v in ['Malick','100 000','150 000'])
-print('Magasinier, UI protégée. Stockage navigateur partagé',draft(tab)!=[],flush=True)
+assert not draft(tab)
+assert 'Malick' not in tab.evaluate('JSON.stringify([sessionStorage,localStorage])')
+assert draft(page)==a
+print('Magasinier isolé, original direction intact',flush=True)
 other=boot(1366)
 assert not draft(other)
 print('2nd session empty',flush=True)
