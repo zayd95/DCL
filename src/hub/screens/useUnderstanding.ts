@@ -101,7 +101,7 @@ export function useUnderstanding(
       (!work && JSON.stringify(reps.current()) !== JSON.stringify(prior))
     )
       return { text: 'Le dossier a changé pendant ta réponse. Reprends-le pour vérifier.' };
-    if (result?.action==='client_read' && !attached)
+    if (result?.action.startsWith('client_') && !attached)
       return clientRead(text,result,previous?.clientSubject,clientReader(supabase),canSeeFinance(profile.role));
     if (result && !attached && result.action.startsWith('report_')) {
       if (!canSeeFinance(profile.role)) return {text:'Cette consultation est réservée à la direction.'};

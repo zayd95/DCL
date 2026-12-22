@@ -55,15 +55,12 @@ async function lastPayment(ids:string[],read:ReadRows){
 export async function clientRead(text:string,meaning:Meaning,previous:ClientSubject|undefined,read:ReadRows,permitted:boolean){
   if(!permitted)return {text:'Consultation réservée à la direction.'};
   const ask={text:'De quel client direct s’agit-il ?'};
-  const topics=meaning.fields.filter(f=>f.key==='topic');
-  const scopes=topics[0]?.quote.split(',').map(s=>s.trim())??[];
-  const fields=meaning.fields.filter(f=>f.key!=='topic');
-  const patch=grounded(text,{...meaning,fields});
-  if(topics.length!==1||topics[0].value!=='literal'||!scopes.length||
-      scopes.some(s=>!['clients','deliveries','payments','same_subject'].includes(s))||
-      fields.some(f=>f.key!=='person')||!patch)return ask;
-  const follow=scopes.includes('same_subject');
-  if(follow ? (!previous || fields.length) : !patch.person)return ask;
+  const follow=meaning.action==='client_follow'||meaning.action==='client_payment_follow';
+  const paymentOnly=meaning.action==='client_payment_read'||meaning.action==='client_payment_follow';
+  if(!follow && meaning.action!=='client_read' && meaning.action!=='client_payment_read')return ask;
+  const patch=grounded(text,meaning);
+  if(!patch || meaning.fields.some(f=>f.key!=='person'))return ask;
+  if(follow ? (!previous || meaning.fields.length) : !patch.person)return ask;
   try{
     const rows=follow ? await read('clients','id,name',{id:previous!.id},1)
       :(await read('clients','id,name',{},500)).filter(c=>norm(String(c.name))===norm(patch.person!));
@@ -71,16 +68,13 @@ export async function clientRead(text:string,meaning:Meaning,previous:ClientSubj
     const clientSubject={id:String(rows[0].id),name:String(rows[0].name)};
     const filter={client_id:clientSubject.id};
     const parts=['**'+clientSubject.name+'**'];
-    if(scopes.includes('clients')){
+    if(!paymentOnly){
       const balances=await read('v_client_balances','balance_xof',filter,1);
       parts.push('Créances · '+(balances.length?'reste dû '+money(balances[0].balance_xof):'solde indisponible'));
     }
-    if(scopes.includes('deliveries')||scopes.includes('payments')){
-      const ids=(await read('invoices','id',filter,40)).map(i=>String(i.id));
-      if(scopes.includes('deliveries'))parts.push('Opérations · sorties de stock liées aux factures\n'+await exits(ids,read));
-      if(scopes.includes('payments'))parts.push('Créances · '+await lastPayment(ids,read));
-    }
-    if(parts.length===1)return ask;
+    const ids=(await read('invoices','id',filter,40)).map(i=>String(i.id));
+    if(!paymentOnly)parts.push('Opérations · sorties de stock liées aux factures\n'+await exits(ids,read));
+    parts.push('Créances · '+await lastPayment(ids,read));
     return {clientSubject,text:'Depotek · '+parts.join('\n\n')};
   }catch{return {text:'Lecture du dossier incomplète. Vérifie les registres dans Créances et Opérations.'};}
 }
