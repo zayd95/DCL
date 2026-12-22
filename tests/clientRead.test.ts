@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clientRead, type ReadRows } from '../src/hub/brain/clientRead';
+import { clientRead, recentClient, type ReadRows } from '../src/hub/brain/clientRead';
 import type { Meaning } from '../src/hub/brain/meaning';
 
 function request(action:Meaning["action"], name?:string):Meaning {
@@ -59,4 +59,37 @@ test('Homonyms and incomplete reads do not return balances',async()=>{
     assert.doesNotMatch(result.text,/reste dû/);
     assert.ok(!('clientSubject' in result));
   }
+});
+
+test('A short general aside preserves the private subject, another tool or a new chat does not',()=>{
+  const a={clientSubject:client};
+  const aside={role:'model',discussion:{question:'Pourquoi ?',answer:'Explication'}};
+  const user={role:'user'};
+  assert.equal(recentClient([a,user,aside,user,aside,aside]),client);
+  assert.equal(recentClient([a,aside,aside,aside,aside]),undefined);
+  assert.equal(recentClient([a,aside,{role:'model'}]),undefined);
+  assert.equal(recentClient([a,{...aside,sources:[{}]}]),undefined);
+  assert.equal(recentClient([a,aside,{clientSubject:{id:'b',name:'Binta Test'}}])?.id,'b');
+  assert.equal(recentClient([]),undefined);
+});
+
+test('Project a payment against a fresh balance, never a cached figure or a new receipt',async()=>{
+  const m=request('client_projection');
+  m.fields.push({key:'amount',quote:'12 000',value:'literal'});
+  const q='Et si elle nous versait encore 12 000 F, quel serait le reste à payer ? Ne prépare rien.';
+  const calls:string[]=[];
+  let due=41000;
+  const read:ReadRows=async(...args)=>{
+    calls.push(args[0]);
+    return args[0]==='v_client_balances'?[{balance_xof:due}]:rows(...args);
+  };
+  const a=await clientRead(q,m,client,read,true);
+  assert.match(a.text,/29.000 F/);
+  assert.match(a.text,/aucun encaissement enregistré/);
+  due=8000;
+  assert.match((await clientRead(q,m,client,read,true)).text,/dépasserait le solde de 4.000 F/);
+  await clientRead(q,m,undefined,read,true);
+  await clientRead(q,m,client,read,false);
+  await clientRead('Et si elle payait 90 000 F ?',m,client,read,true);
+  assert.deepEqual(calls,['clients','v_client_balances','clients','v_client_balances']);
 });

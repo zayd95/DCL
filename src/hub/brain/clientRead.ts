@@ -6,6 +6,20 @@ import type { supabase } from '../supabase';
 // Narrow subset of bcd164c4. Only the model's choice of reads crosses the
 // network. The resolved identity and the results stay in the private turn.
 export type ClientSubject = { id: string; name: string };
+// Skip only completed general exchanges. A different tool, error, or
+// ambiguous client selection ends continuity. No balance is cached.
+export function recentClient(turns: readonly {
+  role?: string; clientSubject?: ClientSubject; discussion?: unknown; sources?: unknown[];
+}[]) {
+  let skipped = 0;
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const turn = turns[i];
+    if (turn.role === 'user') continue;
+    if (turn.clientSubject) return turn.clientSubject;
+    if (!turn.discussion || turn.sources?.length || ++skipped > 3) return;
+  }
+}
+
 type Row = Record<string, string | number>;
 export type ReadRows = (table:string, columns:string, filters:Record<string,string|string[]>, max:number)=>Promise<Row[]>;
 
@@ -55,12 +69,17 @@ async function lastPayment(ids:string[],read:ReadRows){
 export async function clientRead(text:string,meaning:Meaning,previous:ClientSubject|undefined,read:ReadRows,permitted:boolean){
   if(!permitted)return {text:'Consultation réservée à la direction.'};
   const ask={text:'De quel client direct s’agit-il ?'};
-  const follow=meaning.action==='client_follow'||meaning.action==='client_payment_follow';
+  const projection = meaning.action === 'client_projection';
+  const follow=(projection && !meaning.fields.some(f=>f.key==='person')) || meaning.action==='client_follow'||meaning.action==='client_payment_follow';
   const paymentOnly=meaning.action==='client_payment_read'||meaning.action==='client_payment_follow';
-  if(!follow && meaning.action!=='client_read' && meaning.action!=='client_payment_read')return ask;
+  if(!projection && !follow && meaning.action!=='client_read' && meaning.action!=='client_payment_read')return ask;
   const patch=grounded(text,meaning);
-  if(!patch || meaning.fields.some(f=>f.key!=='person'))return ask;
-  if(follow ? (!previous || meaning.fields.length) : !patch.person)return ask;
+  if (projection) {
+    if (!patch?.amount || Number(patch.amount) <= 0 ||
+        meaning.fields.some(f => f.key !== 'person' && f.key !== 'amount'))
+      return {text:'Quel montant unique veux-tu simuler ?'};
+  } else if (!patch || meaning.fields.some(f => f.key !== 'person')) return ask;
+  if (follow ? (!previous || patch.person) : !patch.person) return ask;
   try{
     const rows=follow ? await read('clients','id,name',{id:previous!.id},1)
       :(await read('clients','id,name',{},500)).filter(c=>norm(String(c.name))===norm(patch.person!));
@@ -70,6 +89,18 @@ export async function clientRead(text:string,meaning:Meaning,previous:ClientSubj
     const parts=['**'+clientSubject.name+'**'];
     if(!paymentOnly){
       const balances=await read('v_client_balances','balance_xof',filter,1);
+      if (projection) {
+        if (balances.length !== 1) return {text:'Solde indisponible. Je ne peux pas vérifier la simulation.'};
+        const due = balances[0].balance_xof;
+        const amount = Number(patch.amount);
+        const difference = Number(due) - amount;
+        const outcome = difference < 0
+          ? 'Le versement dépasserait le solde de ' + money(-difference) + '.'
+          : 'Il resterait ' + money(difference) + ' à payer.';
+        return {clientSubject, text:'**' + clientSubject.name + '** · Simulation\n' +
+          outcome + '\nDepotek · Créances · solde actuel ' + money(due) +
+          '\nVersement envisagé ' + money(amount) + ' · aucun encaissement enregistré.'};
+      }
       parts.push('Créances · '+(balances.length?'reste dû '+money(balances[0].balance_xof):'solde indisponible'));
     }
     const ids=(await read('invoices','id',filter,40)).map(i=>String(i.id));

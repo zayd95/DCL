@@ -1,4 +1,4 @@
-import { clientRead, clientReader, type ClientSubject } from '../brain/clientRead';
+import { recentClient, clientRead, clientReader, type ClientSubject } from '../brain/clientRead';
 import { runAgents, type Intent } from '../brain/agents';
 import { site, fileStock, stockReport, productFollowUp, type StockScope, type Position, type Ownership } from '../brain/inventory';
 import { stockQuestion, periodOf } from '../brain/stockQuestion';
@@ -66,7 +66,8 @@ export function useUnderstanding(
       : latest.current.at(-1);
     const discussing = !!previous?.discussion;
     const ctx = frame(work, prior, discussing ? '' : question?.slice(0, 180));
-    ctx.clientFollowUp = !!previous?.clientSubject && !attached;
+    const client = attached ? undefined : recentClient(latest.current);
+    ctx.clientFollowUp = !!client;
     ctx.inventory = !!sheet.current;
     ctx.attached = attached;
     ctx.document = document;
@@ -102,7 +103,7 @@ export function useUnderstanding(
     )
       return { text: 'Le dossier a changé pendant ta réponse. Reprends-le pour vérifier.' };
     if (result?.action.startsWith('client_') && !attached)
-      return clientRead(text,result,previous?.clientSubject,clientReader(supabase),canSeeFinance(profile.role));
+      return clientRead(text,result,client,clientReader(supabase),canSeeFinance(profile.role));
     if (result && !attached && result.action.startsWith('report_')) {
       if (!canSeeFinance(profile.role)) return {text:'Cette consultation est réservée à la direction.'};
       const intent = result.action.slice('report_'.length) as Intent;
