@@ -1,4 +1,6 @@
 /// <reference types="vite/client" />
+import simulation from "./simulation.sql?raw";
+import saleErrorPrivacy from '../../supabase/proposals/sale_error_privacy.sql?raw';
 import documentReceipt from '../../supabase/proposals/document_receipt.sql?raw';
 // Preview-only transport. No network, no persistent database, no new UI.
 import { PGlite } from '@electric-sql/pglite';
@@ -31,6 +33,7 @@ const ready=(async()=>{
   for(const path of Object.keys(migrations).sort())
     await db.exec(migrations[path].replace('create extension if not exists pgcrypto;',''));
   await db.exec(documentReceipt);
+  await db.exec(saleErrorPrivacy);
   await db.exec(`
     create function public.seed_demo_identity() returns trigger language plpgsql security definer as $$
     begin
@@ -53,6 +56,7 @@ const ready=(async()=>{
     select rep_post(jsonb_build_object('kind','sold','account',rep_snapshot()->'accounts'->0->>'id','ref','R1','qty',10,'parent',rep_snapshot()->'events'->0->>'id','due','2099-01-01'));
     select set_config('request.jwt.claims','{"sub":"${id}","role":"authenticated"}',false);
   `);
+  if (!depot && new URLSearchParams(location.search).has('simulation')) await db.exec(simulation);
   return db;
 })();
 const allowed=new Set('confirm_document_receipt confirm_operation_once direction_mode rep_snapshot pilot_snapshot operations_day confirm_container_receipt create_client sale_quote create_sale transfer_stock record_client_payment record_payment rep_post direction_receipts'.split(' '));
