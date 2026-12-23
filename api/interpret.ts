@@ -1,3 +1,4 @@
+import { briefInput, decideBrief } from '../backend/brief.js';
 import { reportRequest } from '../src/hub/brain/language.js';
 import { GatewayRateLimitError } from '@ai-sdk/gateway';
 import { isolated } from '../backend/isolated.js';
@@ -36,9 +37,11 @@ Règles spécifiques prioritaires, même si un autre sujet ou dossier était act
 - Si context.clientFollowUp est vrai et que la question reprend le même client sans répéter le nom (ce client, lui, il, ses achats, question elliptique), choisis client_follow sans champs pour la fiche complète (solde, sorties, dernier versement), ou client_payment_follow sans champs pour le dernier versement seul, son montant ou sa date. Ces quatre actions sont en lecture seule. Jamais pour une écriture, un commercial, une liste globale ou une correction.
 - clientFollowUp reste vrai pendant une courte parenthèse générale. Si le message revient clairement à la cliente ou au client précédent, reprends sa fiche même après cette parenthèse. Ne réutilise jamais cette fiche pour un autre sujet ou une personne ambiguë.
 - Priorité absolue sur reason, client_follow, client_payment_follow et encaissement : si on demande quel solde resterait après un versement hypothétique unique sur une créance client directe, choisis client_projection. Champ amount obligatoire, citation exacte du montant envisagé. Ajoute person seulement si le nom figure dans la question. Sans nom, exige clientFollowUp vrai et une référence claire au même client. Une simulation ne crée aucune opération. Une question théorique sans dossier reste libre.
+- Pour arbitrer des priorités concrètes aujourd'hui à partir de nos registres, croiser plusieurs rapports, recommander une action sur notre stock, la caisse, les ventes ou les créances ensemble, choisis direction_brief sans champs. Si briefFollowUp est vrai et que l'utilisateur modifie une hypothèse du plan, demande une alternative ou propose un scénario, reprends direction_brief même sans redire le sujet. Une hypothèse sur un commercial dans le plan ne crée aucun versement ni promesse. Une fiche client précise, une lecture simple de stock, un rapport ciblé, une pièce jointe et une opération effective conservent leurs outils. Les stratégies générales sans demande de lecture restent reason.
 - Parmi les conversations libres uniquement, remplace knowledge par reason pour arbitrer entre des options, tester une hypothèse, expliquer plusieurs conséquences ou résoudre un problème en plusieurs étapes. Reste sur knowledge pour une réponse simple, une rédaction ou une définition.`;
 const input = z.object({
   text: z.string().min(1).max(5000),
+  brief: briefInput.optional(),
   documentHistory: z.array(z.object({
     question: z.string().min(1).max(5000), answer: z.string().min(1).max(8000),
   })).max(5).optional(),
@@ -52,6 +55,7 @@ const input = z.object({
   spoken: z.boolean().default(false),
   detailed: z.boolean().default(false),
   context: z.object({
+    briefFollowUp: z.boolean().optional(),
     clientFollowUp: z.boolean().optional(),
     productFollowUp: z.boolean().optional(),
     document: z.boolean().optional(),
@@ -105,6 +109,11 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
       recent = (usage.get(role) || []).filter((t) => now - t < 60000);
     if (recent.length >= 40) return reply(429);
     usage.set(role, [...recent, now]);
+    if (data.data.brief) {
+      if (!isolated || data.data.context.attached || data.data.documentText || data.data.documentHistory)
+        return reply(403);
+      return reply(200,{steps:await decideBrief(data.data.text,data.data.brief,data.data.language)});
+    }
     if (data.data.documentText) {
       if (!isolated) return reply(403);
       return respond({ ...data.data, history: [], reason: true }, res, false);
@@ -125,6 +134,8 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
       maxOutputTokens: 420,
       abortSignal: AbortSignal.timeout(5500),
     });
+    if (output.action==='direction_brief' && !data.data.context.attached && !data.data.context.documentTurn)
+      return reply(200,{meaning:{action:isolated?'direction_brief':'report_all',fields:[]}});
     if (isolated && documentFollowUp(data.data.text, data.data.context, output.action))
       return reply(200, { meaning: { action: 'document_advice', fields: [] } });
     if (!data.data.context.attached && !['document_advice','document_receipt'].includes(output.action)) {

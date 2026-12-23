@@ -1,5 +1,7 @@
 // These are ledger capabilities, not words the operator must use.
+export const briefKeys = ['stock','rotation','margin','commercial','clients'] as const;
 export const actions = [
+  'direction_brief',
   'client_projection',
   'client_read',
   'client_follow',

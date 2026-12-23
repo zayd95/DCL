@@ -93,3 +93,12 @@ test('Project a payment against a fresh balance, never a cached figure or a new 
   await clientRead('Et si elle payait 90 000 F ?',m,client,read,true);
   assert.deepEqual(calls,['clients','v_client_balances','clients','v_client_balances']);
 });
+
+test('A verbatim qualifier on a simulated payment preserves the exact numeric boundary',async()=>{
+  const text='Et si elle règle 12 000 F seulement ? Simule sans enregistrer.';
+  const m=request('client_projection');
+  m.fields.push({key:'amount',quote:'12 000 F seulement',value:'literal'});
+  assert.match((await clientRead(text,m,client,rows,true)).text,/29.000 F/);
+  assert.doesNotMatch((await clientRead('Et si elle règle 112 000 F seulement ?',m,client,rows,true)).text,/29.000 F/);
+  assert.doesNotMatch((await clientRead('Et si elle règle 500 F seulement ?',m,client,rows,true)).text,/29.000 F/);
+});

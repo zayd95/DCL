@@ -1,3 +1,4 @@
+import { collectBrief, renderBrief, type Brief, type Step } from '../brain/brief';
 import { recentClient, clientRead, clientReader, type ClientSubject } from '../brain/clientRead';
 import { runAgents, type Intent } from '../brain/agents';
 import { site, fileStock, stockReport, productFollowUp, type StockScope, type Position, type Ownership } from '../brain/inventory';
@@ -16,7 +17,7 @@ import { type RepAnswer } from '../brain/repDesk';
 import type { useWork } from './useWork';
 import type { useRepDesk } from './useRepDesk';
 
-type Answer = Feedback & Knowledge & { clientSubject?: ClientSubject; documentAction?:'document_advice'|'document_receipt'; stockScope?: StockScope; source?: 'file' | 'stock'; study?: Job; rep?: RepAnswer };
+type Answer = Feedback & Knowledge & { briefHistory?: Brief[]; clientSubject?: ClientSubject; documentAction?:'document_advice'|'document_receipt'; stockScope?: StockScope; source?: 'file' | 'stock'; study?: Job; rep?: RepAnswer };
 
 // The active draft is the source of truth even if the user switches between
 // spoken and written messages. Never send the journal, saved notes or files.
@@ -62,11 +63,12 @@ export function useUnderstanding(
       ? latest.current
           .slice()
           .reverse()
-          .find((m) => m.discussion || m.work || m.rep || m.source)
+          .find((m) => m.briefHistory || m.clientSubject || m.discussion || m.work || m.rep || m.source)
       : latest.current.at(-1);
     const discussing = !!previous?.discussion;
     const ctx = frame(work, prior, discussing ? '' : question?.slice(0, 180));
     const client = attached ? undefined : recentClient(latest.current);
+    ctx.briefFollowUp = !!previous?.briefHistory && !attached;
     ctx.clientFollowUp = !!client;
     ctx.inventory = !!sheet.current;
     ctx.attached = attached;
@@ -102,6 +104,46 @@ export function useUnderstanding(
       (!work && JSON.stringify(reps.current()) !== JSON.stringify(prior))
     )
       return { text: 'Le dossier a changé pendant ta réponse. Reprends-le pour vérifier.' };
+    if (result?.action==='direction_brief' && !attached) {
+      if (!canSeeFinance(profile.role) || !__RECEPTION_PREVIEW__)
+        return {text:'Ce bilan est réservé à la direction en préversion.'};
+      const facts=await collectBrief({
+        lots:()=>rpc('pilot_snapshot',{}),
+        book:()=>rpc('rep_snapshot',{}),
+        stock:async()=>{
+          const r=await supabase.from('v_stock_lots')
+            .select('lot_id,depot_code,product_name,lot_number,quantity,unit_type,fefo_status',{count:'exact'})
+            .is('owner_client_id',null).gt('quantity',0).limit(1000);
+          if(r.error||!r.data||r.data.length!==r.count)throw Error('Stock incomplet');
+          return r.data;
+        },
+        debts:async()=>{
+          const r=await supabase.from('v_client_balances')
+            .select('client_name,balance_xof,overdue_xof',{count:'exact'}).gt('balance_xof',0).limit(500);
+          if(r.error||!r.data||r.data.length!==r.count)throw Error('Créances incomplètes');
+          return r.data;
+        },
+      });
+      if(!valid())return;
+      const history=previous?.briefHistory??[];
+      let steps:Step[]=[];
+      try {
+        const token=(await supabase.auth.getSession()).data.session?.access_token;
+        if(!token||!valid())return;
+        if(Object.keys(facts).length){
+          const response=await fetch('/api/interpret',{
+            method:'POST',redirect:'error',signal:AbortSignal.timeout(39000),
+            headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+            body:JSON.stringify({text,language:languages[prefs.lang],context:frame(),brief:{facts,previous:history}}),
+          });
+          if(response.ok)steps=(await response.json()).steps??[];
+        }
+      } catch { /* Show local sources if private synthesis times out. */ }
+      if(!valid())return;
+      const answer=renderBrief(facts,steps);
+      const next={question:text.slice(0,1200),answer:answer.slice(0,2000)};
+      return {text:answer,briefHistory:[...history,next].slice(-3)};
+    }
     if (result?.action.startsWith('client_') && !attached)
       return clientRead(text,result,client,clientReader(supabase),canSeeFinance(profile.role));
     if (result && !attached && result.action.startsWith('report_')) {
