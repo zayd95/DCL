@@ -68,7 +68,7 @@ async function run(key,w) {
   const page=await ctx.newPage();
   page.setDefaultTimeout(35000);
   await page.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
-  await page.goto(base+(key==='depot'?'?depot':['brain','reminder','namedReminder'].includes(key)?'?simulation':''));
+  await page.goto(base+(key==='catalogueStock'?'?demo-catalogue':key==='depot'?'?depot':['brain','reminder','namedReminder'].includes(key)?'?simulation':''));
   await page.locator('textarea').waitFor();
   const ledger=()=>page.evaluate(async()=> (await (await window.testLedger).query("select sku,quantity::int as qty,depot_code from v_stock_lots order by sku")).rows);
   const positive=key==='agentNames'||key==='agentFree';
@@ -80,6 +80,7 @@ async function run(key,w) {
   const accounts=()=>page.evaluate(async()=> (await (await window.testLedger).query("select (select sum(balance_xof) from v_receivables) due,(select sum(amount_xof) from payments) paid,(select max(paid_at) from payments) last_date,(select count(*) from invoices) invoices")).rows);
   if(['resumeClient','client'].includes(key))await page.evaluate(async sql=>{await (await window.testLedger).exec(sql)},readFileSync('tests/recette/client.sql','utf8'));
   const startBook=JSON.stringify(await accounts());
+  const startPayments=await page.evaluate(async()=> (await (await window.testLedger).query('select count(*)::int as n from payments')).rows[0].n);
   if(['brain','reminder','namedReminder','resumeClient','client'].includes(key))console.log('BOOK',startBook);
   const initial=JSON.stringify(await ledger());
   const before=!!await page.getByText('Mon fichier',{exact:true}).count();
@@ -135,6 +136,20 @@ async function run(key,w) {
       const ok=checks.every((v,j)=>v===(i===3||j===i)) && answer.includes('Depotek') && !info.wide;
       console.log('REPORT_CHECK',id,ok);
     }
+    if(['availability','physical','catalogueStock'].includes(key) && live) {
+      const model=requests.get(id);
+      if(status!==200 || !model?.routeModel || !model?.statuses.includes(200)) throw Error('Live model not verified '+id);
+    }
+    if(key==='catalogueStock'){
+      const normalized=answer.replace(/[\u00a0\u202f]/g,' ');
+      const tilapia=normalized.split('\n').filter(l=>/tilapia|TIL-0113/i.test(l));
+      const expected=[450,2100][i];
+      const excluded=[2100,450][i];
+      const hasQty=(qty)=>tilapia.some(l=>l.endsWith(String(qty))||l.endsWith(qty.toLocaleString('fr-FR').replace(/\u202f/g,' ')));
+      const ok=normalized.includes('Depotek · stock physique') && hasQty(expected) && !hasQty(excluded) && !info.wide;
+      console.log('CATALOGUE_STOCK_CHECK',id,ok);
+      if(!ok) throw Error('Incorrect scoped Tilapia quantity '+id);
+    }
     if(key==='availability' ||key==='physical'){
       const balance=JSON.parse(initial);
       for(const [sku,label] of [['TH','ALMADIES 2 · ODS'],['SO','FOIRE · BOXUS']]){
@@ -143,13 +158,14 @@ async function run(key,w) {
         if(!answer.includes('Depotek · stock physique') || answer.includes(label+' · '+qty+' cartons')!==expected || (!expected && answer.includes(label)) || info.wide)
           throw Error('Incorrect inventory response '+id);
       }
+      console.log('STOCK_CHECK',id,true);
     }
     if(requests.get(id)?.cooldown!=null && [...requests.values()].filter(r=>r.cooldown!=null).length>=2)throw Error('Gateway busy');
   }
   if(JSON.stringify(await ledger())!==initial)throw Error('stock modified');
   if(key!=='depot'){
     const row=await page.evaluate(async()=> (await (await window.testLedger).query("select jsonb_array_length(rep_snapshot()->'events') as events, (select count(*)::int from payments) as payments")).rows[0]);
-    if(row.events!==2||row.payments!==(['brain','reminder','namedReminder'].includes(key)?5:positive?3:['resumeClient','client'].includes(key)?2:0))throw Error('commercial ledger modified');
+    if(row.events!==2||row.payments!==startPayments)throw Error('commercial ledger modified');
   }
   if(['brain','reminder','namedReminder','resumeClient','client'].includes(key)&&JSON.stringify(await accounts())!==startBook)throw Error('ledger changed');
   console.log('LEDGER',key,initial);
@@ -162,7 +178,7 @@ try {
   // One conversation at a time. Identical viewport mapping on both builds.
   const selected=JSON.parse(readFileSync('tests/eval/selection.json'));
   for(const [key,w] of [['reminder',390],['namedReminder',1366],['brain',390],['resumeClient',390],['client',390],['excel',390],['rep',390],['variants',1366],['web',1366],['depot',390],['entities',1366],
-                        ['strategy',1366],['reasoning',390],['culture',390],['unseen',1366],['availability',390],['physical',1366],['agentNames',390],['agentFree',1366]]) {
+                        ['strategy',1366],['reasoning',390],['culture',390],['unseen',1366],['availability',390],['physical',1366],['catalogueStock',390],['agentNames',390],['agentFree',1366]]) {
     if(selected.length&&!selected.includes(key))continue;
     try{await run(key,w)}catch(err){
       console.log('OURY_ERROR',key,w,err.message.split('\n')[0].slice(0,200));
