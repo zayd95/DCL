@@ -1,3 +1,4 @@
+import { reminderDraft } from './reminder';
 import type { Meaning } from './meaning';
 import { grounded } from './meaning';
 import { norm } from './work';
@@ -66,13 +67,14 @@ async function lastPayment(ids:string[],read:ReadRows){
   return 'Dernier versement le '+date+' · '+money(last[0].amount_xof);
 }
 
-export async function clientRead(text:string,meaning:Meaning,previous:ClientSubject|undefined,read:ReadRows,permitted:boolean){
+export async function clientRead(text:string,meaning:Meaning,previous:ClientSubject|undefined,read:ReadRows,permitted:boolean,english=false){
   if(!permitted)return {text:'Consultation réservée à la direction.'};
   const ask={text:'De quel client direct s’agit-il ?'};
   const projection = meaning.action === 'client_projection';
-  const follow=(projection && !meaning.fields.some(f=>f.key==='person')) || meaning.action==='client_follow'||meaning.action==='client_payment_follow';
+  const reminder=meaning.action==='client_reminder'||meaning.action==='client_reminder_follow';
+  const follow=meaning.action==='client_reminder_follow'||(projection && !meaning.fields.some(f=>f.key==='person')) || meaning.action==='client_follow'||meaning.action==='client_payment_follow';
   const paymentOnly=meaning.action==='client_payment_read'||meaning.action==='client_payment_follow';
-  if(!projection && !follow && meaning.action!=='client_read' && meaning.action!=='client_payment_read')return ask;
+  if(!reminder && !projection && !follow && meaning.action!=='client_read' && meaning.action!=='client_payment_read')return ask;
   // A router can include a trailing qualifier in the cited amount. Only
   // shorten a verbatim quote, then apply the usual numeric boundary checks.
   const patch=grounded(text, projection ? {...meaning,fields:meaning.fields.map(f=>
@@ -91,6 +93,11 @@ export async function clientRead(text:string,meaning:Meaning,previous:ClientSubj
     if(rows.length!==1)return {text:rows.length?'Plusieurs clients portent ce nom. Vérifie leur fiche dans Créances.':'Je ne retrouve pas ce client direct. Quel est son nom exact ?'};
     const clientSubject={id:String(rows[0].id),name:String(rows[0].name)};
     const filter={client_id:clientSubject.id};
+    if(reminder){
+      const account=await read('v_client_balances','balance_xof,overdue_xof',filter,1);
+      if(account.length!==1)return {text:'Solde indisponible. Aucune relance préparée.'};
+      return {clientSubject,...reminderDraft(clientSubject.name,account[0].balance_xof,account[0].overdue_xof,english)};
+    }
     const parts=['**'+clientSubject.name+'**'];
     if(!paymentOnly){
       const balances=await read('v_client_balances','balance_xof',filter,1);

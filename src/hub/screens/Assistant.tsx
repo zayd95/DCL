@@ -40,7 +40,7 @@ import { asksAudit, audit, compareFiles } from '../pilot/chatControl';
 import { cx as cn } from '../cx';
 
 type FileMeta = Pick<Attachment, 'name' | 'kind' | 'preview'>;
-type Msg = Knowledge & { reading?:Reading; documentExchange?:Discussion; documentTurn?:boolean; invoiceNumber?:string; source?:'file'|'stock'; study?:Job; rep?:RepAnswer; work?:Work;  privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
+type Msg = Knowledge & { reminder?:string; reading?:Reading; documentExchange?:Discussion; documentTurn?:boolean; invoiceNumber?:string; source?:'file'|'stock'; study?:Job; rep?:RepAnswer; work?:Work;  privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
 
 export function Assistant({ profile, startVoice, direct=false, active=true, onExit, previewDocuments=false }: {
   profile: Profile; startVoice?:React.MutableRefObject<(()=>void)|null>;
@@ -525,8 +525,8 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     if(startVoice) startVoice.current=listen;
     return ()=>{if(startVoice) startVoice.current=null;};
   });
-  const copy = async (i: number, text: string) => {
-    try { await navigator.clipboard.writeText(text.replace(/\*\*/g, '')); setCopied(i); setTimeout(() => setCopied(null), 1500); } catch { /* presse-papiers refusé */ }
+  const copy = async (i: number, text: string, verbatim = false) => {
+    try { await navigator.clipboard.writeText(verbatim ? text : text.replace(/\*\*/g, '')); setCopied(i); setTimeout(() => setCopied(null), 1500); } catch { setIssue('Copie indisponible. Sélectionne le texte pour le copier manuellement.'); }
   };
   // Lecture à voix haute (synthèse vocale du téléphone, gratuite)
   const speak = (text: string) => {
@@ -647,6 +647,13 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
                 )}
                 {m.reading&&<p className="text-caption font-semibold text-brand mb-2 break-all">{m.reading.name}</p>}
                 {m.role === 'user' ? (m.files?.length&&m.text==='Lecture locale' ? null : m.text) : <RichText text={m.text} />}
+                {m.reminder!==undefined && <div className="mt-3 border-t border-border-default pt-3">
+                  <textarea aria-label="Message à relire" rows={6} value={m.reminder}
+                    className="w-full resize-y bg-transparent text-base leading-relaxed"
+                    onChange={e=>{const reminder=e.target.value;setCopied(null);setMessages(ms=>ms.map((item,k)=>k===i?{...item,reminder}:item));}}/>
+                  <button type="button" disabled={!m.reminder.trim()} className="mt-2 text-brand text-caption font-bold"
+                    onClick={()=>copy(i,m.reminder || '',true)}>{copied===i?'Message copié':'Copier le message'}</button>
+                </div>}
                 {m.reading&&<>
                   <details className="mt-3 border-t border-border-default pt-2 text-caption">
                     <summary className="cursor-pointer text-brand">Voir le texte extrait</summary>
@@ -698,10 +705,10 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
                   {isErr ? (
                     isLast && <button onClick={retry} disabled={busy} className="flex items-center gap-1 px-2 py-1 text-caption font-semibold text-brand"><RotateCcw size={14} /> Réessayer</button>
                   ) : (<>
-                    <button onClick={() => copy(i, m.text)} aria-label="Copier" className="p-1.5 rounded-lg active:bg-surface-subtle">
+                    {m.reminder===undefined && <button onClick={() => copy(i, m.text)} aria-label="Copier" className="p-1.5 rounded-lg active:bg-surface-subtle">
                       {copied === i ? <Check size={15} className="text-status-success" /> : <Copy size={15} />}
-                    </button>
-                    <button onClick={() => speak(m.text)} aria-label="Lire à voix haute" className="p-1.5 rounded-lg active:bg-surface-subtle"><Volume2 size={15} /></button>
+                    </button>}
+                    <button onClick={() => speak(m.reminder ?? m.text)} aria-label="Lire à voix haute" className="p-1.5 rounded-lg active:bg-surface-subtle"><Volume2 size={15} /></button>
                   </>)}
                 </div>
               )}
