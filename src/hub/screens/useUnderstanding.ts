@@ -1,7 +1,7 @@
 import { collectBrief, renderBrief, type Brief, type Step } from '../brain/brief';
 import { recentClient, clientRead, clientReader, type ClientSubject } from '../brain/clientRead';
 import { runAgents, type Intent } from '../brain/agents';
-import { site, fileStock, stockReport, productFollowUp, type StockScope, type Position, type Ownership } from '../brain/inventory';
+import { fileStock, stockReport, stockDepotMatches, stockDepotFollowUp, productFollowUp, type StockScope, type StockDepot, type Position, type Ownership } from '../brain/inventory';
 import { stockQuestion, periodOf } from '../brain/stockQuestion';
 import type { Source } from '../brain/stockStudy';
 import type { Job } from '../StockLab';
@@ -77,7 +77,8 @@ export function useUnderstanding(
     ctx.source = previous?.source;
     const scope = !attached && previous?.source === 'stock' ? previous.stockScope : undefined;
     const filter = productFollowUp(text, scope);
-    ctx.productFollowUp = !!filter;
+    const depotFollowUp = !!scope?.depots && stockDepotFollowUp(text, scope.depots);
+    ctx.productFollowUp = !!filter || depotFollowUp;
     const reply = await interpret(
       text,
       ctx,
@@ -195,12 +196,8 @@ export function useUnderstanding(
       if (!canSeeFinance(profile.role)) return { text: 'Cette consultation est réservée à la direction.' };
       const fields = grounded(text, result);
       if (!fields) return { text: 'Pour quel dépôt ?' };
-      const mentioned = [...new Set((q.match(/\b(?:almadies ?(?:deux|2)|alm2|foire)\b/g) || []).map(site))];
-      if (mentioned.length > 1) return { text: 'Tu veux le détail des deux dépôts ou un seul ?' };
-      const depot = fields.depot || mentioned[0] || (filter ? scope?.depot : undefined);
-      if (!depot && /\balmadies\b/.test(q)) return { text: 'Tu parles d’Almadies 2 ?' };
       try {
-        const [positions, owners] = await Promise.all([
+        const [positions, owners, registry] = await Promise.all([
           supabase
             .from('v_stock_lots')
             .select('lot_id,depot_code,product_name,lot_number,quantity,unit_type,fefo_status', { count: 'exact' })
@@ -208,15 +205,28 @@ export function useUnderstanding(
             .gt('quantity', 0)
             .limit(1000),
           rpc<Ownership[]>('pilot_snapshot', {}),
+          supabase.from('depots').select('code,name'),
         ]);
         if (positions.error || !positions.data || positions.count !== positions.data.length)
           return { text: 'Inventaire partiel. Je ne peux pas garantir le total.' };
+        if (registry.error || !registry.data)
+          return { text: 'Liste des dépôts indisponible. Je ne peux pas vérifier ce stock.' };
         const rows = positions.data as Position[];
-        const product = filter || productFilter(fields.product);
+        const depots = registry.data as StockDepot[];
+        const mentioned = stockDepotMatches(text, depots);
+        const named = fields.depot ? stockDepotMatches(fields.depot, depots) : [];
+        if (mentioned.length > 1 || named.length > 1)
+          return { text: 'Tu as cité plusieurs dépôts. Lequel veux-tu consulter ?' };
+        if ((!mentioned.length && fields.depot && !named.length) ||
+            (!mentioned.length && /\balmadies\b/.test(q)))
+          return { text: 'De quel dépôt parles-tu ?' };
+        const depot = mentioned[0] || named[0] || (filter ? scope?.depot : undefined);
+        const product = depotFollowUp ? scope?.product : filter || productFilter(fields.product);
+        const owner = depotFollowUp ? entity || scope?.entity : entity;
         return {
           source: 'stock',
-          stockScope: { depot, entity, products: [...new Set(rows.map(row => row.product_name))] },
-          text: stockReport(rows, owners, depot, entity, product),
+          stockScope: { depot, entity: owner, product, products: [...new Set(rows.map(row => row.product_name))], depots },
+          text: stockReport(rows, owners, depot, owner, product, depots),
         };
       } catch {
         return { text: 'Stock Depotek indisponible. Je ne peux pas vérifier les quantités.' };
