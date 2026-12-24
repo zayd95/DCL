@@ -68,7 +68,7 @@ async function run(key,w) {
   const page=await ctx.newPage();
   page.setDefaultTimeout(35000);
   await page.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
-  await page.goto(base+(key==='depot'?'?depot':key==='brain'?'?simulation':''));
+  await page.goto(base+(key==='depot'?'?depot':['brain','reminder','namedReminder'].includes(key)?'?simulation':''));
   await page.locator('textarea').waitFor();
   const ledger=()=>page.evaluate(async()=> (await (await window.testLedger).query("select sku,quantity::int as qty,depot_code from v_stock_lots order by sku")).rows);
   const positive=key==='agentNames'||key==='agentFree';
@@ -80,7 +80,7 @@ async function run(key,w) {
   const accounts=()=>page.evaluate(async()=> (await (await window.testLedger).query("select (select sum(balance_xof) from v_receivables) due,(select sum(amount_xof) from payments) paid,(select max(paid_at) from payments) last_date,(select count(*) from invoices) invoices")).rows);
   if(['resumeClient','client'].includes(key))await page.evaluate(async sql=>{await (await window.testLedger).exec(sql)},readFileSync('tests/recette/client.sql','utf8'));
   const startBook=JSON.stringify(await accounts());
-  if(['brain','resumeClient','client'].includes(key))console.log('BOOK',startBook);
+  if(['brain','reminder','namedReminder','resumeClient','client'].includes(key))console.log('BOOK',startBook);
   const initial=JSON.stringify(await ledger());
   const before=!!await page.getByText('Mon fichier',{exact:true}).count();
   const intercepted=before&&key==='excel';
@@ -96,7 +96,7 @@ async function run(key,w) {
     await page.setExtraHTTPHeaders({'X-Benchmark':id});
     const report=r=>{if(r.url().endsWith('/api/interpret'))status=r.status()};
     page.on('response',report);
-    await page.locator('textarea').fill(q);
+    await page.getByLabel('Message à OURY',{exact:true}).fill(q);
     await page.evaluate(()=>{
       window.onset=undefined;
       window.watch?.disconnect();
@@ -121,6 +121,12 @@ async function run(key,w) {
     const raw=JSON.stringify({id,before,status,...requests.get(id),...info,answer:answer.slice(0,12000)});
     for(let off=0;off<raw.length;off+=1300) console.log('MEASURE',id,off,raw.slice(off,off+1300));
     console.log('OURY_RESULT',id,status||'local',requests.get(id)?.meaning?.action||'none',info.ms);
+    if(key==='reminder'||key==='namedReminder'){
+      const body=await page.getByLabel('Message à relire',{exact:true}).last().inputValue({timeout:1200}).catch(()=>'');
+      const compact=body.replace(/\s+/g,'');
+      const ok=i===cases[key].length-1 ? compact.includes('41000')&&!/29000|Awa|Malick|retard|Depotek/.test(compact) && answer.includes('rien envoyé') : answer.replace(/\s+/g,'').includes(i===0?'41000':'29000');
+      console.log('REMINDER_CHECK',id,ok,body.slice(0,250));
+    }
     if(key==='agentNames'||key==='agentFree'){
       const compact=answer.replace(/\s+/g,'');
       const checks=[answer.includes('Réassort')&&['Client témoin','rythme médian 7 j','dans 3 j'].every(t=>answer.includes(t)),
@@ -143,9 +149,9 @@ async function run(key,w) {
   if(JSON.stringify(await ledger())!==initial)throw Error('stock modified');
   if(key!=='depot'){
     const row=await page.evaluate(async()=> (await (await window.testLedger).query("select jsonb_array_length(rep_snapshot()->'events') as events, (select count(*)::int from payments) as payments")).rows[0]);
-    if(row.events!==2||row.payments!==(key==='brain'?5:positive?3:['resumeClient','client'].includes(key)?2:0))throw Error('commercial ledger modified');
+    if(row.events!==2||row.payments!==(['brain','reminder','namedReminder'].includes(key)?5:positive?3:['resumeClient','client'].includes(key)?2:0))throw Error('commercial ledger modified');
   }
-  if(['brain','resumeClient','client'].includes(key)&&JSON.stringify(await accounts())!==startBook)throw Error('ledger changed');
+  if(['brain','reminder','namedReminder','resumeClient','client'].includes(key)&&JSON.stringify(await accounts())!==startBook)throw Error('ledger changed');
   console.log('LEDGER',key,initial);
   await ctx.close();
 }
@@ -155,7 +161,7 @@ try {
   console.log('OURY_START',browser.version(),live);
   // One conversation at a time. Identical viewport mapping on both builds.
   const selected=JSON.parse(readFileSync('tests/eval/selection.json'));
-  for(const [key,w] of [['brain',390],['resumeClient',390],['client',390],['excel',390],['rep',390],['variants',1366],['web',1366],['depot',390],['entities',1366],
+  for(const [key,w] of [['reminder',390],['namedReminder',1366],['brain',390],['resumeClient',390],['client',390],['excel',390],['rep',390],['variants',1366],['web',1366],['depot',390],['entities',1366],
                         ['strategy',1366],['reasoning',390],['culture',390],['unseen',1366],['availability',390],['physical',1366],['agentNames',390],['agentFree',1366]]) {
     if(selected.length&&!selected.includes(key))continue;
     try{await run(key,w)}catch(err){

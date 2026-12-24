@@ -85,5 +85,13 @@
     "Et si mon commercial ne peut rien verser avant vendredi, comment adaptes-tu ton plan ?",
     "Combien doit Awa Test et que lui a-t-on déjà sorti ?",
     "Et si elle règle 12 000 F seulement ? Simule sans enregistrer."
+  ],
+  "reminder": [
+    "Combien nous doit Awa Test ?",
+    "Et si elle nous versait 12 000 F, combien resterait-il à payer ? Simule seulement.",
+    "Prépare-lui une relance WhatsApp pour le solde actuel, sans rien envoyer."
+  ],
+  "namedReminder": [
+    "Rédige un petit message WhatsApp pour demander à Awa Test quand elle compte solder son compte."
   ]
 }

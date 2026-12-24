@@ -145,7 +145,7 @@ export function useUnderstanding(
       return {text:answer,briefHistory:[...history,next].slice(-3)};
     }
     if (result?.action.startsWith('client_') && !attached)
-      return clientRead(text,result,client,clientReader(supabase),canSeeFinance(profile.role));
+      return clientRead(text,result,client,clientReader(supabase),canSeeFinance(profile.role),prefs.lang==='en-US');
     if (result && !attached && result.action.startsWith('report_')) {
       if (!canSeeFinance(profile.role)) return {text:'Cette consultation est réservée à la direction.'};
       const intent = result.action.slice('report_'.length) as Intent;

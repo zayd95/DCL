@@ -2,6 +2,8 @@
 export const briefKeys = ['stock','rotation','margin','commercial','clients'] as const;
 export const actions = [
   'direction_brief',
+  'client_reminder',
+  'client_reminder_follow',
   'client_projection',
   'client_read',
   'client_follow',
