@@ -71,7 +71,7 @@ function from(table:string){
   const base=name(table);
   const conditions:string[]=[], params:unknown[]=[], orders:string[]=[];
   let single=false, size:number|undefined, signal:AbortSignal|undefined;
-  let invoices=false, clients=false;
+  let invoices=false, clients=false, products=false, lots=false;
   const column=(key:string)=>{
     if(key==='invoices.client_id' && invoices)return 'i.client_id';
     if(key==='invoices.status' && invoices)return 'i.status';
@@ -86,6 +86,8 @@ function from(table:string){
     select:(fields='*')=>{
       invoices=base==='payments'&&fields.includes('invoices!inner(');
       clients=(base==='invoices'&&fields.includes('clients('))||(invoices&&fields.includes('clients!inner('));
+      products=base==='invoice_lines'&&fields.includes('products(');
+      lots=base==='invoice_lines'&&fields.includes('lots(');
       return query;
     },
     order:(key:string, options?:{ascending?:boolean})=>{
@@ -99,18 +101,23 @@ function from(table:string){
     gt:(k:string,v:unknown)=>compare(k,'>',v),
     gte:(k:string,v:unknown)=>compare(k,'>=',v),
     lt:(k:string,v:unknown)=>compare(k,'<',v),
+    like:(k:string,v:string)=>compare(k,' like ',v),
     is:(k:string)=>{conditions.push(column(k)+' is null');return query},
     not:(k:string)=>{conditions.push(column(k)+' is not null');return query},
     single:()=>{single=true;return query},maybeSingle:()=>{single=true;return query},
     async then(resolve:(x:unknown)=>void){
       try {
         signal?.throwIfAborted();
-        const join=invoices
+        const join=(invoices
           ? ' join invoices i on i.id=b.invoice_id'+(clients?' join clients c on c.id=i.client_id':'')
-          : clients?' left join clients c on c.id=b.client_id':'';
-        const extra=invoices
+          : clients?' left join clients c on c.id=b.client_id':'')+
+          (products?' left join products p on p.id=b.product_id':'')+
+          (lots?' left join lots l on l.id=b.lot_id':'');
+        const extra=(invoices
           ? ",jsonb_build_object('number',i.number,'status',i.status,'client_id',i.client_id"+(clients?",'clients',jsonb_build_object('name',c.name,'demo',c.demo)":"")+") as invoices"
-          : clients?",jsonb_build_object('name',c.name) as clients":"";
+          : clients?",jsonb_build_object('name',c.name,'phone',c.phone) as clients":"")+
+          (products?",jsonb_build_object('name',p.name,'unit_type',p.unit_type) as products":"")+
+          (lots?",jsonb_build_object('lot_number',l.lot_number) as lots":"");
         const sql='select b.*'+extra+' from '+base+' b'+join+
           (conditions.length?' where '+conditions.join(' and '):'')+
           (orders.length?' order by '+orders.join(', '):'')+
