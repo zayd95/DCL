@@ -68,19 +68,55 @@ const allowed=new Set('confirm_document_receipt confirm_operation_once direction
 const blocked=()=>{throw Error('Indisponible en recette isolée.')};
 const name=(s:string)=>/^[a-z_]+$/.test(s)?s:blocked();
 function from(table:string){
-  const conditions:string[]=[], params:unknown[]=[];
-  let single=false;
+  const base=name(table);
+  const conditions:string[]=[], params:unknown[]=[], orders:string[]=[];
+  let single=false, size:number|undefined, signal:AbortSignal|undefined;
+  let invoices=false, clients=false;
+  const column=(key:string)=>{
+    if(key==='invoices.client_id' && invoices)return 'i.client_id';
+    if(key==='invoices.status' && invoices)return 'i.status';
+    if(key==='invoices.clients.demo' && invoices && clients)return 'c.demo';
+    return 'b.'+name(key);
+  };
+  const compare=(key:string,operator:string,value:unknown)=>{
+    conditions.push(column(key)+operator+'$'+params.push(value));
+    return query;
+  };
   const query={
-    select:()=>query,order:()=>query,limit:()=>query,
-    in:(k:string,values:string[])=>{conditions.push(name(k)+' in ('+values.map(v=>'$'+params.push(v)).join(',')+')');return query},
-    eq:(k:string,v:unknown)=>{conditions.push(name(k)+'=$'+params.push(v));return query},
-    gt:(k:string,v:unknown)=>{conditions.push(name(k)+'>$'+params.push(v));return query},
-    is:(k:string)=>{conditions.push(name(k)+' is null');return query},
-    not:(k:string)=>{conditions.push(name(k)+' is not null');return query},
+    select:(fields='*')=>{
+      invoices=base==='payments'&&fields.includes('invoices!inner(');
+      clients=(base==='invoices'&&fields.includes('clients('))||(invoices&&fields.includes('clients!inner('));
+      return query;
+    },
+    order:(key:string, options?:{ascending?:boolean})=>{
+      orders.push(column(key)+(options?.ascending===false?' desc':' asc'));return query;
+    },
+    limit:(n:number)=>{if(Number.isSafeInteger(n)&&n>=0)size=n;return query;},
+    abortSignal:(value:AbortSignal)=>{signal=value;return query;},
+    in:(k:string,values:string[])=>{conditions.push(values.length?column(k)+' in ('+values.map(v=>'$'+params.push(v)).join(',')+')':'false');return query},
+    eq:(k:string,v:unknown)=>compare(k,'=',v),
+    neq:(k:string,v:unknown)=>compare(k,'<>',v),
+    gt:(k:string,v:unknown)=>compare(k,'>',v),
+    gte:(k:string,v:unknown)=>compare(k,'>=',v),
+    lt:(k:string,v:unknown)=>compare(k,'<',v),
+    is:(k:string)=>{conditions.push(column(k)+' is null');return query},
+    not:(k:string)=>{conditions.push(column(k)+' is not null');return query},
     single:()=>{single=true;return query},maybeSingle:()=>{single=true;return query},
     async then(resolve:(x:unknown)=>void){
       try {
-        const rows=(await (await ready).query('select * from '+name(table)+(conditions.length?' where '+conditions.join(' and '):''),params)).rows;
+        signal?.throwIfAborted();
+        const join=invoices
+          ? ' join invoices i on i.id=b.invoice_id'+(clients?' join clients c on c.id=i.client_id':'')
+          : clients?' left join clients c on c.id=b.client_id':'';
+        const extra=invoices
+          ? ",jsonb_build_object('number',i.number,'status',i.status,'client_id',i.client_id"+(clients?",'clients',jsonb_build_object('name',c.name,'demo',c.demo)":"")+") as invoices"
+          : clients?",jsonb_build_object('name',c.name) as clients":"";
+        const sql='select b.*'+extra+' from '+base+' b'+join+
+          (conditions.length?' where '+conditions.join(' and '):'')+
+          (orders.length?' order by '+orders.join(', '):'')+
+          (size===undefined?'':' limit '+size);
+        const rows=(await (await ready).query(sql,params)).rows;
+        signal?.throwIfAborted();
         resolve({data:single?rows[0]:rows,count:rows.length,error:null});
       } catch(error){resolve({error,data:null})}
     }
