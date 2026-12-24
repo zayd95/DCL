@@ -8,7 +8,9 @@ import stub from '../../supabase/tests/00_supabase_stub.sql?raw';
 const migrations = import.meta.glob('../../supabase/migrations/*.sql',{query:'?raw',import:'default',eager:true}) as Record<string,string>;
 const owner='00000000-0000-0000-0000-000000000001';
 const worker='00000000-0000-0000-0000-000000000002';
-const depot=new URLSearchParams(location.search).has('depot');
+const queryParams=new URLSearchParams(location.search);
+const depot=queryParams.has('depot');
+const publicDemo=!depot && queryParams.has('demo-catalogue');
 const id=depot?worker:owner;
 // window.open may copy sessionStorage. Discard only the ephemeral test
 // account's memory before the other test role can start the application.
@@ -56,10 +58,13 @@ const ready=(async()=>{
     select rep_post(jsonb_build_object('kind','sold','account',rep_snapshot()->'accounts'->0->>'id','ref','R1','qty',10,'parent',rep_snapshot()->'events'->0->>'id','due','2099-01-01'));
     select set_config('request.jwt.claims','{"sub":"${id}","role":"authenticated"}',false);
   `);
-  if (!depot && new URLSearchParams(location.search).has('simulation')) await db.exec(simulation);
+  // Reuse the original public demo seed only in this disposable database.
+  // The old 3-product fixtures remain intact for existing regression scenarios.
+  if(publicDemo) await db.exec('select public.demo_seed();');
+  if (!depot && queryParams.has('simulation')) await db.exec(simulation);
   return db;
 })();
-const allowed=new Set('confirm_document_receipt confirm_operation_once direction_mode rep_snapshot pilot_snapshot operations_day confirm_container_receipt create_client sale_quote create_sale transfer_stock record_client_payment record_payment rep_post direction_receipts'.split(' '));
+const allowed=new Set('confirm_document_receipt confirm_operation_once direction_mode rep_snapshot pilot_snapshot operations_day confirm_container_receipt create_client sale_quote create_sale transfer_stock record_client_payment record_payment rep_post direction_receipts demo_status'.split(' '));
 const blocked=()=>{throw Error('Indisponible en recette isolée.')};
 const name=(s:string)=>/^[a-z_]+$/.test(s)?s:blocked();
 function from(table:string){
