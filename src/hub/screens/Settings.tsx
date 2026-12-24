@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronRight, Plus } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, Plus } from 'lucide-react';
 import { Alerts, Depot, Cold, Parcel, Clients, Access, Office, Preview, type HubIcon } from '../icons';
 import { supabase, rpc, type Profile, type Role, canManage, canSeeFinance } from '../supabase';
 import { Screen, Sheet, Field, Input, Select, Button, ErrorNote, Badge, Avatar, fcfa, shortDate } from '../ui';
@@ -246,6 +246,20 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
         </span>
         <ChevronRight size={18} className="text-text-muted" />
       </button>
+      {/* Only show the shortcut to the ODS owner. ODS authorizes every inbox request independently. */}
+      {profile.active && profile.role === 'admin' && profile.id === '9a781a1e-c5cc-43ed-bbaa-a09e5bdc6628' && (
+        <a href="https://oury-diallo-sarl.habzayy.chatgpt.site/inbox"
+          target="_blank" rel="noopener noreferrer"
+          aria-label="Espace client ODS, ouvrir les demandes dans un nouvel onglet"
+          className="w-full flex items-center gap-3 bg-surface-card border border-border-default rounded-2xl p-4 text-left">
+          <span className="flex items-center justify-center size-10 rounded-xl bg-surface-page text-brand"><Clients size={22} /></span>
+          <span className="flex-1 min-w-0">
+            <span className="block text-body font-semibold text-text-primary">Espace client</span>
+            <span className="block text-caption text-text-secondary">Demandes du site ODS · Accès privé</span>
+          </span>
+          <ArrowUpRight size={18} className="text-text-muted" aria-hidden="true" />
+        </a>
+      )}
       {leads.length > 0 && (
         <div className="flex items-center gap-2 px-1">
           <div className="flex -space-x-2">{leads.slice(0, 4).map((l) => <span key={l.id} className="ring-2 ring-surface-page rounded-full"><Avatar name={l.full_name} url={l.avatar_url} size={24} /></span>)}</div>
