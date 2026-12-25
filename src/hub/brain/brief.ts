@@ -121,6 +121,10 @@ export function renderBrief(facts: Facts, steps: Step[]) {
     }
     sections.push(lines.join('\n'));
   }
+  // A rejected model step must never hide an imminent expiry behind a cash suggestion.
+  if (sections.length && facts.supply?.includes(' · DLC ') && !used.has('supply')) {
+    sections.unshift(evidence('supply'));
+  }
   const unavailable = keys.filter((k) => !facts[k]).map((k) => labels[k]);
   if (!sections.length) {
     sections.push('Je ne peux pas classer les priorités pour le moment.');
