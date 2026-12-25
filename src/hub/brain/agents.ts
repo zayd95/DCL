@@ -92,7 +92,7 @@ export function reorder(lots: Lot[], today: string, concise = false) {
       delta,
       text: concise
         ? item.name+' · '+item.product+' ('+item.owner+') · cycle '+cycle+' j · '+
-          (delta<=0?'besoin à vérifier aujourd’hui':'besoin possible dans '+delta+' j')
+          (delta<=0?'besoin à vérifier aujourd’hui':'besoin possible dans '+delta+' j')+' · commande à confirmer avant toute sortie'
         :
         '• **' +
         item.name +

@@ -68,7 +68,7 @@ async function run(key,w) {
   const page=await ctx.newPage();
   page.setDefaultTimeout(35000);
   await page.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
-  await page.goto(base+(key==='catalogueStock'?'?demo-catalogue':key==='depot'?'?depot':['brain','reminder','namedReminder'].includes(key)?'?simulation':''));
+  await page.goto(base+(key==='catalogueStock'?'?demo-catalogue':key==='depot'?'?depot':['review','brain','reminder','namedReminder'].includes(key)?'?simulation':''));
   await page.locator('textarea').waitFor();
   const ledger=()=>page.evaluate(async()=> (await (await window.testLedger).query("select sku,quantity::int as qty,depot_code from v_stock_lots order by sku")).rows);
   const positive=key==='agentNames'||key==='agentFree';
@@ -81,8 +81,14 @@ async function run(key,w) {
   if(['resumeClient','client'].includes(key))await page.evaluate(async sql=>{await (await window.testLedger).exec(sql)},readFileSync('tests/recette/client.sql','utf8'));
   const startBook=JSON.stringify(await accounts());
   const startPayments=await page.evaluate(async()=> (await (await window.testLedger).query('select count(*)::int as n from payments')).rows[0].n);
-  if(['brain','reminder','namedReminder','resumeClient','client'].includes(key))console.log('BOOK',startBook);
+  if(['review','brain','reminder','namedReminder','resumeClient','client'].includes(key))console.log('BOOK',startBook);
   const initial=JSON.stringify(await ledger());
+  if(key==='review'){
+    await page.getByRole('button',{name:/Point du jour|Bilan du vendredi/}).click();
+    const report=(await page.locator('.hub-assistant .items-start > .rounded-bl-md').first().innerText()).replace(/\s/g,'');
+    if(!['REG01','41000F','200000Fdus','600000Fconfiés','10cartonsàécouler'].every(x=>report.includes(x))) throw Error('Review figures');
+    console.log('OURY_REVIEW',w,'verified');
+  }
   const before=!!await page.getByText('Mon fichier',{exact:true}).count();
   const intercepted=before&&key==='excel';
   if(key==='excel'){
@@ -110,7 +116,7 @@ async function run(key,w) {
     });
     await page.getByLabel('Envoyer',{exact:true}).click();
     if(intercepted)await page.waitForTimeout(50);
-    const node=intercepted?page.locator('[role=alert]').last():page.locator('.hub-assistant .items-start > .rounded-bl-md').nth(i);
+    const node=intercepted?page.locator('[role=alert]').last():page.locator('.hub-assistant .items-start > .rounded-bl-md').nth(key==='review'?i+1:i);
     const answer=await node.innerText({timeout:85000});
     const info=await page.evaluate(()=>({
       ms:Math.round(performance.now()-window.submitAt),first:window.onset?Math.round(window.onset):null,
@@ -122,6 +128,10 @@ async function run(key,w) {
     const raw=JSON.stringify({id,before,status,...requests.get(id),...info,answer:answer.slice(0,12000)});
     for(let off=0;off<raw.length;off+=1300) console.log('MEASURE',id,off,raw.slice(off,off+1300));
     console.log('OURY_RESULT',id,status||'local',requests.get(id)?.meaning?.action||'none',info.ms);
+    if(key==='review' && live){
+      const row=requests.get(id);
+      if(!row?.answerModel || row.privateFacts?.length!==8 || !row.depth || info.wide || !row.statuses.includes(200))throw Error('Live synthesis missing '+id);
+    }
     if(key==='reminder'||key==='namedReminder'){
       const body=await page.getByLabel('Message à relire',{exact:true}).last().inputValue({timeout:1200}).catch(()=>'');
       const compact=body.replace(/\s+/g,'');
@@ -167,7 +177,7 @@ async function run(key,w) {
     const row=await page.evaluate(async()=> (await (await window.testLedger).query("select jsonb_array_length(rep_snapshot()->'events') as events, (select count(*)::int from payments) as payments")).rows[0]);
     if(row.events!==2||row.payments!==startPayments)throw Error('commercial ledger modified');
   }
-  if(['brain','reminder','namedReminder','resumeClient','client'].includes(key)&&JSON.stringify(await accounts())!==startBook)throw Error('ledger changed');
+  if(['review','brain','reminder','namedReminder','resumeClient','client'].includes(key)&&JSON.stringify(await accounts())!==startBook)throw Error('ledger changed');
   console.log('LEDGER',key,initial);
   await ctx.close();
 }
@@ -177,7 +187,7 @@ try {
   console.log('OURY_START',browser.version(),live);
   // One conversation at a time. Identical viewport mapping on both builds.
   const selected=JSON.parse(readFileSync('tests/eval/selection.json'));
-  for(const [key,w] of [['reminder',390],['namedReminder',1366],['brain',390],['resumeClient',390],['client',390],['excel',390],['rep',390],['variants',1366],['web',1366],['depot',390],['entities',1366],
+  for(const [key,w] of [['review',390],['review',1366],['reminder',390],['namedReminder',1366],['brain',390],['resumeClient',390],['client',390],['excel',390],['rep',390],['variants',1366],['web',1366],['depot',390],['entities',1366],
                         ['strategy',1366],['reasoning',390],['culture',390],['unseen',1366],['availability',390],['physical',1366],['catalogueStock',390],['agentNames',390],['agentFree',1366]]) {
     if(selected.length&&!selected.includes(key))continue;
     try{await run(key,w)}catch(err){

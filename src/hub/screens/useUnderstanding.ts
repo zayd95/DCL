@@ -1,4 +1,5 @@
-import { collectBrief, renderBrief, type Brief, type Step } from '../brain/brief';
+import { readBrief } from "./readBrief";
+import { renderBrief, type Brief, type Step } from '../brain/brief';
 import { recentClient, clientRead, clientReader, type ClientSubject } from '../brain/clientRead';
 import { runAgents, type Intent } from '../brain/agents';
 import { fileStock, stockReport, stockDepotMatches, stockDepotFollowUp, productFollowUp, type StockScope, type StockDepot, type Position, type Ownership } from '../brain/inventory';
@@ -108,23 +109,7 @@ export function useUnderstanding(
     if (result?.action==='direction_brief' && !attached) {
       if (!canSeeFinance(profile.role) || !__RECEPTION_PREVIEW__)
         return {text:'Ce bilan est réservé à la direction en préversion.'};
-      const facts=await collectBrief({
-        lots:()=>rpc('pilot_snapshot',{}),
-        book:()=>rpc('rep_snapshot',{}),
-        stock:async()=>{
-          const r=await supabase.from('v_stock_lots')
-            .select('lot_id,depot_code,product_name,lot_number,quantity,unit_type,fefo_status',{count:'exact'})
-            .is('owner_client_id',null).gt('quantity',0).limit(1000);
-          if(r.error||!r.data||r.data.length!==r.count)throw Error('Stock incomplet');
-          return r.data;
-        },
-        debts:async()=>{
-          const r=await supabase.from('v_client_balances')
-            .select('client_name,balance_xof,overdue_xof',{count:'exact'}).gt('balance_xof',0).limit(500);
-          if(r.error||!r.data||r.data.length!==r.count)throw Error('Créances incomplètes');
-          return r.data;
-        },
-      });
+      const facts=await readBrief();
       if(!valid())return;
       const history=previous?.briefHistory??[];
       let steps:Step[]=[];
