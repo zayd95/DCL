@@ -32,7 +32,6 @@ test(
         .filter((f) => f.endsWith('.sql'))
         .sort())
         await db.exec(sql('migrations/' + f).replace('create extension if not exists pgcrypto;', ''));
-      await db.exec(sql('proposals/oury_journal.sql'));
       await db.exec(`
  insert into auth.users(id,email) values ('${owner}','a@example.invalid'),('${worker}','b@example.invalid'),('${ceo}','c@example.invalid');
  update profiles set role='manager',active=true where id='${ceo}';

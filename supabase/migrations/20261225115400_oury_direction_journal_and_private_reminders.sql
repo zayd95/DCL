@@ -1,4 +1,4 @@
--- Unapplied proposal. Separate from oury_memory and the draft migration history.
+set local lock_timeout = '3s';
 create table public.oury_journals (
  owner_id uuid primary key references auth.users(id) on delete cascade,
  revision integer not null,
@@ -92,3 +92,17 @@ revoke all on function public.oury_journal_read(uuid),public.oury_journal_save(u
  public.oury_alarm_claim(),public.oury_alarm_ack(uuid) from public,anon,authenticated,service_role;
 grant execute on function public.oury_journal_read(uuid),public.oury_journal_save(uuid,int,jsonb) to authenticated;
 grant execute on function public.oury_alarm_claim(),public.oury_alarm_ack(uuid) to service_role;
+
+do $verify$
+begin
+ if has_table_privilege('authenticated','public.oury_journals','SELECT,INSERT,UPDATE,DELETE')
+ or has_table_privilege('anon','public.oury_journals','SELECT,INSERT,UPDATE,DELETE')
+ or has_table_privilege('authenticated','public.oury_alarm_delivery','SELECT,INSERT,UPDATE,DELETE')
+ or has_function_privilege('anon','public.oury_journal_read(uuid)','execute')
+ or has_function_privilege('anon','public.oury_journal_save(uuid,int,jsonb)','execute')
+ or has_function_privilege('authenticated','public.oury_alarm_claim()','execute')
+ or has_function_privilege('authenticated','public.oury_alarm_ack(uuid)','execute')
+ or not has_function_privilege('authenticated','public.oury_journal_read(uuid)','execute')
+ or not has_function_privilege('service_role','public.oury_alarm_claim()','execute')
+ then raise exception 'Unexpected journal permissions'; end if;
+end $verify$;
