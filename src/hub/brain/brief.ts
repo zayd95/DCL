@@ -1,3 +1,5 @@
+import { receipts, supply } from './review';
+import type { Receipt } from '../pilot/control';
 import type { Lot } from '../pilot/model';
 import type { Snapshot } from '../screens/repLedger';
 import { capital, margins, reorder } from './agents';
@@ -11,6 +13,7 @@ export type Step = { advice: string; sources: Key[] };
 export type Brief = { question: string; answer: string };
 type Debt = { client_name: string; balance_xof: string | number; overdue_xof: string | number };
 type Readers = {
+  receipts?: (start:string,end:string) => Promise<Receipt[]>;
   lots: () => Promise<Lot[]>;
   stock: () => Promise<Position[]>;
   book: () => Promise<Snapshot>;
@@ -49,12 +52,13 @@ function debtSummary(rows: Debt[]) {
 }
 
 // One fresh read per register. No raw invoice, payment or draft leaves the browser.
-export async function collectBrief(read: Readers, today = new Date().toISOString().slice(0, 10)) {
-  const [lots, stock, book, debts] = await Promise.allSettled([
+export async function collectBrief(read: Readers, today = new Date().toISOString().slice(0, 10), start = today) {
+  const [lots, stock, book, debts, journal] = await Promise.allSettled([
     read.lots(),
     read.stock(),
     read.book(),
     read.debts(),
+    read.receipts?.(start,today),
   ]);
   const facts: Facts = {};
   const add = (key: Key, make: () => string) => {
@@ -66,21 +70,47 @@ export async function collectBrief(read: Readers, today = new Date().toISOString
     }
   };
   if (lots.status === 'fulfilled') {
+    add('supply', () => supply(lots.value,today));
     add('rotation', () => reorder(lots.value, today, true));
     add('margin', () => margins(lots.value, today, true));
     if (stock.status === 'fulfilled') add('stock', () => stockReport(stock.value, lots.value));
   }
   if (book.status === 'fulfilled') add('commercial', () => capital(book.value, today, true));
   if (debts.status === 'fulfilled') add('clients', () => debtSummary(debts.value));
+  if (journal.status === 'fulfilled' && journal.value) {
+    try {
+      const result = receipts(journal.value,start,today,book.status==='fulfilled'?book.value:undefined);
+      add('payments',()=>result.payments);
+      add('audit',()=>result.audit);
+    } catch { /* Never report invalid payments as zero. */ }
+  }
   return facts;
 }
 const labels: Record<Key, string> = {
+  payments: 'Versements enregistrés',
+  audit: 'Contrôle du journal',
+  supply: 'Lots et achats',
   stock: 'Stock',
   rotation: 'Ventes directes',
   margin: 'Lots et ventes',
   commercial: 'Journal commercial',
   clients: 'Créances clients',
 };
+// Digit-free prose can truncate an alphanumeric lot code. Never expand a
+// prefix by guessing which lot was meant. Keep the full code in evidence.
+function withoutLotFragments(advice: string, facts: Facts) {
+  const prefixes = new Set<string>();
+  for (const line of [facts.supply, facts.margin].join('\n').split('\n')) {
+    const fields = line.split(' · ');
+    const code = fields[2]?.replace(/^lot /, '');
+    if (!fields[3]?.startsWith('DLC ') || !code) continue;
+    const prefix = code.match(/^([A-Z]{2,})[-_]?\d/)?.[1];
+    if (prefix && !['ODS', 'BOXUS'].includes(prefix)) prefixes.add(prefix);
+  }
+  return advice.replace(/\b[A-Z]{2,}\b/g, word => prefixes.has(word) ? '' : word)
+    .replace(/ +([.,;])/g, '$1').replace(/ {2,}/g, ' ').trim();
+}
+
 export function renderBrief(facts: Facts, steps: Step[]) {
   const used = new Set<Key>();
   const sections: string[] = [];
@@ -98,13 +128,17 @@ export function renderBrief(facts: Facts, steps: Step[]) {
     const premature = /\b(?:sortie|expédi\w*|envoi|livr\w*|dispatch|ship\w*|deliver\w*)\b/iu.test(step.advice);
     const lines = [premature
       ? 'Vérifie le lot et confirme la commande avec le client avant toute sortie. Sans accord, cherche un autre acheteur.'
-      : step.advice.trim()];
+      : withoutLotFragments(step.advice,facts)];
     for (const key of step.sources) {
       if (used.has(key)) continue;
       used.add(key);
       lines.push(evidence(key));
     }
     sections.push(lines.join('\n'));
+  }
+  // A rejected model step must never hide an imminent expiry behind a cash suggestion.
+  if (sections.length && facts.supply?.includes(' · DLC ') && !used.has('supply')) {
+    sections.unshift(evidence('supply'));
   }
   const unavailable = keys.filter((k) => !facts[k]).map((k) => labels[k]);
   if (!sections.length) {

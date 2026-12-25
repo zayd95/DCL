@@ -83,27 +83,63 @@ export type Position = {
   fefo_status?: string;
 };
 export type Ownership = { id: string; reviews: { owner: string }[] };
+export type StockDepot = { code: string; name: string };
+type DepotMatch = { start: number; end: number; code: string };
+
+function depotAliases(depot: StockDepot) {
+  const code = fold(depot.code);
+  const name = fold(depot.name);
+  const canonical = site(depot.code);
+  return [...new Set([code, name, name.replace(/ demo$/, ''), ...(canonical === 'ALM2'
+    ? ['almadies 2', 'almadies deux', 'alm 2'] : [])])].filter((alias) => alias.length > 2);
+}
+
+export function stockDepotMatches(text: string, depots: StockDepot[]) {
+  const query = ' ' + fold(text) + ' ';
+  const matches: DepotMatch[] = [];
+  for (const depot of depots) {
+    for (const alias of depotAliases(depot)) {
+      const term = ' ' + alias + ' ';
+      for (let start = query.indexOf(term); start >= 0; start = query.indexOf(term, start + 1))
+        matches.push({ start, end: start + term.length, code: depot.code });
+    }
+  }
+  return [...new Set(matches.filter((match) => !matches.some((other) =>
+    other.start <= match.start && other.end >= match.end &&
+    (other.start < match.start || other.end > match.end)
+  )).map(({ code }) => code))];
+}
+
+export function stockDepotFollowUp(text: string, depots: StockDepot[]) {
+  const q = fold(text).replace(/^(?:et |and )?(?:a |au |at |in |dans |pour )?/, '')
+    .replace(/ (?:seulement|uniquement|only)$/, '');
+  return depots.some((depot) => depotAliases(depot).includes(q));
+}
+
 export function stockReport(
   rows: Position[],
   owners: Ownership[],
   depot?: string,
   entity?: string,
   product?: string,
+  depots?: StockDepot[],
 ) {
-  const code = site(depot);
+  const code = depot && (depots ? depots.find((d) => d.code === depot)?.code : site(depot));
   if (depot && !code) return 'De quel dépôt parles-tu ?';
   const ownership = new Map(owners.map((l) => [l.id, l.reviews[0]?.owner?.trim().toUpperCase()]));
   const groups = new Map<string, { name: string; qty: number; unit: string; details: string[] }>();
   const source = 'Depotek · stock physique en dépôt';
   let unknown = false;
   for (const row of rows) {
-    if (code && site(row.depot_code) !== code) continue;
+    if (code && (depots ? row.depot_code : site(row.depot_code)) !== code) continue;
     if (product && !fold(row.product_name).includes(fold(product))) continue;
     const owner = ownership.get(row.lot_id);
     if (!owner) unknown = true;
     if (entity && owner !== entity) continue;
     const unit = row.unit_type;
-    const name = [label(site(row.depot_code) || row.depot_code), owner || 'Propriétaire à vérifier'].join(
+    const depotName = site(row.depot_code) ? label(site(row.depot_code)!) :
+      depots?.find((d) => d.code === row.depot_code)?.name || row.depot_code;
+    const name = [depotName, owner || 'Propriétaire à vérifier'].join(
       ' · ',
     );
     const key = JSON.stringify([name, unit]);
@@ -136,7 +172,7 @@ export function stockReport(
 
 // Keep the last lookup local. Only a product literally named in the new
 // message can be marked as a filter, never the rest of the catalogue.
-export type StockScope = { depot?: string; entity?: string; products: string[] };
+export type StockScope = { depot?: string; entity?: string; product?: string; products: string[]; depots?: StockDepot[] };
 
 export function productFollowUp(text: string, scope?: StockScope) {
   if (!scope) return;

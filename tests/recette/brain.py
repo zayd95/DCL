@@ -15,7 +15,7 @@ for width in [390,1366]:
         if 'brief' in data:
             facts=data['brief']['facts']
             assert len(data['brief']['previous'])==len(turns)
-            assert set(facts)=={'clients','rotation','margin','commercial','stock'}
+            assert set(facts)=={'clients','rotation','margin','commercial','stock','payments','audit','supply'}
             assert 'REG01' in facts['margin'] and '400 F' in facts['margin']
             assert 'dans 3 j' in facts['rotation']
             assert 'Malick' not in facts['clients'] and 'Awa Test' not in facts['commercial']

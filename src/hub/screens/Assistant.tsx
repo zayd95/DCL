@@ -1,3 +1,4 @@
+import { DirectionReview } from './DirectionReview';
 import { privateStorage } from '../brain/privateStorage';
 import {DeliveryReview} from './DeliveryReview';
 import {readDelivery, readingSummary, deliveryIntent, type Reading} from '../brain/delivery';
@@ -40,7 +41,7 @@ import { asksAudit, audit, compareFiles } from '../pilot/chatControl';
 import { cx as cn } from '../cx';
 
 type FileMeta = Pick<Attachment, 'name' | 'kind' | 'preview'>;
-type Msg = Knowledge & { reminder?:string; reading?:Reading; documentExchange?:Discussion; documentTurn?:boolean; invoiceNumber?:string; source?:'file'|'stock'; study?:Job; rep?:RepAnswer; work?:Work;  privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
+type Msg = Knowledge & { edition?:string; briefHistory?:import('../brain/brief').Brief[]; reminder?:string; reading?:Reading; documentExchange?:Discussion; documentTurn?:boolean; invoiceNumber?:string; source?:'file'|'stock'; study?:Job; rep?:RepAnswer; work?:Work;  privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
 
 export function Assistant({ profile, startVoice, direct=false, active=true, onExit, previewDocuments=false }: {
   profile: Profile; startVoice?:React.MutableRefObject<(()=>void)|null>;
@@ -185,7 +186,8 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
 
   useEffect(() => {
     try { privateStorage().setItem(STORAGE_KEY, JSON.stringify(messages.filter(m=>!m.privateCheck).slice(-40).map((m) => (m.files ? { ...m, files: m.files.map(({ name, kind }) => ({ name, kind })) } : m)))); } catch { /* stockage indisponible */ }
-    if (messages.length) endRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (messages.at(-1)?.edition) page.current?.querySelector('[data-edition]')?.scrollIntoView({block:'start'});
+    else if (messages.length) endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
   const call = async (body: Record<string, unknown>) => {
@@ -608,6 +610,13 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       <div ref={page} className="flex-1 min-h-0 overflow-y-auto px-4 space-y-3 pb-4">
         {landing&&<div className="intake oury-start">
           <OuryStart resume={messages.length&&!locked?showThread:undefined}/>
+          {__RECEPTION_PREVIEW__ && active && profile.direction && finance &&
+            <DirectionReview key={desk.scope} locked={locked} open={(question,text,edition)=>{
+              setMessages(prev=>[...(prev.at(-1)?.edition===edition?prev.slice(0,-1):prev),
+                {role:'model',privateCheck:true,text,edition,briefHistory:[{question,answer:text.slice(0,2000)}]}]);
+              showHome(false);
+              setIssue('');
+            }}/>}
           {finance&&<div className="oury-drafts">
             {reps.prior&&<button disabled={locked} onClick={()=>void shortcut('Reprends le dossier commercial',[])}>
               <RotateCcw size={15}/><span>{reps.prior.kind?'Reprendre':'Revoir'} · {reps.prior.name||'Nouveau commercial'}</span>
@@ -631,7 +640,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
           const isErr = m.role === 'model' && m.text.startsWith('⚠️');
           const isLast = i === messages.length - 1;
           return (
-            <div key={i} className={cn('flex flex-col', m.role === 'user' ? 'items-end' : 'items-start')}>
+            <div key={i} data-edition={isLast?m.edition:undefined} className={cn('flex flex-col', m.role === 'user' ? 'items-end' : 'items-start')}>
               <div className={cn('max-w-[88%] break-words rounded-[20px] px-4 py-2.5 text-[15px] leading-[1.45]',
                 m.role === 'user' ? 'bg-brand text-white rounded-br-md whitespace-pre-wrap'
                   : isErr ? 'bg-status-danger/10 text-status-danger rounded-bl-md'
