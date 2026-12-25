@@ -1,4 +1,5 @@
-import { useBusinessMemory } from './useBusinessMemory';
+import {alarmStart,downloadAlarm} from '../brain/reminderCalendar';
+import { accountEnabled, useBusinessMemory } from './useBusinessMemory';
 import { bindReminder, memoryCommand, matching, describe } from '../brain/businessMemory';
 import { DirectionReview } from './DirectionReview';
 import { privateStorage } from '../brain/privateStorage';
@@ -43,7 +44,7 @@ import { asksAudit, audit, compareFiles } from '../pilot/chatControl';
 import { cx as cn } from '../cx';
 
 type FileMeta = Pick<Attachment, 'name' | 'kind' | 'preview'>;
-type Msg = Knowledge & { memoryList?:boolean; clientSubject?:{id:string;name:string}; edition?:string; briefHistory?:import('../brain/brief').Brief[]; reminder?:string; reading?:Reading; documentExchange?:Discussion; documentTurn?:boolean; invoiceNumber?:string; source?:'file'|'stock'; study?:Job; rep?:RepAnswer; work?:Work;  privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
+type Msg = Knowledge & { memoryList?:boolean; alarm?:{due:string;text:string}; clientSubject?:{id:string;name:string}; edition?:string; briefHistory?:import('../brain/brief').Brief[]; reminder?:string; reading?:Reading; documentExchange?:Discussion; documentTurn?:boolean; invoiceNumber?:string; source?:'file'|'stock'; study?:Job; rep?:RepAnswer; work?:Work;  privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
 
 export function Assistant({ profile, startVoice, direct=false, active=true, onExit, previewDocuments=false }: {
   profile: Profile; startVoice?:React.MutableRefObject<(()=>void)|null>;
@@ -51,7 +52,8 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
 }) {
   const desk=useWork(profile,active);
   const finance = canSeeFinance(profile.role);
-  const journal=useBusinessMemory(desk.scope,__RECEPTION_PREVIEW__&&!!profile.direction&&finance,active);
+  const persistent=__RECEPTION_PREVIEW__||accountEnabled;
+  const journal=useBusinessMemory(desk.scope,persistent&&!!profile.direction&&finance,active,profile.id);
   const reps=useRepDesk(profile,desk.scope,active);
   const offers=React.useMemo(()=>negotiation(desk.scope),[desk.scope]);
   const saved=React.useMemo(()=>continuity(desk.scope),[desk.scope]);
@@ -111,7 +113,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     (role,text)=>{showThread();setMessages(prev=>[...prev,{role,text,privateCheck:true}]);},
     ()=>voice.current?.start(),
     async (text,valid,general)=>{
-      const command=__RECEPTION_PREVIEW__&&memoryCommand(address(text));
+      const command=persistent&&memoryCommand(address(text));
       if(command&&valid()){
         const answer=await journal.run(bindReminder(command,messages.at(-1)?.clientSubject?.name));
         if(!valid())return '';
@@ -255,10 +257,17 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       setMessages(prev=>[...prev,{role:'user',text:t,privateCheck:true,
         files:files.length?files.map(({name,kind})=>({name,kind})):undefined},answer]);
     };
-    const command=__RECEPTION_PREVIEW__&&!files.length&&memoryCommand(t);
+    const command=persistent&&!files.length&&memoryCommand(t);
     if(command){
       setBusy(true);
-      try{return privateReply({role:'model',privateCheck:true,memoryList:command.kind==='list'&&!command.query&&!command.reminders,text:await journal.run(bindReminder(command,messages.at(-1)?.clientSubject?.name))});}
+      try{
+        const bound=bindReminder(command,messages.at(-1)?.clientSubject?.name);
+        const text=await journal.run(bound);
+        const alarm=bound.kind==='save'&&bound.due&&text.startsWith('Rappel ')
+          ? {due:bound.due,text:bound.text} : undefined;
+        return privateReply({role:'model',privateCheck:true,alarm,text,
+          memoryList:command.kind==='list'&&!command.query});
+      }
       finally{setBusy(false);}
     }
     if(!finance && /\b(?:soldes?|creances?|dettes?|brouillons? (?:de (?:la )?)?direction|encaiss(?:e|ements?)|tresorerie)\b/.test(norm(t)))
@@ -381,7 +390,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     }
     const focus = eligible && !current
       ? focusedTurn(t,saved.topic.get()??emptyConversation()) : null;
-    const note = !__RECEPTION_PREVIEW__ && !files.length && !current ? notebook(t,desk.scope) : null;
+    const note = !persistent && !files.length && !current ? notebook(t,desk.scope) : null;
     const greeting = !current && !files.length && /^(?:salut|bonjour|hey|oury|ouri|tu es là|tu m.entends|qui es[- ]tu)[?! .]*$/i.test(t);
     const brief = eligible && !current && priorityRequest(t);
     const more = eligible && !current && priorities.current.length>0 && /^(?:et )?(?:ensuite|après|la suite|continue|suivant|la suivante)[?!.]*$/i.test(t);
@@ -630,7 +639,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
           {journal.items.length>0&&<div className="oury-drafts">
             <button disabled={locked||!!input} onClick={()=>void shortcut('Mes notes',[])}>Ma mémoire · {journal.items.length}</button>
             {journal.pending.length>0&&<button disabled={locked||!!input} className="text-left" onClick={()=>void shortcut('Mes rappels',[])}>
-              <div>{journal.due.length?journal.due.length+' à traiter':'Prochain rappel'} · {journal.pending[0].due}<br/>{journal.pending[0].text}</div>
+              <div>{journal.due.length?journal.due.length+' à traiter':'Prochain rappel'} · {journal.pending[0].due?.replace('T',' à ')}<br/>{journal.pending[0].text}</div>
             </button>}
           </div>}
           {__RECEPTION_PREVIEW__ && active && profile.direction && finance &&
@@ -679,8 +688,14 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
                 )}
                 {m.reading&&<p className="text-caption font-semibold text-brand mb-2 break-all">{m.reading.name}</p>}
                 {m.role === 'user' ? (m.files?.length&&m.text==='Lecture locale' ? null : m.text) : <RichText text={m.text} />}
+                {isLast&&m.alarm&&journal.pending.filter(item=>item.text===m.alarm?.text&&item.due===m.alarm?.due&&alarmStart(item)).map(item=>
+                  <div key={item.id} className="oury-review">
+                    <button disabled={locked} onClick={()=>downloadAlarm(item)}>Ajouter à mon agenda · {item.due!.split('T')[1]||'08:00'} Dakar</button>
+                    <small>Alerte à importer, sans le texte du rappel. Elle ne se met pas à jour automatiquement.</small>
+                  </div>)}
                 {isLast&&m.memoryList&&journal.items.length>0&&<details className="mt-3 border-t border-border-default pt-2 text-caption">
                   <summary className="cursor-pointer font-semibold text-brand">Gérer ma mémoire</summary>
+                  {journal.pending.length>0&&<p>Agenda télécharge une alerte privée à importer. Elle reste indépendante de tes modifications dans OURY.</p>}
                   {journal.items.map(item=>{
                     const label=(item.due?'rappel ':'note ')+item.id;
                     const article=item.due?'le ':'la ';
@@ -688,9 +703,10 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
                       {describe(item)}
                       <div className="oury-review">
                         <button disabled={locked||!!input} onClick={()=>{
-                          setInput('Corrige '+article+label+' : '+(item.due?item.due+' ':'')+item.text);
+                          setInput('Corrige '+article+label+' : '+(item.due?item.due.replace('T',' à ')+' ':'')+item.text);
                           inputRef.current?.focus();
                         }}>Modifier</button>
+                        {item.due&&!item.done&&alarmStart(item)&&<button disabled={locked} onClick={()=>downloadAlarm(item)}>Agenda · {item.due.split('T')[1]||'08:00'} Dakar</button>}
                         {item.due&&!item.done&&<button disabled={locked||!!input} onClick={()=>void shortcut('Termine le '+label,[])}>Terminé</button>}
                         <button disabled={locked||!!input} onClick={()=>{
                           setInput('Oublie '+article+label);
@@ -701,7 +717,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
                   })}
                 </details>}
                 {isLast&&m.clientSubject&&matching(journal.items,m.clientSubject.name).filter(item=>!item.done).map(item=>
-                  <p key={item.id} className="text-caption mt-2 border-t border-border-default pt-2">Mémoire locale · à vérifier<br/>{describe(item)}</p>)}
+                  <p key={item.id} className="text-caption mt-2 border-t border-border-default pt-2">{accountEnabled?'Mémoire du compte':'Mémoire locale'} · à vérifier<br/>{describe(item)}</p>)}
                 {m.reminder!==undefined && <div className="mt-3 border-t border-border-default pt-3">
                   <textarea aria-label="Message à relire" rows={6} value={m.reminder}
                     className="w-full resize-y bg-transparent text-base leading-relaxed"

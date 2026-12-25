@@ -43,7 +43,15 @@ with sync_playwright() as p, TemporaryDirectory() as folder:
     assert initial[0]['due']==41000
     assert 'Note 1' in ask(tab,'Retiens que Awa Test préfère RelanceBleue')
     assert 'Déjà' in ask(tab,'Retiens que Awa Test préfère RelanceBleue')
-    assert 'Rappel 2' in ask(tab,'Rappelle-moi demain de vérifier le lot REG01')
+    assert 'Rappel 2' in ask(tab,'Rappelle-moi demain à 09h30 de vérifier le lot REG01')
+    tab.get_by_role('button',name='Ajouter à mon agenda · 09:30 Dakar').wait_for()
+    assert '09:30' in ask(tab,'Mes notes')
+    tab.get_by_text('Gérer ma mémoire',exact=True).click()
+    with tab.expect_download() as download:
+        tab.get_by_role('button',name='Agenda · 09:30 Dakar').click()
+    event=download.value.path().read_text()
+    assert 'T093000Z' in event and 'BEGIN:VALARM' in event and 'REG01' not in event
+    print('PASS private mobile calendar export',flush=True)
     assert 'Modification' in ask(tab,"Corrige le rappel 2 : aujourd’hui vérifier le lot REG01")
     assert not calls and ledger(tab)==initial
     ctx.close()

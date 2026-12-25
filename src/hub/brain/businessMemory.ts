@@ -57,7 +57,7 @@ const back = new RegExp('^(.+?) (?:le |on )?(' + when + ')$', 'i');
 const help: Command = {
   kind: 'help',
   message:
-    'Quel jour et pour quoi ? Précise une date et le sujet du rappel, sans heure. Les rappels apparaissent dans OURY à l’ouverture.',
+    'Quel jour et pour quoi ? Précise une date et le sujet du rappel, avec une heure de Dakar si nécessaire. Les rappels apparaissent dans OURY à l’ouverture.',
 };
 
 export function memoryCommand(input: string, now = new Date()): Command | undefined {
@@ -98,7 +98,18 @@ export function memoryCommand(input: string, now = new Date()): Command | undefi
   if (edit && edit[1].toLowerCase() === 'note') return { kind: 'save', id: Number(edit[2]), text: edit[3] };
   const reminder = q.match(/^(?:rappelle[- ]moi|pense à me rappeler|remind me|crée un rappel)\s+(.+)$/i);
   if (!reminder && !edit) return;
-  const body = (edit?.[3] || reminder![1]).replace(/\.$/, '');
+  let body = (edit?.[3] || reminder![1]).replace(/\.$/, '');
+  // Clock time is always Dakar (UTC). Never infer AM/PM from a bare number.
+  const times = [...body.matchAll(/(?:^|\s)(?:(?:à|at)\s+)?(\d{1,2})(?:h(\d{2})?|:(\d{2}))(?![\w:])/gi)];
+  let at = '';
+  if (times.length) {
+    if (times.length !== 1 || /\b(?:am|pm)\b/i.test(body)) return help;
+    const [raw, h, hm, mm] = times[0];
+    const minutes = hm || mm || '00';
+    if (+h > 23 || +minutes > 59) return help;
+    at = 'T' + h.padStart(2, '0') + ':' + minutes;
+    body = body.replace(raw, ' ').trim().replace(/\s+/g, ' ');
+  }
   const first = body.match(front),
     last = body.match(back);
   if (!first && !last) {
@@ -117,13 +128,14 @@ export function memoryCommand(input: string, now = new Date()): Command | undefi
   if (
     !due ||
     due < day(now) ||
+    (at && due + at <= now.toISOString().slice(0, 16)) ||
     !text ||
     /\b(?:\d{1,2}\s*(?:heures?|hours?|h|:)\s*\d{0,2}|midi|minuit|am|pm)\b/i.test(text) ||
     front.test(text) ||
     back.test(text)
   )
     return help;
-  return { kind: 'save', text, due, id: edit ? Number(edit[2]) : undefined };
+  return { kind: 'save', text, due: due + at, id: edit ? Number(edit[2]) : undefined };
 }
 
 export function matching(items: Memo[], query: string) {
@@ -135,13 +147,16 @@ export function upcoming(items: Memo[]) {
 }
 export function describe(m: Memo) {
   return (
-    (m.due ? 'Rappel ' + m.id + ' · ' + m.due + (m.done ? ' · terminé' : '') : 'Note ' + m.id) +
+    (m.due
+      ? 'Rappel ' + m.id + ' · ' + m.due.replace('T', ' à ') + (m.done ? ' · terminé' : '')
+      : 'Note ' + m.id) +
     ' · ' +
     m.text
   );
 }
 
-export function applyMemory(state: Journal, cmd: Command): string {
+export function applyMemory(state: Journal, cmd: Command, account = false): string {
+  const location = account ? 'ton compte' : 'ce navigateur';
   if (cmd.kind === 'help') return cmd.message;
   if (cmd.kind === 'list') {
     const rows = cmd.reminders
@@ -150,15 +165,15 @@ export function applyMemory(state: Journal, cmd: Command): string {
         ? matching(state.items, cmd.query)
         : state.items;
     return rows.length
-      ? 'Mémoire de ce navigateur · à vérifier\n' + rows.map(describe).join('\n')
-      : 'Aucun élément correspondant dans ce navigateur.';
+      ? 'Mémoire de ' + location + ' · à vérifier\n' + rows.map(describe).join('\n')
+      : 'Aucun élément correspondant dans ' + location + '.';
   }
   const current = state.items.find((m) => m.id === cmd.id);
   if (cmd.id !== undefined && !current) return 'Numéro inconnu. Consulte tes notes.';
   if (cmd.kind === 'forget') {
     if (!!current?.due !== cmd.reminder) return 'Vérifie le numéro et le type avant suppression.';
     state.items = state.items.filter((m) => m.id !== cmd.id);
-    return 'Élément supprimé de la mémoire de ce navigateur.';
+    return 'Élément supprimé de la mémoire de ' + location + '.';
   }
   if (cmd.kind === 'done') {
     if (!current?.due) return 'Ce numéro ne correspond pas à un rappel.';
@@ -187,8 +202,8 @@ export function applyMemory(state: Journal, cmd: Command): string {
     describe(item) +
     '\n' +
     (current ? 'Modification conservée' : 'Conservé') +
-    ' dans ce navigateur uniquement.' +
-    (item.due ? ' Visible dans OURY dès la date indiquée, sans notification externe.' : '')
+    (account ? ' dans ton compte.' : ' dans ce navigateur uniquement.') +
+    (item.due ? ' Consulte tes notes pour ajouter une alerte à ton agenda.' : '')
   );
 }
 

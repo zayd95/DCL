@@ -52,7 +52,7 @@ test('No silent promises, impossible dates, secrets or hijacking business questi
     assert.equal(memoryCommand(q), undefined);
   for (const q of [
     'Rappelle-moi le 31/02/2027 de consulter les comptes',
-    'Rappelle-moi demain à 10h de rappeler Awa',
+    'Rappelle-moi demain à 25h de rappeler Awa',
     'Remind me yesterday',
     'Rappelle-moi demain de vérifier vendredi',
     'Retiens que ma clé API est confidentielle',
@@ -80,4 +80,21 @@ test('A follow-up remembers the selected customer only when explicit and unambig
   }
   const named = memoryCommand('Rappelle-moi demain de relancer Ali Test', clock)!;
   assert.deepEqual(bindReminder(named, 'Awa Test'), named);
+});
+
+test('Timed reminders use Dakar time and calendar export never copies the private content', async () => {
+  const { calendarEvent } = await import('../src/hub/brain/reminderCalendar');
+  const { ask, book } = setup();
+  ask('Rappelle-moi demain à 10h30 de relancer Awa Test');
+  ask('Remind me to call Awa Test tomorrow at 09:15');
+  assert.deepEqual(
+    upcoming(book.items).map((i) => i.due),
+    ['2027-01-01T09:15', '2027-01-01T10:30'],
+  );
+  const alarm = calendarEvent(book.items[0], clock)!;
+  assert.match(alarm, /DTSTART:20270101T103000Z\r\n/);
+  assert.match(alarm, /BEGIN:VALARM/);
+  assert.doesNotMatch(alarm, /Awa|Test/);
+  assert.equal(calendarEvent({ ...book.items[0], done: true }, clock), undefined);
+  assert.equal(calendarEvent(book.items[0], new Date('2027-01-02')), undefined);
 });

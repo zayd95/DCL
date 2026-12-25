@@ -11,6 +11,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
+import { deliverAlarms } from "./alarms.ts";
 import { buildDocumentTask, telegramMessage } from "./logic.ts";
 
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
@@ -209,6 +210,27 @@ Deno.serve(async (req) => {
 
   // Les clés de notification iPhone doivent exister avant que l'app puisse s'abonner
   report.push_ready = !!(await ensureVapid(admin));
+
+  // Separate opt-in. Never route personal reminders through shared tasks or Telegram.
+  if (report.push_ready && Deno.env.get("OURY_ACCOUNT_ALARMS") === "enabled") {
+    try {
+      const vapid = await ensureVapid(admin);
+      if (vapid) {
+        webpush.setVapidDetails("mailto:depotek@ods.sn", vapid.public, vapid.private);
+        const { data, error } = await admin.rpc("oury_alarm_claim");
+        if (error) throw error;
+        report.reminders = await deliverAlarms(data ?? [], async (device) => {
+          const { data: sub } = await admin.from("push_subscriptions").select("endpoint,p256dh,auth").eq("id",device).single();
+          return sub;
+        }, async (sub, payload) => {
+          await webpush.sendNotification(sub,payload,{TTL:900,timeout:5000});
+        }, async (p_token) => {
+          const { error } = await admin.rpc("oury_alarm_ack",{p_token});
+          if (error) throw error;
+        });
+      }
+    } catch { report.reminder_error = true; }
+  }
 
   // 1. Documents en attente
   const { data: docs } = await admin.from("documents").select("*").eq("status", "a_lire").order("created_at").limit(3);
