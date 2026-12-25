@@ -41,6 +41,7 @@ for width in [390,1366]:
     page.get_by_label('Envoyer',exact=True).click()
     page.get_by_text('Contrôle les versements.',exact=False).first.wait_for()
     assert len(seen)==2
+    assert 'Aucun contact pris' in page.locator('.hub-assistant .items-start > .rounded-bl-md').last.inner_text()
     assert 'Awa Test' not in page.evaluate('JSON.stringify([localStorage,sessionStorage])')
     assert query(page,ledger)==initial
     print('PASS',width,flush=True)

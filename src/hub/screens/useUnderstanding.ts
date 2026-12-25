@@ -128,7 +128,10 @@ export function useUnderstanding(
       if(!valid())return;
       const answer=renderBrief(facts,steps);
       const next={question:text.slice(0,1200),answer:answer.slice(0,2000)};
-      return {text:answer,briefHistory:[...history,next].slice(-3)};
+      const notice = prefs.lang.startsWith('en')
+        ? '**Advice only · No contact or transaction made.**'
+        : '**Conseil uniquement · Aucun contact pris, aucune opération enregistrée.**';
+      return {text:steps.length ? notice+'\n\n'+answer : answer,briefHistory:[...history,next].slice(-3)};
     }
     if (result?.action.startsWith('client_') && !attached)
       return clientRead(text,result,client,clientReader(supabase),canSeeFinance(profile.role),prefs.lang==='en-US');
