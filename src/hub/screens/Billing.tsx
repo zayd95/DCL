@@ -11,7 +11,7 @@ interface QuoteLine {
   product: string; sku: string; unit: string; qty: number; price: number | null; default_price: number | null; available: number;
   line_total: number; cost: number; margin: number; unit_cost: number | null; warnings: string[];
 }
-interface Quote {
+export interface Quote {
   client: string | null; credit_limit: number | null; terms_days: number | null; balance: number; overdue: number;
   total: number; cost: number; margin: number; margin_pct: number | null; over_limit: boolean; ok: boolean; due_date: string; lines: QuoteLine[];
 }

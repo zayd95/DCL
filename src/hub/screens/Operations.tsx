@@ -1,11 +1,12 @@
 import {workspace,workScope} from '../brain/work';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ChevronRight, Camera } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Camera, ClipboardPaste } from 'lucide-react';
 import { Receive, Invoice, Transfer, Cash, Inventory, RoomExit, Rental, Relocate, AddClient, EditMark, type HubIcon } from '../icons';
 import { supabase, rpc, type Profile, type Role, canSeeFinance, uploadDocument } from '../supabase';
 import { cx } from '../cx';
 import { useRooms } from './Rooms';
 import { InvoiceForm } from './Billing';
+import { OrderForm } from './OrderForm';
 import type { PendingOp, OpForm } from '../nav';
 import { Screen, Sheet, Field, Input, Select, Button, ErrorNote, fcfa, qty, useDocPicker } from '../ui';
 
@@ -24,6 +25,7 @@ interface Day {
 type Form = OpForm;
 
 const ACTIONS: { key: Form; label: string; icon: HubIcon; roles: Role[] }[] = [
+  { key: 'commande', label: 'Coller une commande', icon: ClipboardPaste, roles: ['magasinier', 'manager', 'admin'] },
   { key: 'vente', label: 'Facturer', icon: Invoice, roles: ['magasinier', 'manager', 'cfo', 'admin'] },
   { key: 'reception', label: 'Réception', icon: Receive, roles: ['magasinier', 'manager', 'admin'] },
   { key: 'encaissement', label: 'Encaisser', icon: Cash, roles: ['manager', 'cfo', 'admin'] },
@@ -262,8 +264,8 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
     .map((r) => ({ value: r.contract_id!, label: `${r.room_name} — ${r.tenant}` }));
   const total = Number(v.qty || 0) * Number(v.price || product?.default_price_xof || 0);
   const actions = ACTIONS.filter((a) => a.roles.includes(profile.role));
-  const primary = actions.filter((a) => a.key === 'vente' || a.key === 'reception');
-  const secondary = actions.filter((a) => a.key !== 'vente' && a.key !== 'reception');
+  const primary = actions.filter((a) => a.key === 'commande' || a.key === 'vente' || a.key === 'reception');
+  const secondary = actions.filter((a) => a.key !== 'commande' && a.key !== 'vente' && a.key !== 'reception');
   const title = ACTIONS.find((a) => a.key === form)?.label ?? '';
 
   const kpis = day ? (finance
@@ -307,10 +309,11 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
       </div>
 
       {primary.length > 0 && (
-        <div className="operation-actions flex gap-3">
+        <div className="operation-actions flex flex-wrap gap-3">
           {primary.map(({ key, label, icon: Icon }, i) => (
             <button key={key} disabled={busy} onClick={() => openForm(key)}
               className={cx('flex-1 rounded-2xl py-3.5 flex items-center justify-center gap-2 text-body font-semibold active:opacity-80 transition',
+                key === 'commande' && 'basis-full',
                 i === 0 ? 'bg-brand text-white' : 'bg-surface-card text-brand')}>
               <Icon size={18} />{label}
             </button>
@@ -365,6 +368,10 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
 
       {docPicker.element}
       <Sheet open={form !== null} title={title} onClose={() => setForm(null)}>
+        {form === 'commande' && (
+          <OrderForm profile={profile} onClose={() => setForm(null)}
+            onSaved={(r) => { setDone(`Facture ${r.invoice_number} créée : ${fcfa(r.total_xof)}.`); loadDay(); }} />
+        )}
         {form === 'vente' && (
           <InvoiceForm key={v.ouryWork} profile={profile} initialClient={v.client}
             initial={v.ouryWork?v:undefined} currentDraft={currentDraft}
@@ -499,7 +506,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
           <Field label="Date de fin (défaut : aujourd’hui)"><Input type="date" value={v.end ?? ''} onChange={set('end')} /></Field>
         </>}
 
-        {form !== 'vente' && <>
+        {form !== 'vente' && form !== 'commande' && <>
           <ErrorNote error={error} />
           <Button className="w-full" disabled={busy || !ready(form, v) || !!v.ouryWork && form==='reception' && !v.depot} onClick={submit}>{busy ? '…' : 'Valider'}</Button>
         </>}
