@@ -96,6 +96,21 @@ const labels: Record<Key, string> = {
   commercial: 'Journal commercial',
   clients: 'Créances clients',
 };
+// Digit-free prose can truncate an alphanumeric lot code. Never expand a
+// prefix by guessing which lot was meant. Keep the full code in evidence.
+function withoutLotFragments(advice: string, facts: Facts) {
+  const prefixes = new Set<string>();
+  for (const line of [facts.supply, facts.margin].join('\n').split('\n')) {
+    const fields = line.split(' · ');
+    const code = fields[2]?.replace(/^lot /, '');
+    if (!fields[3]?.startsWith('DLC ') || !code) continue;
+    const prefix = code.match(/^([A-Z]{2,})[-_]?\d/)?.[1];
+    if (prefix && !['ODS', 'BOXUS'].includes(prefix)) prefixes.add(prefix);
+  }
+  return advice.replace(/\b[A-Z]{2,}\b/g, word => prefixes.has(word) ? '' : word)
+    .replace(/ +([.,;])/g, '$1').replace(/ {2,}/g, ' ').trim();
+}
+
 export function renderBrief(facts: Facts, steps: Step[]) {
   const used = new Set<Key>();
   const sections: string[] = [];
@@ -113,7 +128,7 @@ export function renderBrief(facts: Facts, steps: Step[]) {
     const premature = /\b(?:sortie|expédi\w*|envoi|livr\w*|dispatch|ship\w*|deliver\w*)\b/iu.test(step.advice);
     const lines = [premature
       ? 'Vérifie le lot et confirme la commande avec le client avant toute sortie. Sans accord, cherche un autre acheteur.'
-      : step.advice.trim()];
+      : withoutLotFragments(step.advice,facts)];
     for (const key of step.sources) {
       if (used.has(key)) continue;
       used.add(key);
