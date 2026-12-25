@@ -1,3 +1,5 @@
+import { useBusinessMemory } from './useBusinessMemory';
+import { bindReminder, memoryCommand, matching, describe } from '../brain/businessMemory';
 import { DirectionReview } from './DirectionReview';
 import { privateStorage } from '../brain/privateStorage';
 import {DeliveryReview} from './DeliveryReview';
@@ -41,13 +43,15 @@ import { asksAudit, audit, compareFiles } from '../pilot/chatControl';
 import { cx as cn } from '../cx';
 
 type FileMeta = Pick<Attachment, 'name' | 'kind' | 'preview'>;
-type Msg = Knowledge & { edition?:string; briefHistory?:import('../brain/brief').Brief[]; reminder?:string; reading?:Reading; documentExchange?:Discussion; documentTurn?:boolean; invoiceNumber?:string; source?:'file'|'stock'; study?:Job; rep?:RepAnswer; work?:Work;  privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
+type Msg = Knowledge & { memoryList?:boolean; clientSubject?:{id:string;name:string}; edition?:string; briefHistory?:import('../brain/brief').Brief[]; reminder?:string; reading?:Reading; documentExchange?:Discussion; documentTurn?:boolean; invoiceNumber?:string; source?:'file'|'stock'; study?:Job; rep?:RepAnswer; work?:Work;  privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
 
 export function Assistant({ profile, startVoice, direct=false, active=true, onExit, previewDocuments=false }: {
   profile: Profile; startVoice?:React.MutableRefObject<(()=>void)|null>;
   direct?:boolean; active?:boolean; onExit?:()=>void; previewDocuments?:boolean;
 }) {
   const desk=useWork(profile,active);
+  const finance = canSeeFinance(profile.role);
+  const journal=useBusinessMemory(desk.scope,__RECEPTION_PREVIEW__&&!!profile.direction&&finance,active);
   const reps=useRepDesk(profile,desk.scope,active);
   const offers=React.useMemo(()=>negotiation(desk.scope),[desk.scope]);
   const saved=React.useMemo(()=>continuity(desk.scope),[desk.scope]);
@@ -107,6 +111,14 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     (role,text)=>{showThread();setMessages(prev=>[...prev,{role,text,privateCheck:true}]);},
     ()=>voice.current?.start(),
     async (text,valid,general)=>{
+      const command=__RECEPTION_PREVIEW__&&memoryCommand(address(text));
+      if(command&&valid()){
+        const answer=await journal.run(bindReminder(command,messages.at(-1)?.clientSubject?.name));
+        if(!valid())return '';
+        showThread();
+        setMessages(prev=>[...prev,{role:'model',text:answer,privateCheck:true}]);
+        return answer;
+      }
       const inferred=await understandTurn(text,valid,true,undefined,general);
       if(!valid())return '';
       if(inferred){
@@ -139,7 +151,6 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const [copied, setCopied] = useState<number | null>(null);
-  const finance = canSeeFinance(profile.role);
   // Pièces jointes : préparées tout de suite (photo réduite, Excel → tableau), envoyées avec le message
   useEffect(()=>{
     if(!finance)return;
@@ -244,6 +255,12 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       setMessages(prev=>[...prev,{role:'user',text:t,privateCheck:true,
         files:files.length?files.map(({name,kind})=>({name,kind})):undefined},answer]);
     };
+    const command=__RECEPTION_PREVIEW__&&!files.length&&memoryCommand(t);
+    if(command){
+      setBusy(true);
+      try{return privateReply({role:'model',privateCheck:true,memoryList:command.kind==='list'&&!command.query&&!command.reminders,text:await journal.run(bindReminder(command,messages.at(-1)?.clientSubject?.name))});}
+      finally{setBusy(false);}
+    }
     if(!finance && /\b(?:soldes?|creances?|dettes?|brouillons? (?:de (?:la )?)?direction|encaiss(?:e|ements?)|tresorerie)\b/.test(norm(t)))
       return privateReply({role:'model',privateCheck:true,text:'Ton rôle ne donne pas accès aux comptes ou brouillons de direction.'});
     const requestedPdf=files.length ? undefined : pdfRequest(t);
@@ -364,7 +381,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     }
     const focus = eligible && !current
       ? focusedTurn(t,saved.topic.get()??emptyConversation()) : null;
-    const note = !files.length && !current ? notebook(t,desk.scope) : null;
+    const note = !__RECEPTION_PREVIEW__ && !files.length && !current ? notebook(t,desk.scope) : null;
     const greeting = !current && !files.length && /^(?:salut|bonjour|hey|oury|ouri|tu es là|tu m.entends|qui es[- ]tu)[?! .]*$/i.test(t);
     const brief = eligible && !current && priorityRequest(t);
     const more = eligible && !current && priorities.current.length>0 && /^(?:et )?(?:ensuite|après|la suite|continue|suivant|la suivante)[?!.]*$/i.test(t);
@@ -610,6 +627,12 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       <div ref={page} className="flex-1 min-h-0 overflow-y-auto px-4 space-y-3 pb-4">
         {landing&&<div className="intake oury-start">
           <OuryStart resume={messages.length&&!locked?showThread:undefined}/>
+          {journal.items.length>0&&<div className="oury-drafts">
+            <button disabled={locked||!!input} onClick={()=>void shortcut('Mes notes',[])}>Ma mémoire · {journal.items.length}</button>
+            {journal.pending.length>0&&<button disabled={locked||!!input} className="text-left" onClick={()=>void shortcut('Mes rappels',[])}>
+              <div>{journal.due.length?journal.due.length+' à traiter':'Prochain rappel'} · {journal.pending[0].due}<br/>{journal.pending[0].text}</div>
+            </button>}
+          </div>}
           {__RECEPTION_PREVIEW__ && active && profile.direction && finance &&
             <DirectionReview key={desk.scope} locked={locked} open={(question,text,edition)=>{
               setMessages(prev=>[...(prev.at(-1)?.edition===edition?prev.slice(0,-1):prev),
@@ -656,6 +679,29 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
                 )}
                 {m.reading&&<p className="text-caption font-semibold text-brand mb-2 break-all">{m.reading.name}</p>}
                 {m.role === 'user' ? (m.files?.length&&m.text==='Lecture locale' ? null : m.text) : <RichText text={m.text} />}
+                {isLast&&m.memoryList&&journal.items.length>0&&<details className="mt-3 border-t border-border-default pt-2 text-caption">
+                  <summary className="cursor-pointer font-semibold text-brand">Gérer ma mémoire</summary>
+                  {journal.items.map(item=>{
+                    const label=(item.due?'rappel ':'note ')+item.id;
+                    const article=item.due?'le ':'la ';
+                    return <div key={item.id} className="mt-3">
+                      {describe(item)}
+                      <div className="oury-review">
+                        <button disabled={locked||!!input} onClick={()=>{
+                          setInput('Corrige '+article+label+' : '+(item.due?item.due+' ':'')+item.text);
+                          inputRef.current?.focus();
+                        }}>Modifier</button>
+                        {item.due&&!item.done&&<button disabled={locked||!!input} onClick={()=>void shortcut('Termine le '+label,[])}>Terminé</button>}
+                        <button disabled={locked||!!input} onClick={()=>{
+                          setInput('Oublie '+article+label);
+                          inputRef.current?.focus();
+                        }}>Supprimer</button>
+                      </div>
+                    </div>;
+                  })}
+                </details>}
+                {isLast&&m.clientSubject&&matching(journal.items,m.clientSubject.name).filter(item=>!item.done).map(item=>
+                  <p key={item.id} className="text-caption mt-2 border-t border-border-default pt-2">Mémoire locale · à vérifier<br/>{describe(item)}</p>)}
                 {m.reminder!==undefined && <div className="mt-3 border-t border-border-default pt-3">
                   <textarea aria-label="Message à relire" rows={6} value={m.reminder}
                     className="w-full resize-y bg-transparent text-base leading-relaxed"
