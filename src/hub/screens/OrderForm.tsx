@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Camera, ChevronDown, ClipboardPaste, MessageCircle, Minus, Plus, Trash2 } from 'lucide-react';
 import { Parcel } from '../icons';
 import { supabase, rpc, type Profile, canManage, canSeeFinance } from '../supabase';
@@ -17,13 +17,13 @@ const num = (s: string) => Number(s.replace(/\s/g, '').replace(',', '.')) || 0;
 let nextKey = 1;
 
 /** Commande WhatsApp → facture : coller, vérifier, confirmer au client. */
-export function OrderForm({ profile, onSaved, onClose }: { profile: Profile; onSaved: (r: Sale) => void; onClose: () => void }) {
+export function OrderForm({ profile, initialText = '', onSaved, onClose }: { profile: Profile; initialText?: string; onSaved: (r: Sale) => void; onClose: () => void }) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [products, setProducts] = useState<Product[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
   const [depots, setDepots] = useState<{ code: string; name: string }[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [text, setText] = useState('');
+  const [text, setText] = useState(initialText);
   const [photos, setPhotos] = useState<Attachment[]>([]);
   const [client, setClient] = useState('');
   const [signed, setSigned] = useState('');
@@ -86,6 +86,11 @@ export function OrderForm({ profile, onSaved, onClose }: { profile: Profile; onS
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   };
+  // Message venu d'OURY : lu dès que le catalogue est là, une seule fois
+  const started = useRef(false);
+  useEffect(() => {
+    if (initialText && loaded && products.length && !started.current) { started.current = true; void read(); }
+  }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   const byHand = () => { setClient(''); setSigned(''); setLines([]); setNote(''); setQuestions([]); setForce(false); setError(null); setStep(2); };
 
   const payload = useMemo(() => lines.filter((l) => l.sku).map((l) => ({

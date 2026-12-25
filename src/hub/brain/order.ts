@@ -46,7 +46,8 @@ export function matchClient(signed: string, clients: string[]): string {
 }
 
 export function readLocally(message: string, products: CatalogItem[], clients: string[]): Order | null {
-  const text = norm(message.replace(/\r/g, ''));
+  // « s'il y en a » : le stock est contrôlé de toute façon
+  const text = norm(message.replace(/\r/g, '')).replace(/\bs(?:i|il)(?: il)? y en a\b/g, '');
   if (!text || text.length > 1500 || UNSURE.test(text)) return null;
   const lines: OrderLine[] = [];
   const note: string[] = [];
@@ -57,8 +58,9 @@ export function readLocally(message: string, products: CatalogItem[], clients: s
     const by = part.match(/\b(?:c est|ici|de la part de)\s+([a-z][a-z ]*?)(?=\s+\d|$)/);
     if (by && !signed) signed = by[1].trim();
     const m = part.match(new RegExp(`(?:^|\\s)(\\d+)\\s*(?:x\\s*)?(?:(?:${UNITS})\\b\\s*)?(.*)$`));
-    if (m && !DELIVERY.test(part)) {
+    if (m && !DELIVERY.test(part.slice(m.index))) {
       const lead = part.slice(0, m.index).trim();
+      if (DELIVERY.test(lead)) note.push(lead.replace(/\b(?:stp|svp)\b/g, '').trim());
       const product = matchProduct(m[2], products);
       const qty = Number(m[1]);
       if (!product || !(qty > 0 && qty <= 5000) || /\d/.test(m[2]) || matchProduct(lead, products)) return null;
@@ -104,4 +106,18 @@ export function overStock(
     if (same.length > 1 && total > available) return { name: q.product, asked: total, available };
   }
   return null;
+}
+
+const INTERNAL =
+  /\b(factur\w*|encaiss\w*|vers(?:e|es|ement\w*)|paye\w*|paie\w*|regle\w*|commercia\w*|transf\w*|recu\w*|recept\w*|sorti\w*|pris|retour\w*|stock\w*|combien|simul\w*|marge\w*|lots?|vend\w*|veut|veulent|demande|propose|prix|depots?|inventaire|brouillon|conteneur|dette|doit)\b|\d{5,}|\d[ .]\d{3}\b|\?/;
+/** Message d'un client collé dans OURY (pas un ordre interne) : signature, politesse ou livraison, avec des quantités. */
+export function looksLikeOrder(message: string, drafting = false): boolean {
+  const t = norm(message);
+  if (t.length < 12 || t.length > 1500 || INTERNAL.test(t)) return false;
+  const items = t.match(new RegExp(`(?:^|[^a-z0-9])\\d{1,4}\\s*(?:x\\s*)?(?:(?:${UNITS})\\b\\s*)?(?:de |d )?(?!h\\b|${UNITS}|jours?\\b|fois\\b|heures?\\b)[a-z]{3,}`, 'g'))?.length ?? 0;
+  if (!items) return false;
+  const hello = /^(?:salam\w*|bonjour|bonsoir|asalam\w*|as+al\w*|slt|salut)\b/.test(t);
+  const signed = /\b(?:c est|ici) (?!pour|bon|ok|tout|le |la |un |une |a |de )[a-z]{3,}/.test(t);
+  const asks = /\b(?:il me faut|j ai besoin|on a besoin|besoin de|je (?:veux|voudrais|prends)|envoie[zr]? moi|envoyez|mettez|livr\w*|stp|svp|pour demain)\b/.test(t);
+  return drafting ? items > 1 && (hello || signed) : items > 1 ? hello || signed || asks : (hello || signed) && asks;
 }

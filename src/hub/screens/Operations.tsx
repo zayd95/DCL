@@ -369,7 +369,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
       {docPicker.element}
       <Sheet open={form !== null} title={title} onClose={() => setForm(null)}>
         {form === 'commande' && (
-          <OrderForm profile={profile} onClose={() => setForm(null)}
+          <OrderForm key={pending?.n} profile={profile} initialText={v.text} onClose={() => setForm(null)}
             onSaved={(r) => { setDone(`Facture ${r.invoice_number} créée : ${fcfa(r.total_xof)}.`); loadDay(); }} />
         )}
         {form === 'vente' && (

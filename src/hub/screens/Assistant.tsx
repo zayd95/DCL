@@ -1,3 +1,6 @@
+import { useNav } from '../nav';
+import { canOpenOp } from './Operations';
+import { looksLikeOrder } from '../brain/order';
 import type {Knowledge} from '../brain/discussion';
 import {useUnderstanding} from './useUnderstanding';
 import {useRepDesk} from './useRepDesk';
@@ -97,6 +100,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     catch(err){setIssue(err instanceof Error?err.message:'Lecture impossible.');}
     finally{setPreparing(n=>n-1);}
   };
+  const { openOp } = useNav();
   const [messages, setMessages] = useState<Msg[]>(() => {
     if(invoiceTrial)return [{role:'model',text:'Je peux préparer une facture ou te rendre son PDF. Tout ce que tu fais ici reste fictif.'}];
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch { return []; }
@@ -239,6 +243,13 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     }
     if (files.length > 10) {
       setMessages(m => [...m, {role:'model', text:'Envoie dix documents maximum par message.'}]);
+      return;
+    }
+    // Commande d'un client collée ici : on ouvre l'écran de vérification, rien n'est enregistré
+    if(!files.length&&!byVoice&&!shortcut&&canOpenOp(profile.role,'commande')&&looksLikeOrder(t,desk.focused())){
+      setMessages(m=>[...m,{role:'user',text:t,privateCheck:true},{role:'model',text:'Commande reconnue. Vérifie-la dans Opérations avant de facturer.',privateCheck:true}]);
+      setInput('');
+      openOp('commande',{text:t});
       return;
     }
     const eligible = !!profile.direction && !files.length;
