@@ -5,6 +5,7 @@ import { supabase, rpc, type Profile, canSeeFinance, canManage } from '../supaba
 import { Field, Input, Select, Button, ErrorNote, Badge, fcfa, qty, shortDate } from '../ui';
 import { cx } from '../cx';
 import { useNav } from '../nav';
+import { overStock } from '../brain/order';
 
 interface Product { sku: string; name: string; unit_type: string; default_price_xof: number | null }
 interface QuoteLine {
@@ -67,10 +68,16 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
   }, [payload, client, depot]);
 
   const setLine = (i: number, k: keyof Line, val: string) => setLines(lines.map((l, j) => (j === i ? { ...l, [k]: val } : l)));
-  const qline = (sku: string) => quote?.lines.find((q) => q.sku === sku);
-  const blocked = !!quote && !quote.ok;
+  // Une ligne d'aperçu par ligne remplie, dans le même ordre (le même produit peut revenir)
+  const qline = (i: number) => {
+    const q = lines[i].product ? quote?.lines[lines.slice(0, i).filter((l) => l.product).length] : undefined;
+    return q?.sku === lines[i].product ? q : undefined;
+  };
+  const short = quote ? overStock(payload, quote.lines) : null;
+  const blocked = !!quote && (!quote.ok || !!short);
 
   const submit = async () => {
+    if (short) { setError(`Stock insuffisant pour ${short.name} : ${qty(short.asked)} demandés au total, ${qty(short.available)} disponibles.`); return; }
     if(currentDraft&&!currentDraft()){setError('Brouillon remplacé ou expiré. Reviens dans OURY.');return;}
     setBusy(true); setError(null);
     try {
@@ -96,7 +103,7 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
 
       {lines.map((l, i) => {
         const p = products.find((x) => x.sku === l.product);
-        const q = qline(l.product);
+        const q = qline(i);
         return (
           <div key={i} className="rounded-2xl border border-border-default p-3 space-y-2">
             <div className="flex gap-2 items-end">
@@ -146,13 +153,14 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
           {quote.over_limit && <p className="text-caption text-status-danger font-semibold pt-1">Limite de crédit dépassée avec cette facture.</p>}
         </div>
       )}
-      {blocked && manager && (
+      {short && <ErrorNote error={`${short.name} est sur plusieurs lignes : ${qty(short.asked)} demandés au total, ${qty(short.available)} disponibles.`} />}
+      {blocked && !short && manager && (
         <label className="flex items-center gap-2 text-caption text-text-secondary">
           <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> Dérogation manager (sera signalée)
         </label>
       )}
       <ErrorNote error={error} />
-      <Button className="w-full" disabled={busy || !client || !payload.length || (blocked && !force)} onClick={submit}>
+      <Button className="w-full" disabled={busy || !client || !payload.length || !!short || (blocked && !force)} onClick={submit}>
         {busy ? '…' : quote?.total ? `Créer la facture · ${fcfa(quote.total)}` : 'Créer la facture'}
       </Button>
       <p className="text-caption text-text-muted text-center">Les lots qui expirent en premier sortent d’abord (FEFO). Le stock et la créance se mettent à jour tout de suite.</p>

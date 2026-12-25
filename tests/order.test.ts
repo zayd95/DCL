@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fromAi, matchClient, matchProduct, readLocally } from '../src/hub/brain/order';
+import { fromAi, matchClient, matchProduct, overStock, readLocally } from '../src/hub/brain/order';
 
 const products = [
   { sku: 'BUF', name: 'Viande de buffle désossée', unit_type: 'carton' },
@@ -41,4 +41,9 @@ test('réponse IA : hors catalogue et quantités invalides restent à compléter
     { product_id: 'BUF', text: '2 buffle', qty: 2 }, { product_id: 'BUF', text: '1 buffle', qty: 1 }] }, products, clients);
   assert.deepEqual(o.lines.map((l) => [l.sku, l.qty]), [['', 2], ['FOIE', 0], ['BUF', 3]]);
   assert.equal(o.client, 'Dibiterie Chez Mor');
+});
+test('même produit sur deux lignes : contrôle du total', () => {
+  const quoted = [{ sku: 'BUF', product: 'Buffle', available: 8 }, { sku: 'BUF', product: 'Buffle', available: 1 }];
+  assert.deepEqual(overStock([{ product: 'BUF', qty: 7 }, { product: 'BUF', qty: 7 }], quoted), { name: 'Buffle', asked: 14, available: 8 });
+  assert.equal(overStock([{ product: 'BUF', qty: 7 }, { product: 'BUF', qty: 1 }], quoted), null);
 });

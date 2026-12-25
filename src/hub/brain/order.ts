@@ -91,3 +91,17 @@ export function fromAi(raw: RawOrder, products: CatalogItem[], clients: string[]
     note: raw.note.slice(0, 200), questions: raw.questions.slice(0, 4).map((q) => q.slice(0, 200)),
   };
 }
+
+/** Produit réparti sur plusieurs lignes dont le total dépasse le stock (la première ligne d'aperçu porte le stock complet). */
+export function overStock(
+  asked: { product: string; qty: number }[],
+  quoted: { sku: string; product: string; available: number }[],
+): { name: string; asked: number; available: number } | null {
+  for (const q of quoted) {
+    const same = asked.filter((l) => l.product === q.sku);
+    const total = same.reduce((s, l) => s + l.qty, 0);
+    const available = Math.max(...quoted.filter((x) => x.sku === q.sku).map((x) => Number(x.available)));
+    if (same.length > 1 && total > available) return { name: q.product, asked: total, available };
+  }
+  return null;
+}
