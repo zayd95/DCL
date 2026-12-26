@@ -11,7 +11,7 @@ monsieur madame mme les des une aux pour avec sur par est pas que qui dans son s
 commerce commercial distribution service services traders trading import export food foods viande viandes poisson poissons poulet poulets foie foies
 fromage fromages buffle boeuf huile riz lait mouton agneau cuisse ailes carton cartons stock depot froid froide grand grande petit petite nouveau
 nouvelle bon bonne freres fils famille maison centre ville port plage gare route rue dakar senegal almadies sodida yoff pikine medina plateau
-prix vente ventes facture credit argent jour mois semaine point fast king royal star soleil lagon`.split(/\s+/));
+prix vente ventes facture credit argent jour mois semaine point fast king royal star soleil lagon oury diallo`.split(/\s+/));
 
 export type Names = ReturnType<typeof names>;
 export function names(clients: string[], products: string[] = [], reps: string[] = []) {
@@ -25,6 +25,7 @@ export function names(clients: string[], products: string[] = [], reps: string[]
     for (const w of new Set(fold(name).split(/[^\p{L}\d]+/u)))
       if (w.length > 2 && !/^\d+$/.test(w) && !COMMON.has(w) && !goods.has(w)) parts.set(w, [...(parts.get(w) ?? []), code]);
   });
+  const words = new Map(list.map((x) => [x.code, fold(x.name).split(/[^\p{L}\d]+/u).filter(Boolean)]));
   const phones: string[] = [];
 
   /** partial : reconnaître aussi « Mor » seul (texte de l'utilisateur, pas les données). */
@@ -47,7 +48,20 @@ export function names(clients: string[], products: string[] = [], reps: string[]
       const codes = parts.get(m[0]);
       const end = m.index + m[0].length;
       if (!codes || spans.some(([a, b]) => m.index < b && end > a)) continue;
-      spans.push([m.index, end, codes.length > 6 ? 'CLIENT_AMBIGU' : codes.join('/')]);
+      // « Moussa traders », « Kindy Diallo » : les mots voisins du même nom sont couverts aussi
+      const near = (code: string) => {
+        const own = new Set(words.get(code));
+        let a = m.index, b = end;
+        for (let x; (x = folded.slice(b).match(/^[ -]+([\p{L}\d]+)/u)) && own.has(x[1]);) b += x[0].length;
+        for (let x; (x = folded.slice(0, a).match(/([\p{L}\d]+)[ -]+$/u)) && own.has(x[1]);) a -= x[0].length;
+        return { code, a, b };
+      };
+      const found = codes.map(near);
+      const widest = Math.max(...found.map((x) => x.b - x.a));
+      const best = found.filter((x) => x.b - x.a === widest);
+      const { a, b } = best[0];
+      if (spans.some(([x, y]) => a < y && b > x)) continue;
+      spans.push([a, b, best.length > 6 ? 'CLIENT_AMBIGU' : best.map((x) => x.code).join('/')]);
     }
     for (const [a, b, code] of spans.sort((x, y) => y[0] - x[0])) out = out.slice(0, a) + code + out.slice(b);
     // « Moussa Fall » : deux mots du même client voisins ne donnent qu'un code

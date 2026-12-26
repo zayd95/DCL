@@ -31,6 +31,17 @@ test('les commerciaux ont leur propre code', () => {
   assert.equal(x.mask('Aliou a versé 200 000', true), 'COM1 a versé 200 000');
   assert.equal(x.unmask('COM1 et COMPTE'), 'Aliou Ba et COMPTE');
 });
+test('captures du 26 décembre : nom incomplet, suite sans nom, vente proposée', async () => {
+  const real = ['Restaurant Le Lagon (démo)', 'Moussa Traders (démo)', 'Supermarché Bayal (démo)'];
+  const x = names(real, ['Foie de bœuf'], ['Kindy Diallo']);
+  const code = x.mask('Moussa Traders (démo)');
+  assert.equal(x.mask('Moussa me doit combien ?', true), `${code} me doit combien ?`);
+  assert.equal(x.mask('Moussa traders', true), code);
+  assert.equal(x.mask('Kindy Diallo a versé', true), 'COM1 a versé');
+  assert.equal(x.mask('Oury Diallo Sarl', true), 'Oury Diallo Sarl');
+  assert.equal(names(['Moussa Fall', 'Moussa Traders']).mask('moussa fall', true), 'CLT1');
+  for (const t of ['Moussa me doit combien ?', 'Moussa traders', 'Prépare lui 5 foie', 'Prepare le 5 foie']) assert.equal(staysLocal(t, false), false);
+});
 test('un code coupé en morceaux est reconstitué', () => {
   const x = n(); let out = '';
   const code = x.mask('Awa Sène');
