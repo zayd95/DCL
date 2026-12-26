@@ -1,3 +1,4 @@
+import { chatTurns, freeChat, staysLocal } from '../brain/freeChat';
 import { useNav } from '../nav';
 import { canOpenOp } from './Operations';
 import { looksLikeOrder } from '../brain/order';
@@ -19,7 +20,7 @@ import {useLive} from '../brain/useLive';
 import { coerceRoute, emptyConversation, focusedTurn, recordConversation, replyForTurn, safeReadQuestion, type Location } from '../brain/conversation';
 declare const __OURY_CONVERSATION_PREVIEW__: boolean;
 import { Oury } from './Oury';
-import { address, briefing, notebook, personality, preferences, priorityRequest, type Preferences } from '../brain/oury';
+import { address, briefing, languages, notebook, personality, preferences, priorityRequest, type Preferences } from '../brain/oury';
 import { VoiceSession, spoken, type Phase } from '../brain/voice';
 import { shiftRequest, shiftReply, followUp, countStep } from '../brain/shift';
 import { operation, operationReply } from '../brain/operations';
@@ -253,6 +254,26 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       return;
     }
     const eligible = !!profile.direction && !files.length;
+    // Conversation libre d'abord. Sans réponse du modèle, l'ancien circuit ci-dessous prend le relais.
+    if(eligible&&!byVoice&&!shortcut&&!saved.cash.get()&&!/\bcommercia(?:l|le|ux|les)\b/i.test(t)&&!staysLocal(t,desk.focused()||!!messages.at(-1)?.rep?.plan?.kind)){
+      setBusy(true);setInput('');echo(t);
+      requestAnimationFrame(()=>endRef.current?.scrollIntoView());
+      try{
+        const free=await freeChat({
+          turns:chatTurns(messages,t),language:languages[prefs.lang],detailed:prefs.style==='Détaillé',
+          token:(await supabase.auth.getSession()).data.session?.access_token,stage:setStage,
+          display:value=>{
+            showPartial(value);
+            const box=page.current;
+            if(box&&box.scrollHeight-box.scrollTop-box.clientHeight<110)requestAnimationFrame(()=>endRef.current?.scrollIntoView());
+          },
+        });
+        if(free){
+          setMessages(prev=>[...prev,{role:'user',text:t,privateCheck:true},{role:'model',text:free.text,action:free.action,privateCheck:true}]);
+          return;
+        }
+      }finally{echo('');showPartial('');setBusy(false);setStage('');}
+    }
     if(eligible&&!shortcut&&(!saved.cash.get()||messages.at(-1)?.rep?.plan?.kind||desk.focused()||!/^\d/.test(t))){
       setBusy(true);setInput('');echo(t);
       requestAnimationFrame(()=>endRef.current?.scrollIntoView());
