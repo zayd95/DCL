@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { names } from '../backend/names';
-import { compact, converse, tools, type Event } from '../backend/brain';
+import { checkPeople, compact, converse, tools, type Event } from '../backend/brain';
 import { chatTurns, freeChat, staysLocal } from '../src/hub/brain/freeChat';
 
 const clients = ['Dibiterie Chez Mor', 'Moussa Traders', 'Moussa Fall', 'Marché Kermel Viandes', 'Awa Sène'];
@@ -71,7 +71,7 @@ async function play(steps: Part[][], turns = [{ role: 'user' as const, text: 'Mo
   } });
   let i = 0;
   await converse({
-    db: { from: query, rpc: () => query('') } as any, userId: 'u', turns, names: n(), system: 's', emit: (e) => events.push(e), signal: new AbortController().signal,
+    db: { from: query, rpc: () => query('') } as any, userId: 'u', turns, names: n(), clients, system: 's', emit: (e) => events.push(e), signal: new AbortController().signal,
     stream: ((o: any) => { sent.push(JSON.stringify(o.messages)); const parts = steps[i++] ?? []; return { fullStream: (async function* () { yield* parts; })() }; }) as any,
   });
   return { sent, inserted, events };
@@ -97,6 +97,16 @@ test('produit inventé : refusé et renvoyé au modèle ; lecture + écriture : 
   assert.equal(bad.inserted.length, 0);
   const mixed = await play([[call('creances', {}), call('sortie_vente', { produit: 'BUF', quantite: 5, client: 'CLT1' })], [{ type: 'text-delta', text: 'ok' }]]);
   assert.equal(mixed.inserted.length, 0);
+});
+test('client inconnu (Babacar) : aucune proposition vouée à l’échec', async () => {
+  const r = await play([[call('sortie_vente', { produit: 'BUF', quantite: 5, client: 'Babacar' })], [{ type: 'text-delta', text: 'Nouveau client ?' }]]);
+  assert.equal(r.inserted.length, 0);
+  assert.match(r.sent[1], /pas dans la liste des clients/);
+  const ops = [{ tool: 'sortie_vente', args: { client: 'awa sene', quantite: 2 } as Record<string, unknown> }];
+  assert.deepEqual(checkPeople(ops, clients), []);
+  assert.equal(ops[0].args.client, 'Awa Sène');
+  assert.equal(checkPeople([{ tool: 'sortie_vente', args: { client: 'Moussa', quantite: 0 } }], clients).length, 2);
+  assert.deepEqual(checkPeople([{ tool: 'creer_client', args: { nom: 'Babacar' } }, { tool: 'sortie_vente', args: { client: 'Babacar', quantite: 1 } }], clients), []);
 });
 test('commercial ou caisse : passe la main sans rien écrire', async () => {
   const r = await play([[call('outil_specialise', { sujet: 'commercial' })]]);

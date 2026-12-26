@@ -3,6 +3,27 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { checkOps, readTools, runReadTool, summarizeWrite, WRITE_TOOL_NAMES, writeTools } from './tools.js';
 import type { Names } from './names.js';
 
+const flat = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+/** Ce que la base refuserait après « Confirmer » est refusé avant : client inconnu, quantité ou montant nul. */
+export function checkPeople(ops: { tool: string; args: Record<string, unknown> }[], clients: string[]): string[] {
+  const problems: string[] = [];
+  const created = ops.filter((o) => o.tool === 'creer_client').map((o) => flat(o.args.nom));
+  for (const { tool: name, args } of ops) {
+    for (const key of ['client', 'client_proprietaire']) {
+      const wanted = flat(args[key]);
+      if (!wanted || created.includes(wanted)) continue;
+      const exact = clients.filter((c) => flat(c) === wanted);
+      const near = exact.length ? exact : clients.filter((c) => flat(c).includes(wanted));
+      if (near.length === 1) args[key] = near[0];
+      else problems.push(near.length ? `plusieurs clients correspondent à « ${args[key]} » : ${near.slice(0, 5).join(', ')}. Demande lequel.`
+        : `« ${args[key]} » n'est pas dans la liste des clients. Demande si c'est un nouveau client ou un autre nom ; ne le crée pas sans accord.`);
+    }
+    for (const key of ['quantite', 'montant_fcfa', 'prix_fcfa'])
+      if (key in args && !(Number(args[key]) > 0)) problems.push(`${key} doit être supérieur à zéro (${name}).`);
+  }
+  return problems;
+}
+
 // Du préféré au secours. Un modèle refusé ou en panne est mis de côté dix minutes : l'attente n'est payée qu'une fois.
 export const models = [process.env.OURY_MODEL || 'anthropic/claude-haiku-5.5', 'openai/gpt-5.2', 'openai/gpt-4.1-mini'];
 const resting = new Map<string, number>();
@@ -21,7 +42,7 @@ const HANDOFF = 'outil_specialise';
 const stages: Record<string, string> = {
   stock_produits: 'Je regarde le stock…', stock_lots: 'Je regarde les lots…', creances: 'Je regarde les créances…',
   ventes: 'Je regarde les ventes…', briefing: 'Je fais le point…', factures: 'Je regarde les factures…',
-  clients: 'Je regarde les clients…', chambres: 'Je regarde les chambres…', mouvements: 'Je regarde les mouvements…',
+  clients: 'Je regarde les clients…', conteneurs: 'Je regarde les conteneurs…', chambres: 'Je regarde les chambres…', mouvements: 'Je regarde les mouvements…',
 };
 
 type Schema = Record<string, unknown>;
@@ -30,6 +51,10 @@ const lower = (v: unknown): unknown => Array.isArray(v) ? v.map(lower) : v && ty
 
 export const tools: ToolSet = Object.fromEntries([
   ...[...readTools, ...writeTools].map((t) => [t.name, tool({ description: t.description, inputSchema: jsonSchema(lower(t.parameters) as Schema) })]),
+  ['conteneurs', tool({
+    description: 'Conteneurs en route ou reçus : arrivée prévue, produits attendus, reçus, manquants, abîmés, frais, fournisseur.',
+    inputSchema: jsonSchema({ type: 'object', properties: { numero: { type: 'string', description: 'Optionnel' } } }),
+  })],
   [HANDOFF, tool({
     description: 'Passe la main sans répondre. À utiliser UNIQUEMENT pour : compte, sortie ou versement d’un COMMERCIAL (vendeur interne, code COM…) ; simulation de négociation (marge si un client propose un prix) ; clôture ou comptage de caisse ; audit ; recherche d’actualité ou de prix publics sur internet.',
     inputSchema: jsonSchema({ type: 'object', properties: { sujet: { type: 'string' } } }),
@@ -88,8 +113,16 @@ export function compact(raw: unknown, max = 14000): unknown {
   return { lignes: rows, nombre: data.length, ...(Object.keys(totals).length ? { totaux: totals } : {}), ...(rows.length < data.length ? { liste_coupee: true } : {}) };
 }
 
+async function readContainers(db: SupabaseClient, number: unknown) {
+  let q = db.from('containers').select('number,supplier,status,eta,received_at,lines,fees_xof').neq('status', 'annule').order('created_at', { ascending: false }).limit(20);
+  if (number) q = q.ilike('number', `%${String(number).replace(/[^A-Za-z0-9]/g, '')}%`);
+  const { data, error } = await q;
+  if (error) throw new Error('Les fiches conteneur ne sont pas encore disponibles.');
+  return data;
+}
+
 export async function converse(o: {
-  db: SupabaseClient; userId: string; turns: Turn[]; names: Names; system: string;
+  db: SupabaseClient; userId: string; turns: Turn[]; names: Names; clients?: string[]; system: string;
   emit: (e: Event) => void; signal: AbortSignal; stream?: typeof streamText;
 }): Promise<void> {
   const messages: ModelMessage[] = [];
@@ -144,7 +177,7 @@ export async function converse(o: {
 
     const writes = calls.filter((c) => WRITE_TOOL_NAMES.has(c.name));
     const ops = writes.map((c) => ({ tool: c.name, args: o.names.unmaskData(c.input) as Record<string, unknown> }));
-    const problems = ops.length ? await checkOps(o.db, ops) : [];
+    const problems = ops.length ? [...checkPeople(ops, o.clients ?? []), ...await checkOps(o.db, ops)] : [];
     const early = writes.length > 0 && calls.length > writes.length; // lecture et écriture mêlées : lire d'abord
     if (ops.length && !problems.length && !early) {
       const lines = ops.map((x) => summarizeWrite(x.tool, x.args));
@@ -162,7 +195,7 @@ export async function converse(o: {
     const results = await Promise.all(calls.map(async (c) => {
       let value: unknown;
       if (WRITE_TOOL_NAMES.has(c.name)) value = { erreur: problems.length ? 'Non proposé, à corriger : ' + problems.join(' | ') : 'Pas encore proposé : lis d’abord le résultat de tes lectures, puis rappelle cet outil si tout est bon.' };
-      else try { value = compact(await runReadTool(o.db, c.name, o.names.unmaskData(c.input) as Record<string, unknown>)); }
+      else try { value = compact(c.name === 'conteneurs' ? await readContainers(o.db, c.input.numero) : await runReadTool(o.db, c.name, o.names.unmaskData(c.input) as Record<string, unknown>)); }
       catch (e) { value = { erreur: e instanceof Error ? e.message : String(e) }; }
       return { type: 'tool-result' as const, toolCallId: c.id, toolName: c.name, output: { type: 'json' as const, value: (o.names.maskData(value) ?? null) as never } };
     }));
