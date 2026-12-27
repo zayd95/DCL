@@ -9,6 +9,7 @@ export type LigneVente = Article & { qte: number; prix?: number; /** mots de la 
 export type Vente = {
   /** nom exact du client, vide tant qu'il reste à choisir */ client: string; /** ce que la personne a écrit */ dit?: string;
   approche?: boolean; /** client à créer avec la facture */ nouveau?: boolean; choix?: string[]; lignes: LigneVente[]; depot?: string; delai?: number; note?: string;
+  /** reçu avec la vente ; -1 : tout, le total n'étant connu qu'une fois les prix lus */ paye?: number; mode?: string;
 };
 // deno-lint-ignore no-explicit-any
 type Args = Record<string, any>;
@@ -59,6 +60,8 @@ export function preparerVentes(calls: Args[], products: Produit[], clients: stri
     const base: Vente = { client: "", lignes: lignes.length || !ouverte ? lignes : ouverte.lignes,
       ...(a.depot ? { depot: String(a.depot) } : ouverte?.depot ? { depot: ouverte.depot } : {}),
       ...(Number(a.delai_paiement_jours) > 0 ? { delai: Math.round(Number(a.delai_paiement_jours)) } : ouverte?.delai ? { delai: ouverte.delai } : {}),
+      ...(Number(a.paye_fcfa) ? { paye: Number(a.paye_fcfa) < 0 ? -1 : Math.round(Number(a.paye_fcfa)) } : ouverte?.paye ? { paye: ouverte.paye } : {}),
+      ...(a.mode_paiement ? { mode: String(a.mode_paiement).slice(0, 30) } : ouverte?.mode ? { mode: ouverte.mode } : {}),
       ...(a.note ? { note: String(a.note).slice(0, 200) } : ouverte?.note ? { note: ouverte.note } : {}) };
     const v = a.client ? designer(base, a.client, clients)
       : ouverte ? { ...base, client: ouverte.client, ...(ouverte.nouveau ? { nouveau: true } : {}), ...(ouverte.client ? {} : { dit: ouverte.dit, choix: ouverte.choix }) } : base;
@@ -79,12 +82,23 @@ export function preparerVentes(calls: Args[], products: Produit[], clients: stri
 /** Ce qui est enregistré avec la confirmation (assistant_actions), puis exécuté en une seule opération. */
 export const venteArgs = (v: Vente, forcer = false): Args => ({
   client: v.client, lignes: v.lignes.map((l) => ({ produit: l.sku, nom: l.nom, quantite: l.qte, ...(l.prix ? { prix_unitaire_fcfa: l.prix } : {}) })),
-  ...(v.depot ? { depot: v.depot } : {}), ...(v.delai ? { delai_paiement_jours: v.delai } : {}), ...(v.note ? { note: v.note } : {}), ...(forcer ? { forcer_credit: true } : {}),
+  ...(v.depot ? { depot: v.depot } : {}), ...(v.delai ? { delai_paiement_jours: v.delai } : {}), ...(v.note ? { note: v.note } : {}), ...(v.paye && v.paye > 0 ? { paye_fcfa: v.paye, ...(v.mode ? { mode_paiement: v.mode } : {}) } : {}), ...(forcer ? { forcer_credit: true } : {}),
 });
 /** La commande en mots : pour la suite de la conversation, la lecture à voix haute et l'historique. */
 export const direVente = (v: Vente): string => `Vente ${v.client ? `à ${v.client}` : v.dit ? `(client à préciser : ${v.dit})` : "(client à préciser)"}, une seule facture : ` +
-  v.lignes.map((l) => `${l.qte ? qty(l.qte) : "?"} ${l.nom || l.dit || "produit à préciser"}${l.prix ? ` à ${fcfa(l.prix)}` : ""}`).join(" + ");
+  v.lignes.map((l) => `${l.qte ? qty(l.qte) : "?"} ${l.nom || l.dit || "produit à préciser"}${l.prix ? ` à ${fcfa(l.prix)}` : ""}`).join(" + ") +
+  (v.paye ? `, ${v.paye < 0 ? "payée comptant" : `${fcfa(v.paye)} payés maintenant`}` : "");
 
 /** Même commande retouchée, ou nouvelle vente à garder à côté ? */
 export const memeCommande = (a: Vente, b: Vente): boolean =>
   (!!a.client && a.client === b.client) || !a.client || a.lignes.some((l) => l.sku && b.lignes.some((x) => x.sku === l.sku));
+
+const PAY_METHODS = ["especes", "wave", "orange_money", "virement", "cheque", "autre"];
+export function payMethod(m?: string): string | undefined {
+  if (!m) return undefined;
+  const v = m.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\s-]+/g, "_");
+  if (v.startsWith("om") || v.includes("orange")) return "orange_money";
+  if (v.includes("cash")) return "especes";
+  if (v.includes("banque") || v.includes("bank")) return "virement";
+  return PAY_METHODS.includes(v) ? v : "autre";
+}

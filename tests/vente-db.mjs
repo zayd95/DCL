@@ -53,6 +53,13 @@ assert.equal(await one(`select count(*)::int from stock_movements where invoice_
 const cr = (await s.from('v_receivables').select('*').eq('client_name', BAYAL)).data.filter((x) => x.number === num || x.invoice_number === num); assert.equal(cr.length, 1); assert.equal(Number(cr[0].balance_xof), 860000);
 await O('select record_payment($1,300000,$2::payment_method)', [num, 'wave']); assert.equal(await one('select status from invoices where number=$1', [num]), 'partielle');
 
+// Payé en même temps : sur CETTE facture ; un paiement refusé se dit et laisse la vente
+id = await demander(venteArgs({ ...v, lignes: [v.lignes[0]], paye: 100000, mode: 'cash' })); const comptant = await assistant(OWNER, { action_id: id, decision: 'confirm' });
+assert.match(comptant.reply, /260 000 FCFA pour .*\n100 000 FCFA encaissés, reste 160 000 FCFA/); assert.equal(await one(`select method::text||amount_xof from payments p join invoices i on i.id=p.invoice_id where i.number=$1`, [comptant.result.invoice_number]), 'especes100000');
+id = await demander({ ...venteArgs({ ...v, lignes: [v.lignes[0]] }), paye_fcfa: 9999999 }); const exces = await assistant(OWNER, { action_id: id, decision: 'confirm' }); assert.match(exces.reply, /✅ Facture[\s\S]*Le paiement n’est pas enregistré/);
+// « Lagoon me doit combien ? » : la parenthèse de « (démo) » ne fait plus dire « rien »
+const { runReadTool } = await import('../backend/tools.ts'); for (const [t, a] of [['creances', { client: LAGON }], ['factures', { client: LAGON }], ['clients', { recherche: LAGON }], ['stock_produits', { recherche: FOIE.name }]]) assert.ok((await runReadTool(s, t, a)).length, t);
+
 // ─── Tout ou rien : la deuxième ligne manque de stock, rien n'est écrit ───
 const stable = await etat(); id = await demander(venteArgs({ ...v, lignes: [v.lignes[0], { ...v.lignes[1], qte: 999999 }] }));
 const non = await assistant(OWNER, { action_id: id, decision: 'confirm' }); assert.equal(non.ok, false); assert.match(non.reply, /Stock insuffisant pour Cuisse/); assert.deepEqual(await etat(), stable);

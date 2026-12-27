@@ -19,6 +19,7 @@ const input = z.object({
       choix: z.array(z.object({ sku: z.string().max(80), nom: z.string().max(200), unite: z.string().max(30) })).max(10).optional(),
     })).min(1).max(40),
     depot: z.string().max(80).optional(), delai: z.number().int().positive().max(3650).optional(), note: z.string().max(200).optional(),
+    paye: z.number().int().min(-1).max(1e12).optional(), mode: z.string().max(30).optional(),
   }).optional(),
 }).refine((d) => d.turns.at(-1)?.role === 'user');
 type Known = { at: number; company: string; role: string; clients: string[]; reps: string[]; products: Product[] };

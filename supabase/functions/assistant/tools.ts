@@ -5,7 +5,8 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { fcfa, qty } from "../_shared/format.ts";
 import { plat, rapprocher } from "../_shared/rapprocher.ts";
-import { trouver } from "../_shared/vente.ts";
+import { payMethod, trouver } from "../_shared/vente.ts";
+export { payMethod };
 
 // deno-lint-ignore no-explicit-any
 type Args = Record<string, any>;
@@ -118,6 +119,8 @@ export const writeTools = [
       },
       depot: { ...S, description: "Seulement si la personne nomme un entrepôt" },
       delai_paiement_jours: { ...I, description: "Seulement si la personne le dit" },
+      paye_fcfa: { ...I, description: "Montant déjà reçu pour cette vente, si la personne le dit. Payé comptant sans montant : -1" },
+      mode_paiement: { ...S, description: "especes | wave | orange_money | virement | cheque, si la personne le dit" },
       note: { ...S, description: "Consigne de livraison, seulement si elle est dite" },
     }, ["lignes"]),
   },
@@ -211,8 +214,9 @@ export const WRITE_TOOL_NAMES = new Set(writeTools.map((t) => t.name));
 // ─── Exécution des lectures ──────────────────────────────────────────────────
 
 export async function runReadTool(db: SupabaseClient, name: string, a: Args): Promise<unknown> {
-  // Nettoie la recherche (les virgules/parenthèses casseraient le filtre .or de PostgREST)
-  const clean = (s?: string) => (s ?? "").replace(/[,()*%]/g, " ").trim();
+  // Les virgules et parenthèses casseraient le filtre .or de PostgREST : « _ » vaut n'importe quel caractère,
+  // sinon « Le Lagon (démo) » ne retrouve plus rien et OURY répond qu'il ne doit rien
+  const clean = (s?: string) => (s ?? "").trim().replace(/[,()*%"\\]/g, "_");
   const like = (s?: string) => `%${clean(s)}%`;
   const orLike = (s?: string) => `*${clean(s)}*`;
   switch (name) {
@@ -319,7 +323,7 @@ export function summarizeWrite(name: string, raw: Args, label: Label = () => und
         const p = label(l.produit), n = Number(l.quantite), u = p?.unit === "piece" ? "pièce" : p?.unit;
         return `- ${qty(n)} ${u ? `${u}${n >= 2 && u !== "kg" ? "s" : ""} de` : "×"} ${p?.name ?? l.nom ?? l.produit}` +
           (l.prix_unitaire_fcfa ? ` à ${fcfa(l.prix_unitaire_fcfa)}` : "");
-      }).join("\n") + (a.depot ? `\nDepuis ${a.depot}` : "") + (a.forcer_credit ? "\nMalgré le blocage (sera signalé)" : "");
+      }).join("\n") + (a.depot ? `\nDepuis ${a.depot}` : "") + (Number(a.paye_fcfa) > 0 ? `\n${fcfa(a.paye_fcfa)} payés maintenant` : "") + (a.forcer_credit ? "\nMalgré le blocage (sera signalé)" : "");
     case "sortie_vente":
       return `Vendre ${units(a.quantite)} ${a.produit} à ${a.client}` +
         (a.prix_unitaire_fcfa ? `, ${fcfa(a.prix_unitaire_fcfa)} l’unité, total ${fcfa(a.quantite * a.prix_unitaire_fcfa)}` : " au prix habituel") +
@@ -360,11 +364,16 @@ export function runWriteTool(db: SupabaseClient, name: string, a: Args): Promise
   const call = async (fn: string, params: Args) => unwrap(await db.rpc(fn, stripUndefined(params)));
   switch (name) {
     // Toute la commande en une seule opération : si une ligne ne passe pas, rien n'est écrit
-    case "vente":
-      return call("create_sale", {
+    case "vente": {
+      const vente = call("create_sale", {
         p_client: a.client, p_depot: a.depot, p_due_days: a.delai_paiement_jours, p_force: a.forcer_credit ?? false, p_notes: a.note,
         p_lines: ((a.lignes ?? []) as Args[]).map((l) => stripUndefined({ product: l.produit, qty: l.quantite, price: l.prix_unitaire_fcfa })),
-      });
+      }) as Promise<Args>;
+      if (!(Number(a.paye_fcfa) > 0)) return vente;
+      // La facture existe : un encaissement refusé se dit, il n'annule pas la vente
+      return vente.then(async (r) => ({ ...r, paiement: await call("record_payment", { p_invoice_number: r.invoice_number, p_amount_xof: a.paye_fcfa, p_method: payMethod(a.mode_paiement) ?? "especes" })
+        .catch((e) => ({ erreur: e instanceof Error ? e.message : String(e) })) }));
+    }
     // Ventes d'un seul produit proposées avant la commande à plusieurs lignes
     case "sortie_vente":
       return call("dispatch_fefo", {
@@ -428,7 +437,9 @@ export function runWriteTool(db: SupabaseClient, name: string, a: Args): Promise
 export function describeResult(name: string, r: Args): string {
   switch (name) {
     case "vente":
-      return `✅ Facture ${r.invoice_number} : ${fcfa(r.total_xof)} pour ${r.client}, stock mis à jour.`;
+      return `✅ Facture ${r.invoice_number} : ${fcfa(r.total_xof)} pour ${r.client}, stock mis à jour.` +
+        (!r.paiement ? "" : r.paiement.erreur ? `\n⚠️ Le paiement n’est pas enregistré : ${r.paiement.erreur}. Ajoute-le depuis la facture.`
+          : `\n${fcfa(r.paiement.paid_xof)} encaissés, ${Number(r.paiement.balance_xof) > 0 ? `reste ${fcfa(r.paiement.balance_xof)}` : "facture payée"}.`);
     case "sortie_vente":
       return `✅ Sortie enregistrée. Facture ${r.invoice_number} : ${fcfa(r.total_xof)} pour ${r.client}.\n` +
         `Lots prélevés : ${(r.picks ?? []).map((p: Args) => `${p.lot_number} (${qty(p.qty)})`).join(", ")}`;
@@ -456,16 +467,6 @@ export function describeResult(name: string, r: Args): string {
       return `✅ Lot complété.`;
   }
   return "✅ Fait.";
-}
-
-const PAY_METHODS = ["especes", "wave", "orange_money", "virement", "cheque", "autre"];
-export function payMethod(m?: string): string | undefined {
-  if (!m) return undefined;
-  const v = m.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\s-]+/g, "_");
-  if (v.startsWith("om") || v.includes("orange")) return "orange_money";
-  if (v.includes("cash")) return "especes";
-  if (v.includes("banque") || v.includes("bank")) return "virement";
-  return PAY_METHODS.includes(v) ? v : "autre";
 }
 
 // deno-lint-ignore no-explicit-any
@@ -539,6 +540,7 @@ export async function checkOps(db: SupabaseClient, ops: { tool: string; args: Ar
       const q = await quote().catch(() => null);
       const why = [...((q?.lines ?? []) as Args[]).flatMap((l) => ((l.warnings ?? []) as string[]).map((w) => `${l.product} : ${w}`)),
         ...(q?.over_limit ? [q.balance == null ? "le crédit du client doit être validé par la direction" : `crédit du client dépassé (doit ${fcfa(q.balance)}, limite ${fcfa(q.credit_limit ?? 0)}, vente ${fcfa(q.total)})`] : [])];
+      if (Number(o.args.paye_fcfa) < 0 && q?.total) o.args.paye_fcfa = Number(q.total);
       if (why.length) problems.push(`${n}${why.join(" ; ")}. Propose la vente seule, avec l’outil vente : la fiche dira quoi faire.`);
     }
   }
