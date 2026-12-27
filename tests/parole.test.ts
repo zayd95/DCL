@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { direVoix, ditAnnule, ditOui, enSuspens, entendu, hesitations, nombres, pasEntendu, relire, sansBegaiement } from '../backend/parole';
+import { direVoix, ditAnnule, ditOui, enSuspens, entendu, hesitations, nombres, pasEntendu, relire, sansBegaiement, videSansLeDire } from '../backend/parole';
 import { estDit, rapprocher } from '../backend/rapprocher';
 import { names } from '../backend/names';
 import { autreClient, converse, gardeLignes, type Event } from '../backend/brain';
@@ -178,4 +178,10 @@ test('« dix douze foie et crevettes » : le doute reste sur le foie ; « Jérô
   const v = relire({ client: 'X', lignes: [{ sku: 'F', nom: 'Foie de bœuf 20 kg', unite: '', qte: 0 }, { sku: '', nom: '', unite: '', qte: 0, dit: 'crevettes' }] } as Vente, 'dix douze cartons de foie et crevettes');
   assert.deepEqual(v.lignes.map((l) => l.quantites), [[10, 12], undefined]);
   assert.deepEqual(n('Jérôme cartons foie, phoque carton thiof'), [5, 10]); assert.deepEqual(n('dix foie à Jérôme'), [10]);
+});
+test('« cinq cartons abîmés » ne vide jamais le lot', () => {
+  const a = { perte: true, quantite_comptee: 0, avant: 849 };
+  assert.equal(videSansLeDire(a, 'Jette, enfin, cinq cartons foie sont abîmés, enlève'), true);
+  assert.equal(videSansLeDire(a, 'tout le lot est perdu'), false); assert.equal(videSansLeDire({ ...a, avant: 5 }, 'les cinq cartons sont abîmés'), false);
+  assert.equal(videSansLeDire({ ...a, quantite_comptee: 844 }, 'cinq cartons abîmés'), false);
 });

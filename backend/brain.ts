@@ -4,7 +4,7 @@ import { checkOps, readTools, runReadTool, summarizeWrite, WRITE_TOOL_NAMES, wri
 import { designer, direVente, preparerVentes, type Vente } from './vente.js';
 import { neDitQue, plat, rapprocher } from './rapprocher.js';
 import type { Names } from './names.js';
-import { direVoix, entendu, nombres, pasEntendu, relire, sansBegaiement } from './parole.js';
+import { direVoix, entendu, nombres, pasEntendu, relire, sansBegaiement, videSansLeDire } from './parole.js';
 
 const flat = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 /** « Non, facture-le au supermarché Bayal », « Le lagoon » : la réponse ne change que le client, la commande affichée reste entière. */
@@ -301,6 +301,7 @@ export async function converse(o: {
       }
     }
     const problems = ops.length ? [...checkPeople(ops, clients), ...await checkOps(o.db, ops)] : [];
+    for (const x of ops) if (x.tool === 'inventaire' && videSansLeDire(x.args, dernier)) problems.push(`quantite_comptee ne peut pas être 0 : la personne n’a pas dit que tout est perdu. C’est ce qui RESTE, ${(x.args as Record<string, unknown>).avant ? `${(x.args as Record<string, unknown>).avant} en stock` : 'le stock lu'} moins la perte.`);
     if (ops.length && !problems.length && !early) {
       const lines = ops.map((x) => summarizeWrite(x.tool, x.args, label));
       const summary = lines.length === 1 ? lines[0] : lines.map((l, i) => `${i + 1}. ${l}`).join('\n');

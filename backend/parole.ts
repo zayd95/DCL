@@ -252,6 +252,10 @@ export function pasEntendu(ops: { tool: string; args: Record<string, unknown> }[
   return undefined;
 }
 
+/** « Cinq cartons abîmés » ne vide pas le lot : un reste à zéro doit avoir été dit. */
+export const videSansLeDire = (args: Record<string, unknown>, dit: string): boolean =>
+  !!args.perte && Number(args.quantite_comptee) === 0 && nombres(dit).some((x) => x.n > 0 && x.n !== Number(args.avant)) && !TOUT.test(oreille(dit));
+
 /** Réponses d'un mot pendant qu'une opération attend : la voix ne valide jamais, le geste reste à l'écran. */
 const reponse = (r: RegExp) => (t: string) => [t, sansBegaiement(t)].some((x) => r.test(oreille(x)));
 export const ditOui = reponse(/^(?:oui|ok|okay|d accord|c est (?:bon|ca|correct)|(?:je )?confirme|valide|vas y|facture(?: la| le)?|envoie|waaw|wa+w|yes|yep|go|eyo|eey|jaraama)(?: (?:oui|ok|c est bon|vas y|merci|oury))*$/);

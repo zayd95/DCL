@@ -159,9 +159,9 @@ export const writeTools = [
   },
   {
     name: "inventaire",
-    description: "Corrige le stock d'un lot après comptage, ou déclare une perte. Manager uniquement.",
+    description: "Corrige le stock d'un lot après comptage, ou déclare une perte. Lis d'abord stock_lots pour connaître le lot et sa quantité. Manager uniquement.",
     parameters: obj({
-      produit: S, numero_lot: S, quantite_comptee: N, motif: S, depot: S,
+      produit: S, numero_lot: { ...S, description: "Numéro exact lu dans stock_lots, jamais vide" }, quantite_comptee: { ...N, description: "Ce qui RESTE dans le lot. Pour une perte : quantité actuelle moins la perte" }, motif: S, depot: S,
       perte: { ...B, description: "true si casse / avarie / vol" },
     }, ["produit", "numero_lot", "quantite_comptee", "motif"]),
   },
@@ -339,6 +339,7 @@ export function summarizeWrite(name: string, raw: Args, label: Label = () => und
     case "transfert":
       return `Transfert de ${units(a.quantite)} ${a.produit} de ${a.depot_depart} vers ${a.depot_arrivee}${a.chambre_arrivee ? `, chambre ${a.chambre_arrivee}` : ""}`;
     case "inventaire":
+      if (a.perte && a.avant > a.quantite_comptee) return `Perte déclarée : ${units(a.avant - a.quantite_comptee)} ${a.produit} en moins, lot ${a.numero_lot}${a.depot ? ` à ${a.depot}` : ""}. Il en restera ${qty(a.quantite_comptee)} sur ${qty(a.avant)} (motif : ${a.motif})`;
       return `${a.perte ? "Perte déclarée" : "Correction d'inventaire"} : ${a.produit} lot ${a.numero_lot}, ${qty(a.quantite_comptee)} comptés (motif : ${a.motif})`;
     case "creer_client":
       return `Création du client ${a.nom}` + (a.limite_credit_fcfa ? `, limite de crédit ${fcfa(a.limite_credit_fcfa)}` : "") +
@@ -520,6 +521,17 @@ export async function checkOps(db: SupabaseClient, ops: { tool: string; args: Ar
           (close.length ? `Produits proches : ${close.map((x) => `${x.sku} (${x.name})`).join(", ")}. Utilise le SKU exact.` :
             "Propose de le créer avec creer_produit dans la même réponse."));
       }
+    }
+    // Le lot et sa quantité actuelle sont relus : une perte de 5 cartons ne doit jamais vider le lot
+    if (o.tool === "inventaire" && o.args.produit) {
+      const p = low(o.args.produit), depot = low(o.args.depot);
+      const lots = ((unwrap(await db.from("v_stock_lots").select("sku,product_name,depot_code,lot_number,quantity").limit(500)) ?? []) as Args[])
+        .filter((r) => low(r.sku) === p || low(r.product_name).includes(p));
+      const vus = lots.filter((r) => low(r.lot_number) === low(o.args.numero_lot) && (!depot || low(r.depot_code) === depot || depot.includes(low(r.depot_code))));
+      if (vus.length === 1) {
+        o.args.depot = vus[0].depot_code; o.args.avant = Number(vus[0].quantity);
+        if (o.args.perte && Number(o.args.quantite_comptee) >= o.args.avant) problems.push(`${n}quantite_comptee est ce qui RESTE : ${qty(o.args.avant)} en stock moins la perte.`);
+      } else if (lots.length) problems.push(`${n}${vus.length ? "ce lot est dans plusieurs entrepôts, précise lequel" : `lot « ${o.args.numero_lot ?? ""} » introuvable`}. En stock : ${lots.slice(0, 12).map((r) => `lot ${r.lot_number} à ${r.depot_code}, ${qty(r.quantity)}`).join(" ; ")}. Si la personne n’a pas dit lequel et qu’il y en a plusieurs, demande-lui.`);
     }
     // Vente mêlée à d'autres opérations (créer le client puis vendre) : contrôlée ici. Seule, elle passe par preparerVentes.
     if (o.tool === "vente") {

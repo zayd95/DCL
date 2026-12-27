@@ -83,5 +83,14 @@ const a1 = await etat(); assert.equal(a1.stock, a0.stock + 50); assert.equal(awa
 const parts = [{ functionCall: { name: 'vente', args: { client: 'le lagoon', lignes: [foie] } } }, { functionCall: { name: 'vente', args: { client: 'Restaurant lagon', lignes: [poulet] } } }];
 const g = await serveAssistant(db, { gemini: () => parts }); const m = [{ role: 'user', text: 'facture 10 foie et 40 poulet au lagoon' }];
 const carte = await g(OWNER, { messages: m, cartes: true }); assert.equal(carte.ventes.length, 1); assert.equal(carte.ventes[0].client, LAGON); assert.equal(carte.ventes[0].lignes.length, 2);
+// ─── Une perte : le lot est relu, la fiche dit combien il en reste, un numéro de lot vide n'est jamais proposé ───
+{
+  const { checkOps, summarizeWrite } = await import('../backend/tools.ts');
+  const lot = (await s.from('v_stock_lots').select('sku,lot_number,depot_code,quantity')).data.find((x) => x.sku === FOIE.sku && Number(x.quantity) > 10), n = Number(lot.quantity);
+  const op = (x) => ({ tool: 'inventaire', args: { produit: FOIE.sku, numero_lot: lot.lot_number, motif: 'abîmés', perte: true, depot: lot.depot_code, ...x } });
+  const vide = op({ numero_lot: '', depot: undefined, quantite_comptee: 0 }); assert.match((await checkOps(s, [vide]))[0], new RegExp('introuvable.*' + lot.lot_number));
+  const bon = op({ quantite_comptee: n - 5 }); assert.deepEqual(await checkOps(s, [bon]), []); assert.match(summarizeWrite('inventaire', bon.args, (x) => x), /Perte déclarée : 5 .*en moins.*restera/);
+  assert.match((await checkOps(s, [op({ quantite_comptee: n + 5 })]))[0], /RESTE/);
+}
 console.log('vente-db : OK');
 await db.close();
