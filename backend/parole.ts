@@ -170,7 +170,10 @@ function autreProduit(l: LigneVente, dit: string, textes: string[], client: stri
  */
 export function relire(v: Vente, dit: string, avant: string[] = [], ouverte?: Vente, products: Produit[] = []): Vente {
   const textes = [dit, ...avant], ici = nombres(dit);
-  const doutes = hesitations(dit);
+  // « dix douze cartons… » puis « quarante poulets » après un silence : le doute tient tant que la personne n'a pas tranché
+  const tranche = (d: number[], apres: string[]) => apres.some((t) => { const n = nombres(t).map((x) => x.n); return d.some((x) => n.includes(x)) && !d.every((x) => n.includes(x)); });
+  const recents = v.lignes.some((l) => !ouverte?.lignes.some((x) => x.sku === l.sku && x.qte)) ? avant.slice(0, 2).flatMap((t, i) => hesitations(t).filter((d) => !tranche(d, [dit, ...avant.slice(0, i)]))) : [];
+  const doutes = [...hesitations(dit), ...recents];
   const pris = v.lignes.flatMap((l) => [l.qte, l.prix ?? 0]);
   // « dix cartons et cinq poulets » : deux lignes. Un seul produit : dix, cinq ou quinze ?
   const sommables = composes(dit).filter((c) => !(pris.includes(c.a) && pris.includes(c.b)) && !(c.sur && pris.includes(c.a + c.b))).map((c) => [c.a + c.b, c.a, c.b]);
@@ -181,10 +184,10 @@ export function relire(v: Vente, dit: string, avant: string[] = [], ouverte?: Ve
     const { quantites: _q, prixChoix: _p, ...garde } = l;
     const ligne: LigneVente = garde;
     // « dix douze cartons » : les deux nombres vont à deux lignes, ou la personne choisit
-    const paire = doutes.find((d) => d.includes(l.qte) && !d.every((n) => pris.includes(n))) ?? sommables.find((d) => d.includes(l.qte));
+    const paire = (ancienne?.qte && ancienne.qte === l.qte ? undefined : doutes.find((d) => d.includes(l.qte) && !d.every((n) => pris.includes(n)))) ?? sommables.find((d) => d.includes(l.qte));
     const libres = ici.map((x) => x.n).filter((n) => n < 5000 && !v.lignes.some((x) => x !== l && x.qte === n));
     // Quantité laissée vide alors que des nombres ont été entendus : ils deviennent les choix
-    if (!l.qte && libres.length && !ancienne) {
+    if (!l.qte && (libres.length || recents.length) && !ancienne?.qte) {
       // Un doute sert à une seule ligne : « dix douze foie et crevettes » ne donne pas « dix ou douze crevettes »
       const paire = doutes.find((d) => !prises.includes(d)), autres = libres.filter((n) => !prises.some((d) => d.includes(n)));
       if (paire) prises = [...prises, paire];
