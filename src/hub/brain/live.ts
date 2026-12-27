@@ -17,6 +17,8 @@ export function vocabulaire(produits:string[]=[]){
   for(const n of noms){if(liste.length+n.length>900)break;liste+=(liste?', ':'')+n;}
   return 'Dictée d’un grossiste de Dakar : français mêlé de wolof, pulaar et anglais. Facture, encaisse, vends, stock, créances, carton, sac, FCFA. '+
     (liste?`Produits : ${liste}. `:'')+
+    // Aucune liste de noms : elle ferait entendre « Bah » pour « Barry »
+    'Noms de clients sénégalais et guinéens : personnes, boutiques, restaurants, supermarchés, boucheries. '+
     'Jaayal, jox, ñaata, benn, ñaar, ñett, ñeent, juróom, fukk, téeméer, junni, sappo, noogay, teemedere, gertogal.';
 }
 /** La voix IA n'est qu'une oreille et une bouche : elle ne répond jamais d'elle-même, OURY décide ailleurs. */
