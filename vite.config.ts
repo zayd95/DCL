@@ -20,6 +20,7 @@ export default defineConfig(({mode}) => {
     define: {
       __OURY_CONVERSATION_PREVIEW__: 'false',
       __RECEPTION_PREVIEW__: 'false',
+      __BUILD__: JSON.stringify((process.env.VERCEL_GIT_COMMIT_SHA ?? 'local').slice(0, 7)),
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
     },
     resolve: {

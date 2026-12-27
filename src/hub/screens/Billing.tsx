@@ -6,6 +6,7 @@ import { Field, Input, Select, Button, ErrorNote, Badge, fcfa, qty, shortDate } 
 import { cx } from '../cx';
 import { useNav } from '../nav';
 import { overStock } from '../brain/order';
+import { METHODS } from '../office/cash';
 
 interface Product { sku: string; name: string; unit_type: string; default_price_xof: number | null }
 interface QuoteLine {
@@ -42,6 +43,7 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
   const [quote, setQuote] = useState<Quote | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -61,8 +63,8 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
     window.clearTimeout(timer.current);
     if (!payload.length) { setQuote(null); return; }
     timer.current = window.setTimeout(async () => {
-      try { setQuote(await rpc<Quote>('sale_quote', { p_client: client || null, p_lines: payload, p_depot: depot || null })); }
-      catch { /* aperçu indisponible */ }
+      try { setQuote(await rpc<Quote>('sale_quote', { p_client: client || null, p_lines: payload, p_depot: depot || null })); setPreview(null); }
+      catch { setQuote(null); setPreview('Contrôle du stock et du prix indisponible. Vérifiez votre réseau ; la facture reste contrôlée à l’enregistrement.'); }
     }, 350);
     return () => window.clearTimeout(timer.current);
   }, [payload, client, depot]);
@@ -75,6 +77,7 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
   };
   const short = quote ? overStock(payload, quote.lines) : null;
   const blocked = !!quote && (!quote.ok || !!short);
+  const unfinished = payload.some((l) => !(l.qty > 0));
 
   const submit = async () => {
     if (short) { setError(`Stock insuffisant pour ${short.name} : ${qty(short.asked)} demandés au total, ${qty(short.available)} disponibles.`); return; }
@@ -123,7 +126,7 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
             {q && (
               <p className="text-caption text-text-secondary">
                 {qty(q.available)} dispo · {fcfa(q.line_total)}
-                {finance && q.unit_cost != null && q.unit_cost > 0 && ` · coût ${fcfa(q.unit_cost)} · marge ${fcfa(q.margin)}`}
+                {finance && q.unit_cost != null && q.unit_cost > 0 && ` · revient à ${fcfa(q.unit_cost)} l’unité · marge ${fcfa(q.margin)}`}
               </p>
             )}
             {q?.warnings.map((w) => (
@@ -147,20 +150,21 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
         <div className="rounded-2xl bg-surface-subtle p-4 space-y-1">
           <div className="flex justify-between text-body"><span>Total</span><b className="tabular-nums">{fcfa(quote.total)}</b></div>
           {finance && <div className="flex justify-between text-caption text-text-secondary"><span>Marge estimée</span>
-            <span className={cx('tabular-nums', quote.margin < 0 && 'text-status-danger')}>{fcfa(quote.margin)}{quote.margin_pct != null ? ` (${quote.margin_pct} %)` : ''}</span></div>}
+            <span className={cx('tabular-nums', quote.margin < 0 && 'text-status-danger')}>{fcfa(quote.margin)}{quote.margin_pct != null ? ` (${String(quote.margin_pct).replace('.', ',')} %)` : ''}</span></div>}
           <div className="flex justify-between text-caption text-text-secondary"><span>Échéance</span>
             <span>{shortDate(dueDays ? new Date(Date.now() + Number(dueDays) * 864e5).toISOString() : quote.due_date)}</span></div>
           {quote.over_limit && <p className="text-caption text-status-danger font-semibold pt-1">Limite de crédit dépassée avec cette facture.</p>}
         </div>
       )}
       {short && <ErrorNote error={`${short.name} est sur plusieurs lignes : ${qty(short.asked)} demandés au total, ${qty(short.available)} disponibles.`} />}
-      {blocked && !short && manager && (
+      {blocked && !short && !unfinished && manager && (
         <label className="flex items-center gap-2 text-caption text-text-secondary">
           <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> Dérogation manager (sera signalée)
         </label>
       )}
+      {preview && <p className="text-caption text-status-warning" role="status">{preview}</p>}
       <ErrorNote error={error} />
-      <Button className="w-full" disabled={busy || !client || !payload.length || !!short || (blocked && !force)} onClick={submit}>
+      <Button className="w-full" disabled={busy || !client || !payload.length || unfinished || !!short || (blocked && !force)} onClick={submit}>
         {busy ? '…' : quote?.total ? `Créer la facture · ${fcfa(quote.total)}` : 'Créer la facture'}
       </Button>
       <p className="text-caption text-text-muted text-center">Les lots qui expirent en premier sortent d’abord (FEFO). Le stock et la créance se mettent à jour tout de suite.</p>
@@ -172,7 +176,7 @@ interface InvoiceData {
   inv: { id: string; number: string; kind: string; issue_date: string; due_date: string; status: string; total_xof: number; paid_xof: number; notes: string | null;
     clients: { name: string; phone: string | null } };
   lines: { product: string; unit: string; qty: number; price: number; total: number; lots: string[] }[];
-  payments: { amount_xof: number; method: string; paid_at: string; reference: string | null }[];
+  payments: { id: string; amount_xof: number; method: string; paid_at: string; reference: string | null }[];
   company: Record<string, string>;
 }
 
@@ -182,17 +186,32 @@ const STATUS: Record<string, { label: string; tone: 'ok' | 'warn' | 'danger' | '
 };
 
 /** Facture : aperçu imprimable (PDF depuis l'iPhone), envoi WhatsApp, encaissement. */
-export function InvoiceView({ invoiceId }: { invoiceId: string }) {
+export function InvoiceView({ invoiceId, profile, onChange }: { invoiceId: string; profile: Profile; onChange?: (msg: string) => void }) {
   const { openOp } = useNav();
   const [d, setD] = useState<InvoiceData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  const [undo, setUndo] = useState<{ payment?: InvoiceData['payments'][number] } | null>(null);
+  const [why, setWhy] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  const cancel = async () => {
+    setBusy(true); setRefused(null);
+    try {
+      const r = undo!.payment
+        ? await rpc<{ invoice_number: string; amount_xof: number }>('cancel_payment', { p_payment: undo!.payment.id, p_reason: why })
+        : await rpc<{ invoice_number: string; quantity: number }>('cancel_sale', { p_invoice: invoiceId, p_reason: why });
+      onChange?.('amount_xof' in r ? `Encaissement de ${fcfa(r.amount_xof)} annulé sur ${r.invoice_number}.` : `Facture ${r.invoice_number} annulée, ${qty(Number(r.quantity))} remis en stock.`);
+      setUndo(null); setWhy(''); setVersion((v) => v + 1);
+    } catch (e) { setRefused((e as Error).message); } finally { setBusy(false); }
+  };
 
   useEffect(() => {
     (async () => {
       const [i, l, p, s] = await Promise.all([
         supabase.from('invoices').select('id,number,kind,issue_date,due_date,status,total_xof,paid_xof,notes,clients(name,phone)').eq('id', invoiceId).single(),
         supabase.from('invoice_lines').select('description,qty,unit_price_xof,product_id,products(name,unit_type),lots(lot_number)').eq('invoice_id', invoiceId),
-        supabase.from('payments').select('amount_xof,method,paid_at,reference').eq('invoice_id', invoiceId).order('paid_at'),
+        supabase.from('payments').select('id,amount_xof,method,paid_at,reference').eq('invoice_id', invoiceId).order('paid_at'),
         supabase.from('app_settings').select('key,value').like('key', 'company_%'),
       ]);
       if (i.error) { setError(i.error.message); return; }
@@ -213,18 +232,19 @@ export function InvoiceView({ invoiceId }: { invoiceId: string }) {
       company.invoice_footer = f?.value ?? '';
       setD({ inv: i.data as unknown as InvoiceData['inv'], lines: [...map.values()], payments: (p.data ?? []) as InvoiceData['payments'], company });
     })();
-  }, [invoiceId]);
+  }, [invoiceId, version]);
 
   if (error) return <ErrorNote error={error} />;
   if (!d) return <p className="text-caption text-text-muted">Chargement…</p>;
   const { inv, lines, payments, company } = d;
-  const balance = Number(inv.total_xof) - Number(inv.paid_xof);
+  const void_ = inv.status === 'annulee';
+  const balance = void_ ? 0 : Number(inv.total_xof) - Number(inv.paid_xof);
   const late = balance > 0 && new Date(inv.due_date) < new Date(new Date().toDateString());
   const st = STATUS[inv.status] ?? { label: inv.status, tone: 'muted' as const };
   const text = `${company.company_name || 'ODS'} — Facture ${inv.number} du ${shortDate(inv.issue_date)}\n` +
     lines.map((l) => `• ${l.product} : ${qty(l.qty)} × ${fcfa(l.price)} = ${fcfa(l.total)}`).join('\n') +
     `\nTotal : ${fcfa(inv.total_xof)}` + (Number(inv.paid_xof) > 0 ? `\nDéjà payé : ${fcfa(inv.paid_xof)}` : '') +
-    (balance > 0 ? `\nReste à payer : ${fcfa(balance)} avant le ${shortDate(inv.due_date)}` : '\nFacture réglée. Merci !');
+    (balance > 0 ? `\nReste à payer : ${fcfa(balance)} avant le ${shortDate(inv.due_date)}` : void_ ? '\nFacture annulée : rien à payer.' : '\nFacture réglée. Merci !');
 
   return (
     <div className="space-y-3">
@@ -272,7 +292,7 @@ export function InvoiceView({ invoiceId }: { invoiceId: string }) {
             {lines.map((l, i) => (
               <tr key={i} className="border-b border-[#eee] align-top">
                 <td className="py-2">{l.product}{l.lots.length > 0 && <span className="block text-[11px] text-[#777]">Lot {l.lots.join(', ')}</span>}</td>
-                <td className="py-2 text-right tabular-nums">{qty(l.qty)} {l.unit}</td>
+                <td className="py-2 text-right tabular-nums">{qty(l.qty)} {l.unit}{l.qty >= 2 && l.unit === 'carton' ? 's' : ''}</td>
                 <td className="py-2 text-right tabular-nums">{fcfa(l.price)}</td>
                 <td className="py-2 text-right tabular-nums font-semibold">{fcfa(l.total)}</td>
               </tr>
@@ -282,13 +302,33 @@ export function InvoiceView({ invoiceId }: { invoiceId: string }) {
         <div className="mt-3 ml-auto w-2/3 space-y-1">
           <div className="flex justify-between font-black text-[15px]"><span>Total</span><span className="tabular-nums">{fcfa(inv.total_xof)}</span></div>
           {payments.map((p, i) => (
-            <div key={i} className="flex justify-between text-[12px] text-[#555]"><span>Payé le {shortDate(p.paid_at)} ({p.method})</span><span className="tabular-nums">− {fcfa(p.amount_xof)}</span></div>
+            <div key={i} className="flex justify-between text-[12px] text-[#555]"><span>Payé le {shortDate(p.paid_at)} ({METHODS[p.method] ?? p.method})</span><span className="tabular-nums">− {fcfa(p.amount_xof)}</span></div>
           ))}
           <div className="flex justify-between font-bold border-t border-[#ddd] pt-1"><span>Reste à payer</span><span className="tabular-nums">{fcfa(balance)}</span></div>
         </div>
         {inv.notes && <p className="mt-3 text-[12px]">Note : {inv.notes}</p>}
+        {inv.status === 'annulee' && <p className="mt-3 text-center font-black text-[15px] text-[#b3261e]">FACTURE ANNULÉE</p>}
         {company.invoice_footer && <p className="mt-4 text-center text-[11px] text-[#777]">{company.invoice_footer}</p>}
       </div>
+
+      {/* Corriger une erreur : l'argent d'abord, la facture ensuite */}
+      {!undo && canSeeFinance(profile.role) && payments.map((p) => (
+        <button key={p.id} onClick={() => setUndo({ payment: p })} className="w-full min-h-11 text-caption font-semibold text-status-danger">Annuler l’encaissement de {fcfa(p.amount_xof)}</button>
+      ))}
+      {!undo && canManage(profile.role) && inv.kind === 'vente' && inv.status !== 'annulee' && payments.length === 0 && (
+        <button onClick={() => setUndo({})} className="w-full min-h-11 text-caption font-semibold text-status-danger">Annuler cette facture</button>
+      )}
+      {undo && (
+        <div className="space-y-3 rounded-2xl bg-surface-subtle p-4">
+          <p className="text-body font-semibold text-text-primary">{undo.payment ? `Annuler l’encaissement de ${fcfa(undo.payment.amount_xof)} ?` : `Annuler ${inv.number} et remettre la marchandise en stock ?`}</p>
+          <Field label="Pourquoi ?"><Input autoFocus value={why} onChange={(e) => setWhy(e.target.value)} placeholder="Erreur de quantité, mauvais client…" /></Field>
+          <ErrorNote error={refused} />
+          <div className="grid grid-cols-2 gap-2">
+            <button onClick={() => { setUndo(null); setWhy(''); setRefused(null); }} className="min-h-11 rounded-xl bg-surface-card text-body font-semibold text-brand">Garder</button>
+            <button disabled={busy || !why.trim()} onClick={cancel} className="min-h-11 rounded-xl bg-status-danger text-body font-semibold text-white disabled:opacity-40">{busy ? '…' : undo.payment ? 'Annuler le paiement' : 'Annuler la facture'}</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

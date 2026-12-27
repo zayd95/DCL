@@ -153,3 +153,107 @@
   color: var(--color-status-danger);
   font-size: 14px;
 }
+.oury-start .today-lead {
+  margin: 2px 0 16px;
+}
+.oury-start .today-note {
+  font-size: 14px;
+  font-weight: 550;
+  border-radius: 14px;
+  padding: 10px 14px;
+  margin-bottom: 12px !important;
+  background: var(--color-brand-tint);
+  color: var(--color-brand-dark);
+}
+.oury-start .today-list {
+  background: var(--color-surface-card);
+  border-radius: 22px;
+  box-shadow: var(--hub-shadow);
+  overflow: hidden;
+  text-align: left;
+}
+.oury-start .today-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px 0 16px;
+  min-height: 66px;
+}
+.oury-start .today-row + .today-row,
+.oury-start .today-more {
+  border-top: 1px solid var(--color-border-default);
+}
+.oury-start .today-what {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  padding: 11px 0;
+}
+.oury-start .today-what b,
+.oury-start .today-what span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.oury-start .today-what b {
+  font-size: 15.5px;
+  font-weight: 620;
+  line-height: 1.25;
+  color: var(--color-text-primary);
+}
+.oury-start .today-what span {
+  font-size: 13px;
+  line-height: 1.35;
+  margin-top: 2px;
+  color: var(--color-text-secondary);
+}
+.oury-start .today-what span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.oury-start .today-what span.urgent {
+  color: var(--color-status-danger);
+  font-weight: 600;
+}
+.oury-start .today-act {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 22px;
+  font-size: 14px;
+  font-weight: 620;
+  color: var(--color-brand);
+  background: var(--color-brand-tint);
+  white-space: nowrap;
+}
+.oury-start .today-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 48px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-brand);
+}
+.oury-start .asks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.oury-start .asks button {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 22px;
+  font-size: 14px;
+  font-weight: 560;
+  color: var(--color-brand-dark);
+  background: #ffffffd9;
+  border: 1px solid #d8e3ef;
+}

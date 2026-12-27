@@ -25,7 +25,7 @@ export const readTools = [
   },
   {
     name: "stock_lots",
-    description: "Détail par lot (FEFO) : entrepôt, chambre froide, quantité, date d'expiration, statut FEFO, conteneur, fournisseur, propriétaire (stock tiers).",
+    description: "Détail par lot, celui qui expire le premier d’abord (sans filtre pour savoir ce qui expire bientôt) : entrepôt, chambre froide, quantité, date d'expiration, statut FEFO, conteneur, fournisseur, propriétaire (stock tiers).",
     parameters: obj({
       produit: { ...S, description: "Nom ou SKU partiel (optionnel)" },
       depot: { ...S, description: "Code entrepôt (optionnel)" },
@@ -52,7 +52,7 @@ export const readTools = [
   },
   {
     name: "alertes",
-    description: "Alertes non lues (FEFO, réappro, impayés).",
+    description: "Ce qui attend une décision maintenant : impayés, lots à écouler ou expirés, produits à commander, conteneurs attendus, frais ou caisse à saisir, comptes à valider.",
     parameters: obj({}),
   },
   {
@@ -191,7 +191,7 @@ export const writeTools = [
   },
   {
     name: "deplacer_lot",
-    description: "Range un lot dans une autre chambre froide du même entrepôt.",
+    description: "Range un lot ENTIER dans une autre chambre froide du même entrepôt. Une partie d’un lot ne se déplace pas : dis-le et propose le lot entier. Un seul lot du produit en stock : c’est celui-là, ne demande pas.",
     parameters: obj({ produit: S, numero_lot: S, chambre: S, entrepot: S }, ["produit", "numero_lot", "chambre"]),
   },
 ];
@@ -209,7 +209,8 @@ export async function runReadTool(db: SupabaseClient, name: string, a: Args): Pr
     case "stock_produits": {
       let q = db.from("v_stock_products").select("*").order("value_xof", { ascending: false });
       if (a.recherche) q = q.or(`product_name.ilike.${orLike(a.recherche)},sku.ilike.${orLike(a.recherche)}`);
-      return unwrap(await q.limit(50));
+      const rows = unwrap(await q.limit(50)) as Args[];
+      return rows.map((r) => ({ ...r, ...(Number(r.quantity) > 0 && Number(r.value_xof) > 0 ? { prix_de_revient_unitaire_frais_compris_xof: Math.round(Number(r.value_xof) / Number(r.quantity)) } : {}) }));
     }
     case "stock_lots": {
       let q = db.from("v_stock_lots").select(
@@ -217,8 +218,11 @@ export async function runReadTool(db: SupabaseClient, name: string, a: Args): Pr
       ).order("expiry_date", { ascending: true, nullsFirst: false });
       if (a.produit) q = q.or(`product_name.ilike.${orLike(a.produit)},sku.ilike.${orLike(a.produit)}`);
       if (a.depot) q = q.ilike("depot_code", a.depot);
-      if (a.statut_fefo) q = q.eq("fefo_status", String(a.statut_fefo).toUpperCase());
-      return unwrap(await q.limit(100));
+      // Un filtre mal deviné ne doit jamais faire dire « rien n'expire » : les lots arrivent triés, le plus proche d'abord
+      const status = String(a.statut_fefo ?? "").toUpperCase();
+      const rows = unwrap(await q.limit(100)) as Args[];
+      const kept = ["EXPIRE", "CRITIQUE", "ATTENTION", "OK"].includes(status) ? rows.filter((r) => r.fefo_status === status) : rows;
+      return kept.length ? kept : rows;
     }
     case "creances": {
       if (a.client) {
@@ -233,8 +237,8 @@ export async function runReadTool(db: SupabaseClient, name: string, a: Args): Pr
     case "briefing":
       return unwrap(await db.rpc("daily_briefing"));
     case "alertes":
-      return unwrap(await db.from("alerts").select("level,kind,title,body,created_at").is("read_at", null)
-        .order("created_at", { ascending: false }).limit(30));
+      return unwrap(await db.from("tasks").select("kind,severity,title,body,created_at").eq("status", "ouverte")
+        .order("severity", { ascending: false }).order("created_at", { ascending: false }).limit(25));
     case "chambres": {
       let q = db.from("v_storage_rooms").select(
         "depot_name,depot_code,room_code,room_name,kind,categories,capacity_tonnes,capacity_cartons,used_tonnes,used_cartons,fill_pct,products,status,tenant,billing,price_xof,start_date,end_date,electricity_by_tenant",
@@ -278,7 +282,7 @@ export async function runReadTool(db: SupabaseClient, name: string, a: Args): Pr
     case "fournisseurs":
       return unwrap(await db.from("suppliers").select("name,country,contact").order("name"));
     case "clients": {
-      let q = db.from("clients").select("name,phone,type,credit_limit_xof,payment_terms_days").eq("active", true);
+      let q = db.from("v_clients").select("name,phone,type,credit_limit_xof,payment_terms_days").eq("active", true);
       if (a.recherche) q = q.ilike("name", like(a.recherche));
       return unwrap(await q.order("name").limit(100));
     }
@@ -288,24 +292,34 @@ export async function runReadTool(db: SupabaseClient, name: string, a: Args): Pr
 
 // ─── Écritures : résumé humain + appel RPC ───────────────────────────────────
 
-export function summarizeWrite(name: string, a: Args): string {
+type Label = (sku: unknown) => { name: string; unit?: string } | undefined;
+/** Ce que la personne lit avant de confirmer : des noms et des quantités, jamais un code. */
+export function summarizeWrite(name: string, raw: Args, label: Label = () => undefined): string {
+  const item = label(raw.produit);
+  const a: Args = item ? { ...raw, produit: item.name } : raw;
+  const units = (n: number) => {
+    const u = item?.unit === "piece" ? "pièce" : item?.unit;
+    return u ? `${qty(n)} ${u}${Number(n) >= 2 && u !== "kg" ? "s" : ""} de` : `${qty(n)} ×`;
+  };
+  const how: Record<string, string> = { especes: "en espèces", wave: "par Wave", orange_money: "par Orange Money", virement: "par virement", cheque: "par chèque" };
+  const paid = a.mode ? ` ${how[payMethod(a.mode)] ?? `(${a.mode})`}` : "";
   switch (name) {
     case "sortie_vente":
-      return `Sortie FEFO de ${qty(a.quantite)} × ${a.produit} pour ${a.client}` +
-        (a.prix_unitaire_fcfa ? ` à ${fcfa(a.prix_unitaire_fcfa)}/unité (total ${fcfa(a.quantite * a.prix_unitaire_fcfa)})` : " au prix par défaut") +
-        (a.depot ? ` depuis ${a.depot}` : "") + ", avec facture" + (a.forcer_credit ? " — dérogation manager" : "");
+      return `Vendre ${units(a.quantite)} ${a.produit} à ${a.client}` +
+        (a.prix_unitaire_fcfa ? `, ${fcfa(a.prix_unitaire_fcfa)} l’unité, total ${fcfa(a.quantite * a.prix_unitaire_fcfa)}` : " au prix habituel") +
+        (a.depot ? ` depuis ${a.depot}` : "") + ", avec facture" + (a.forcer_credit ? ", malgré le blocage (sera signalé)" : "");
     case "encaissement_client":
-      return `Encaissement de ${fcfa(a.montant_fcfa)} de ${a.client}${a.mode ? ` (${a.mode})` : ""}, imputé sur ses plus anciennes factures`;
+      return `Encaisser ${fcfa(a.montant_fcfa)} de ${a.client}${paid}, sur ses plus anciennes factures`;
     case "encaissement_facture":
-      return `Encaissement de ${fcfa(a.montant_fcfa)} sur la facture ${a.numero_facture}`;
+      return `Encaisser ${fcfa(a.montant_fcfa)}${paid} sur la facture ${a.numero_facture}`;
     case "reception_lot":
-      return `Réception de ${qty(a.quantite)} × ${a.produit}, lot ${a.numero_lot}` +
+      return `Réception de ${units(a.quantite)} ${a.produit}, lot ${a.numero_lot}` +
         (a.date_expiration ? `, expire le ${a.date_expiration}` : "") + (a.depot ? ` à ${a.depot}` : "") +
         (a.chambre ? `, chambre ${a.chambre}` : "") + (a.client_proprietaire ? ` (marchandise de ${a.client_proprietaire})` : "");
     case "transfert":
-      return `Transfert de ${qty(a.quantite)} × ${a.produit} de ${a.depot_depart} vers ${a.depot_arrivee}${a.chambre_arrivee ? `, chambre ${a.chambre_arrivee}` : ""}`;
+      return `Transfert de ${units(a.quantite)} ${a.produit} de ${a.depot_depart} vers ${a.depot_arrivee}${a.chambre_arrivee ? `, chambre ${a.chambre_arrivee}` : ""}`;
     case "inventaire":
-      return `${a.perte ? "Perte déclarée" : "Correction d'inventaire"} : ${a.produit} lot ${a.numero_lot} → ${qty(a.quantite_comptee)} (motif : ${a.motif})`;
+      return `${a.perte ? "Perte déclarée" : "Correction d'inventaire"} : ${a.produit} lot ${a.numero_lot}, ${qty(a.quantite_comptee)} comptés (motif : ${a.motif})`;
     case "creer_client":
       return `Création du client ${a.nom}` + (a.limite_credit_fcfa ? `, limite de crédit ${fcfa(a.limite_credit_fcfa)}` : "") +
         (a.delai_paiement_jours ? `, paiement à ${a.delai_paiement_jours} j` : "");
@@ -321,7 +335,7 @@ export function summarizeWrite(name: string, a: Args): string {
         (a.date_expiration ? ` : expire le ${a.date_expiration}` : "") +
         (a.cout_unitaire != null ? `${a.date_expiration ? "," : " :"} coût ${qty(a.cout_unitaire)} ${a.devise ?? "XOF"}` : "");
     case "deplacer_lot":
-      return `Déplacer le lot ${a.numero_lot} (${a.produit}) vers la chambre ${a.chambre}`;
+      return `Déplacer tout le lot ${a.numero_lot} (${a.produit}) vers ${a.chambre}`;
   }
   return name;
 }
@@ -479,6 +493,21 @@ export async function checkOps(db: SupabaseClient, ops: { tool: string; args: Ar
         problems.push(`${n}produit « ${o.args.produit} » introuvable ou ambigu. ` +
           (close.length ? `Produits proches : ${close.map((x) => `${x.sku} (${x.name})`).join(", ")}. Utilise le SKU exact.` :
             "Propose de le créer avec creer_produit dans la même réponse."));
+      }
+    }
+    // Une vente impossible se dit avant, pas après avoir touché Confirmer
+    if (o.tool === "sortie_vente" && !problems.length && o.args.client) {
+      // Contrôle muet ou en panne : la base refusera de toute façon une vente interdite
+      const quote = async () => (await db.rpc("sale_quote", stripUndefined({ p_client: o.args.client, p_depot: o.args.depot,
+        p_lines: [{ product: o.args.produit, qty: o.args.quantite, price: o.args.prix_unitaire_fcfa ?? "" }] }))).data as Args | null;
+      const q = await quote().catch(() => null);
+      if (!q) continue;
+      const line = (q.lines ?? [])[0];
+      if (line && Number(line.available) < Number(line.qty)) problems.push(`${n}stock insuffisant pour ${line.product} : ${qty(line.available)} disponible(s), ${qty(line.qty)} demandé(s). Dis-le et propose la quantité possible.`);
+      else if (line && line.price == null) problems.push(`${n}aucun prix habituel pour ${line.product} : demande le prix.`);
+      else if (!o.args.forcer_credit && q.ok === false) {
+        const why = [q.over_limit ? `cette vente dépasse la limite de crédit du client (doit ${fcfa(q.balance ?? 0)}, limite ${fcfa(q.credit_limit ?? 0)}, vente ${fcfa(q.total)})` : "", ...(line?.warnings ?? [])].filter(Boolean).join(" ; ");
+        problems.push(`${n}vente bloquée : ${why}. Explique-le en une phrase et donne ton avis. Si la personne confirme ensuite qu’elle veut quand même, rappelle l’outil avec forcer_credit.`);
       }
     }
   }

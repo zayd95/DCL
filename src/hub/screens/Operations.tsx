@@ -1,12 +1,15 @@
 import {workspace,workScope} from '../brain/work';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ChevronRight, Camera, ClipboardPaste } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Camera, ClipboardPaste, Container, Wallet } from 'lucide-react';
 import { Receive, Invoice, Transfer, Cash, Inventory, RoomExit, Rental, Relocate, AddClient, EditMark, type HubIcon } from '../icons';
 import { supabase, rpc, type Profile, type Role, canSeeFinance, uploadDocument } from '../supabase';
 import { cx } from '../cx';
 import { useRooms } from './Rooms';
 import { InvoiceForm } from './Billing';
 import { OrderForm } from './OrderForm';
+import { ContainerForm } from './ContainerForm';
+import { CashClose } from './CashClose';
+import { useFullView } from '../prefs';
 import type { PendingOp, OpForm } from '../nav';
 import { Screen, Sheet, Field, Input, Select, Button, ErrorNote, fcfa, qty, useDocPicker } from '../ui';
 
@@ -28,7 +31,9 @@ const ACTIONS: { key: Form; label: string; icon: HubIcon; roles: Role[] }[] = [
   { key: 'commande', label: 'Coller une commande', icon: ClipboardPaste, roles: ['magasinier', 'manager', 'admin'] },
   { key: 'vente', label: 'Facturer', icon: Invoice, roles: ['magasinier', 'manager', 'cfo', 'admin'] },
   { key: 'reception', label: 'Réception', icon: Receive, roles: ['magasinier', 'manager', 'admin'] },
+  { key: 'conteneur', label: 'Conteneurs', icon: Container, roles: ['magasinier', 'manager', 'cfo', 'admin'] },
   { key: 'encaissement', label: 'Encaisser', icon: Cash, roles: ['manager', 'cfo', 'admin'] },
+  { key: 'caisse', label: 'Clôturer la caisse', icon: Wallet, roles: ['manager', 'cfo', 'admin'] },
   { key: 'transfert', label: 'Transfert', icon: Transfer, roles: ['magasinier', 'manager', 'admin'] },
   { key: 'deplacer', label: 'Changer de chambre', icon: Relocate, roles: ['magasinier', 'manager', 'admin'] },
   { key: 'inventaire', label: 'Inventaire / perte', icon: Inventory, roles: ['manager', 'admin'] },
@@ -263,7 +268,11 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
   const rentedRooms = rooms.filter((r) => r.status === 'louee' && r.contract_id)
     .map((r) => ({ value: r.contract_id!, label: `${r.room_name} — ${r.tenant}` }));
   const total = Number(v.qty || 0) * Number(v.price || product?.default_price_xof || 0);
-  const actions = ACTIONS.filter((a) => a.roles.includes(profile.role));
+  const full = useFullView();
+  // Masqué tant que ça ne sert pas : locations sans locataire, transfert avec un seul dépôt, facture produit par produit
+  const useful = (key: Form) => full || ((key !== 'location' || rooms.some((r) => r.contract_id)) && (key !== 'fin_location' || rooms.some((r) => r.contract_id))
+    && (key !== 'transfert' || new Set(rooms.map((r) => r.depot_id)).size > 1) && key !== 'completer');
+  const actions = ACTIONS.filter((a) => a.roles.includes(profile.role) && useful(a.key));
   const primary = actions.filter((a) => a.key === 'commande' || a.key === 'vente' || a.key === 'reception');
   const secondary = actions.filter((a) => a.key !== 'commande' && a.key !== 'vente' && a.key !== 'reception');
   const title = ACTIONS.find((a) => a.key === form)?.label ?? '';
@@ -372,6 +381,8 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
           <OrderForm key={pending?.n} profile={profile} initialText={v.text} onClose={() => setForm(null)}
             onSaved={(r) => { setDone(`Facture ${r.invoice_number} créée : ${fcfa(r.total_xof)}.`); loadDay(); }} />
         )}
+        {form === 'caisse' && <CashClose key={pending?.n} initialDay={v.day} onDone={(m) => { setForm(null); setDone(m); loadDay(); }} />}
+        {form === 'conteneur' && <ContainerForm key={pending?.n} initial={v.container} profile={profile} onDone={(m) => { setDone(m); loadDay(); }} />}
         {form === 'vente' && (
           <InvoiceForm key={v.ouryWork} profile={profile} initialClient={v.client}
             initial={v.ouryWork?v:undefined} currentDraft={currentDraft}
@@ -506,7 +517,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
           <Field label="Date de fin (défaut : aujourd’hui)"><Input type="date" value={v.end ?? ''} onChange={set('end')} /></Field>
         </>}
 
-        {form !== 'vente' && form !== 'commande' && <>
+        {form !== 'vente' && form !== 'commande' && form !== 'conteneur' && form !== 'caisse' && <>
           <ErrorNote error={error} />
           <Button className="w-full" disabled={busy || !ready(form, v) || !!v.ouryWork && form==='reception' && !v.depot} onClick={submit}>{busy ? '…' : 'Valider'}</Button>
         </>}

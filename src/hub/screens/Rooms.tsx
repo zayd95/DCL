@@ -79,10 +79,10 @@ export function RoomsView({ finance, manage = false }: { finance: boolean; manag
               ) : (
                 <>
                   <p className="text-caption text-text-secondary mt-2">
-                    {r.capacity_tonnes != null && `${r.used_tonnes} / ${r.capacity_tonnes} t`}
+                    {r.capacity_tonnes != null && `${qty(r.used_tonnes)} / ${r.capacity_tonnes} t`}
                     {r.capacity_tonnes != null && r.capacity_cartons != null && ' · '}
                     {r.capacity_cartons != null && `${r.used_cartons} / ${r.capacity_cartons} cartons`}
-                    {r.fill_pct != null && ` · ${r.fill_pct} %`}
+                    {r.fill_pct != null && ` · ${qty(r.fill_pct)} %`}
                     {finance && r.value_xof > 0 && ` · ${fcfa(r.value_xof)}`}
                   </p>
                   <FillBar pct={r.fill_pct} />
@@ -159,9 +159,9 @@ export function RoomSheet({ room, finance, manage, onClose, onChanged }: {
             <p className="text-caption text-text-secondary">{room.depot_name} · {room.room_code} · {KIND[room.kind] ?? room.kind}
               {room.temp_min_c != null && ` · ${room.temp_min_c}°/${room.temp_max_c}°C`}</p>
             <p className="text-title font-bold text-text-primary mt-1 tabular-nums">
-              {room.fill_pct != null ? `${room.fill_pct} %` : '—'}
+              {room.fill_pct != null ? `${qty(room.fill_pct)} %` : '—'}
               <span className="text-caption font-normal text-text-secondary"> rempli
-                {room.capacity_tonnes != null && ` · ${room.used_tonnes} / ${room.capacity_tonnes} t`}
+                {room.capacity_tonnes != null && ` · ${qty(room.used_tonnes)} / ${room.capacity_tonnes} t`}
                 {room.capacity_cartons != null && ` · ${room.used_cartons} / ${room.capacity_cartons} cartons`}</span>
             </p>
             <FillBar pct={room.fill_pct} />

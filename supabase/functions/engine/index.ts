@@ -11,6 +11,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
+import { deliverAlarms } from "./alarms.ts";
 import { buildDocumentTask, telegramMessage } from "./logic.ts";
 
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
@@ -160,13 +161,40 @@ async function ensureVapid(admin: SupabaseClient): Promise<{ public: string; pri
   return again.data?.public ? again.data : null;
 }
 
+async function push(admin: SupabaseClient, subs: Any[], message: Any): Promise<void> {
+  await Promise.allSettled(subs.map(async (s) => {
+    try {
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(message), { TTL: 86400 });
+    } catch (e) {
+      // Abonnement expiré (iPhone réinitialisé, app désinstallée) : on le retire
+      const code = (e as { statusCode?: number }).statusCode;
+      if (code === 404 || code === 410) await admin.from("push_subscriptions").delete().eq("id", s.id);
+      else console.error("Push", code, (e as Error).message);
+    }
+  }));
+}
+
+/** Le point du matin : une seule notification, à la direction et à la finance. Telegram reçoit déjà le briefing de 7 h. */
+async function morningPoint(admin: SupabaseClient): Promise<boolean> {
+  const { data: point } = await admin.rpc("morning_point");
+  if (!point) return false;
+  const { data: people } = await admin.from("profiles").select("id").eq("active", true).in("role", ["admin", "manager", "cfo"]);
+  const ids = (people ?? []).map((p) => p.id);
+  const { data: subs } = await admin.from("push_subscriptions").select("*").in("user_id", ids);
+  const vapid = subs?.length ? await ensureVapid(admin) : null;
+  if (!vapid) return false;
+  webpush.setVapidDetails("mailto:depotek@ods.sn", vapid.public, vapid.private);
+  await push(admin, subs ?? [], { ...point, url: `${APP_URL}/`, tag: "point-du-matin" });
+  return true;
+}
+
 async function notify(admin: SupabaseClient): Promise<number> {
   // Réservation atomique : deux passages simultanés ne notifient jamais deux fois
   const { data: tasks } = await admin.from("tasks").update({ notified_at: new Date().toISOString() })
     .is("notified_at", null).eq("status", "ouverte").select("*");
   if (!tasks?.length) return 0;
 
-  const { data: people } = await admin.from("profiles").select("id, role, telegram_chat_id");
+  const { data: people } = await admin.from("profiles").select("id, role, telegram_chat_id").eq("active", true);
   const { data: subs } = await admin.from("push_subscriptions").select("*");
   const vapid = subs?.length ? await ensureVapid(admin) : null;
   if (vapid) webpush.setVapidDetails("mailto:depotek@ods.sn", vapid.public, vapid.private);
@@ -175,22 +203,7 @@ async function notify(admin: SupabaseClient): Promise<number> {
     const who = (people ?? []).filter((p) => p.role === "admin" || (t.audience as Role[]).includes(p.role));
     const ids = new Set(who.map((p) => p.id));
     for (const p of who) if (p.telegram_chat_id) await telegram("sendMessage", { chat_id: p.telegram_chat_id, ...telegramMessage(t, APP_URL) });
-    if (vapid) {
-      for (const s of (subs ?? []).filter((s) => ids.has(s.user_id))) {
-        try {
-          await webpush.sendNotification(
-            { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-            JSON.stringify({ title: t.title, body: String(t.body).slice(0, 180), url: `${APP_URL}/?tache=${t.id}`, tag: t.id }),
-            { TTL: 86400 },
-          );
-        } catch (e) {
-          // Abonnement expiré (iPhone réinitialisé, app désinstallée) : on le retire
-          const code = (e as { statusCode?: number }).statusCode;
-          if (code === 404 || code === 410) await admin.from("push_subscriptions").delete().eq("id", s.id);
-          else console.error("Push", code, (e as Error).message);
-        }
-      }
-    }
+    if (vapid) await push(admin, (subs ?? []).filter((s) => ids.has(s.user_id)), { title: t.title, body: String(t.body).slice(0, 180), url: `${APP_URL}/?tache=${t.id}`, tag: t.id });
   }
   return tasks.length;
 }
@@ -209,6 +222,27 @@ Deno.serve(async (req) => {
 
   // Les clés de notification iPhone doivent exister avant que l'app puisse s'abonner
   report.push_ready = !!(await ensureVapid(admin));
+
+  // Rappels personnels d'OURY : jamais mêlés aux tâches partagées ni à Telegram
+  if (report.push_ready && Deno.env.get("OURY_ACCOUNT_ALARMS") === "enabled") {
+    try {
+      const vapid = await ensureVapid(admin);
+      if (vapid) {
+        webpush.setVapidDetails("mailto:depotek@ods.sn", vapid.public, vapid.private);
+        const { data, error } = await admin.rpc("oury_alarm_claim");
+        if (error) throw error;
+        report.reminders = await deliverAlarms(data ?? [], async (device) => {
+          const { data: sub } = await admin.from("push_subscriptions").select("endpoint,p256dh,auth").eq("id", device).single();
+          return sub;
+        }, async (sub, payload) => {
+          await webpush.sendNotification(sub, payload, { TTL: 900, timeout: 5000 });
+        }, async (p_token) => {
+          const { error } = await admin.rpc("oury_alarm_ack", { p_token });
+          if (error) throw error;
+        });
+      }
+    } catch { report.reminder_error = true; }
+  }
 
   // 1. Documents en attente
   const { data: docs } = await admin.from("documents").select("*").eq("status", "a_lire").order("created_at").limit(3);
@@ -236,5 +270,6 @@ Deno.serve(async (req) => {
 
   // 3. Notifications
   report.notified = await notify(admin);
+  report.morning = await morningPoint(admin);
   return json(report);
 });

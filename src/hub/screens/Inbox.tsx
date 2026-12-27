@@ -4,9 +4,10 @@ import { Cash, Expiry, Document } from '../icons';
 import { supabase, rpc, type Profile } from '../supabase';
 import { Badge, ErrorNote, Screen } from '../ui';
 import { cx } from '../cx';
-import { taskSummary, showPrioritySale } from './taskSummary';
+import { taskSummary } from './taskSummary';
+import { shortcut } from '../brain/today';
 import { canOpenOp } from './Operations';
-import { useNav, type OpForm } from '../nav';
+import { useNav } from '../nav';
 
 export interface Task {
   id: string;
@@ -35,6 +36,10 @@ const KIND_LABEL: Record<string, string> = {
   location: 'Location',
   donnees: 'Données',
   equipe: 'Équipe',
+  conteneur: 'Conteneur',
+  frais: 'Frais',
+  caisse: 'Caisse',
+  technique: 'Suivi',
 };
 const STATUS_LABEL: Record<string, string> = {
   validee: 'Validé',
@@ -54,48 +59,6 @@ const ago = (d: string) => {
         : `il y a ${Math.round(m / 1440)} j`;
 };
 
-/** Raccourci vers l'opération qui règle la tâche (au lieu d'un simple « Noté »). */
-function shortcut(t: Task): {
-  label: string;
-  form: OpForm | 'team';
-  preset: Record<string, string>;
-} | null {
-  const k = t.dedupe_key ?? '';
-  if (k.startsWith('compte:')) return { label: 'Valider le compte', form: 'team', preset: {} };
-  const part = (i: number) => k.split(':')[i] ?? '';
-  if (k.startsWith('sanschambre:'))
-    return {
-      label: 'Ranger le lot',
-      form: 'deplacer',
-      preset: { lot_id: part(1) },
-    };
-  if (k.startsWith('cout:'))
-    return {
-      label: 'Saisir le coût',
-      form: 'completer',
-      preset: { lot_id: part(1) },
-    };
-  if (k.startsWith('dlc:'))
-    return {
-      label: 'Saisir la DLC',
-      form: 'completer',
-      preset: { lot_id: part(1) },
-    };
-  if (k.startsWith('chambre:')) return { label: 'Transférer du stock', form: 'transfert', preset: {} };
-  if (k.startsWith('location:'))
-    return {
-      label: 'Gérer la location',
-      form: 'fin_location',
-      preset: { contract: part(1) },
-    };
-  if (t.kind === 'creance') {
-    const client = t.title.replace(/^(Relancer|Promesse non tenue :)\s+/, '').trim();
-    return { label: 'Encaisser', form: 'encaissement', preset: { client } };
-  }
-  if (showPrioritySale(t)) return { label: 'Vendre en priorité', form: 'vente', preset: {} };
-  return null;
-}
-
 type Filter = 'open' | 'urgent' | 'history';
 const PAGE = 20;
 export function Inbox({
@@ -103,11 +66,13 @@ export function Inbox({
   onCount,
   visible,
   closed,
+  focus,
 }: {
   profile: Profile;
   onCount: (n: number) => void;
   visible: boolean;
   closed: boolean;
+  focus?: { id?: string; n: number };
 }) {
   const [filter, choose] = useState<Filter>('open');
   const [input, change] = useState('');
@@ -131,6 +96,10 @@ export function Inbox({
     fail(false);
     setError(null);
   }, [key]);
+  // Ouvert depuis l'accueil : la bonne alerte est déjà dépliée
+  useEffect(() => {
+    if (focus?.id) expand(focus.id);
+  }, [focus?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (closed) {
       choose('open');
@@ -210,7 +179,10 @@ export function Inbox({
       .channel('tasks')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, () => reload.current())
       .subscribe();
+    const again = () => reload.current();
+    window.addEventListener('depotek:tasks', again);
     return () => {
+      window.removeEventListener('depotek:tasks', again);
       supabase.removeChannel(ch);
     };
   }, []);
