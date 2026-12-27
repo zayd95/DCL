@@ -47,6 +47,9 @@ class Crayon {
   }
 }
 
+/** Hauteur du cadre du client : un nom long passe à la ligne, un téléphone absent ne laisse pas de vide. */
+const cadre = (f: Facture, w: number, marge: number) => marge + (lignes(f.client.nom, w, 11.4, true).length - 1) * 11.4 * 1.35 + (f.client.tel ? 13.5 : 0);
+
 /** Qui vend : logo, nom, adresse, téléphone, numéros légaux. Rend le bas du bloc. */
 function entete(p: Crayon, e: Entreprise, x: number, y: number, max: number, c: string) {
   const g = p.logo(e, x, y, 150, 74);
@@ -134,9 +137,9 @@ function classique(e: Entreprise, f: Facture): Page[] {
   p.t(bx + 93, 55.5, titre(f), 13, { b: true, c: '#ffffff', a: 'center' });
   p.t(bx + 93, 80, f.numero, 12, { b: true, a: 'center' }); p.t(bx + 93, 98, `Du ${jour(f.date)}`, 9.4, { a: 'center', c: GRIS });
   let y = Math.max(bas, 112) + 22;
-  p.r(M, y, W - 2 * M, 54, { s: FILET, r: 5 }); client(p, f, M + 12, y + 16, 300, c);
+  const h = cadre(f, 300, 43); p.r(M, y, W - 2 * M, h, { s: FILET, r: 5 }); client(p, f, M + 12, y + 16, 300, c);
   if (reste(f) && f.echeance !== f.date) { p.t(R - 12, y + 16, 'À régler avant le', 8.4, { b: true, c, a: 'right' }); p.t(R - 12, y + 32, jour(f.echeance), 11, { b: true, a: 'right' }); }
-  y += 72;
+  y += h + 18;
   const cols = [COLS.qte - 74, COLS.qte + 6, COLS.pu + 6];
   const st: Style = { haut: 22, tete: (p, y) => { p.r(M, y, W - 2 * M, 22, { f: pale(c, 0.88) }); intitules(p, y + 14.5, c); },
     corps: (p, y, h) => p.l(M, y + h, R, y + h, FILET, 0.5), fin: (p, a, b) => { p.r(M, a, W - 2 * M, b - a, { s: c, sw: 0.9 }); for (const x of cols) p.l(x, a, x, b, FILET, 0.6); } };
@@ -154,10 +157,10 @@ function moderne(e: Entreprise, f: Facture): Page[] {
   p.t(R, 62, titre(f), f.stockage ? 19 : 27, { b: true, c, a: 'right' }); p.t(R, 80, f.numero, 12, { b: true, a: 'right' });
   let y = Math.max(bas, 90) + 20;
   const due = reste(f) > 0 && f.echeance !== f.date, right = [['Date', jour(f.date)], ...(due ? [['À régler avant le', jour(f.echeance)]] : [])];
-  p.r(M, y, W - 2 * M, 60, { f: pale(c, 0.93), r: 8 }); p.r(M, y, 4, 60, { f: a });
+  const h = cadre(f, 250, 49); p.r(M, y, W - 2 * M, h, { f: pale(c, 0.93), r: 8 }); p.r(M, y, 4, h, { f: a });
   client(p, f, M + 18, y + 19, 250, c, 'Facturé à');
   right.forEach(([k, v], i) => { const x = R - 14 - (right.length - 1 - i) * 120; p.t(x, y + 19, k, 8.4, { b: true, c, a: 'right' }); p.t(x, y + 35, v, 9.8, { b: true, a: 'right' }); });
-  y += 78;
+  y += h + 18;
   const st: Style = { haut: 25, tete: (p, y) => { p.r(M, y, W - 2 * M, 25, { f: c, r: 6 }); intitules(p, y + 16, '#ffffff'); },
     corps: (p, y, h, i) => { if (i % 2) p.r(M, y, W - 2 * M, h, { f: pale(c, 0.955) }); }, fin: (p, _a, b) => p.l(M, b, R, b, pale(c, 0.6), 0.9) };
   y = tableau(p, f, y, st, H - 80, () => { bande(); return 40; });
