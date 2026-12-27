@@ -26,9 +26,9 @@
 .carte-facture .gestes button:first-child { background: var(--color-brand); color: #fff; }
 
 .modeles-grille { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.modeles-grille button { border-radius: 14px; background: var(--color-surface-subtle); padding: 8px; text-align: left; border: 2px solid transparent; }
+.modeles-grille button { border-radius: 14px; background: var(--color-surface-subtle); padding: 8px; text-align: left; display: flex; flex-direction: column; justify-content: flex-start; border: 2px solid transparent; }
 .modeles-grille button[aria-pressed='true'] { border-color: var(--color-brand); }
-.modeles-grille .vue { height: 190px; overflow: hidden; border-radius: 8px; background: #fff; display: flex; justify-content: center; }
+.modeles-grille .vue { height: 190px; overflow: hidden; border-radius: 8px; background: #fff; display: flex; justify-content: center; width: 100%; }
 .modeles-grille .vue svg { width: 100%; height: auto; align-self: flex-start; }
 .modeles-grille .vue svg.ticket { width: 62%; }
 .modeles-grille b { display: block; font-size: 14px; margin-top: 8px; }
