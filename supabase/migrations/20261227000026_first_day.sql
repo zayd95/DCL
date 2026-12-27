@@ -271,6 +271,20 @@ begin
   end loop;
 end $$;
 
+-- Journal du jour : quantités et moyens de paiement en clair
+do $$
+declare v_src text := pg_get_functiondef('public.operations_day(date,integer)'::regprocedure); r text[];
+begin
+  foreach r slice 1 in array array[
+    ['''Encaissement '' || coalesce(method::text, '''')', '''Encaissement '' || case method::text when ''especes'' then ''en espèces'' when ''orange_money'' then ''Orange Money'' when ''wave'' then ''Wave'' when ''cheque'' then ''par chèque'' when ''virement'' then ''par virement'' else coalesce(method::text, '''') end'],
+    ['qty || '' '' || unit_type || '' · lot ''', 'fr_qty(qty, unit_type::text) || '' · lot '''],
+    ['number || '' · '' || qty || '' × ''', 'number || '' · '' || fr_num(qty) || '' × ''']] loop
+    if position(r[1] in v_src) = 0 then raise exception 'operations_day : version inattendue'; end if;
+    v_src := replace(v_src, r[1], r[2]);
+  end loop;
+  execute v_src;
+end $$;
+
 -- Ventes : le contrôle reste entier, mais les montants confidentiels ne sortent pas dans un message
 alter function public.sale_quote(text, jsonb, text) rename to sale_quote_internal;
 alter function public.create_sale(text, jsonb, text, integer, boolean, text) rename to create_sale_internal;
