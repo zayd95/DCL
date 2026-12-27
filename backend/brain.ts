@@ -26,7 +26,7 @@ export function checkPeople(ops: { tool: string; args: Record<string, unknown> }
 
 // Du préféré au secours. Un modèle refusé ou en panne est mis de côté dix minutes : l'attente n'est payée qu'une fois.
 // Offre gratuite de la passerelle : seuls certains modèles sont ouverts, cinq appels par minute chacun ; à cinq, une équipe garde une réponse.
-export const models = [...(process.env.OURY_MODEL ? [process.env.OURY_MODEL] : []), 'openai/gpt-5.2', 'openai/gpt-4.1', 'mistral/mistral-large-3', 'openai/gpt-4.1-mini', 'google/gemini-2.5-flash'];
+export const models = [...(process.env.OURY_MODEL ? [process.env.OURY_MODEL] : []), 'openai/gpt-5.2', 'mistral/mistral-large-3', 'openai/gpt-4.1', 'openai/gpt-4.1-mini', 'google/gemini-2.5-flash'];
 const resting = new Map<string, number>();
 export const available = () => {
   const up = models.filter((m) => (resting.get(m) ?? 0) < Date.now());
