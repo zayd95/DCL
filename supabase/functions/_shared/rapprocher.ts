@@ -86,7 +86,8 @@ export function rapprocher(ecrit: unknown, noms: string[]): Rapproche {
   }
   // Nom coupé ou collé à l'écoute : « la gonne », « Baye Alla », « moussadiop ». Jamais tranché sur un simple air de ressemblance.
   const colle = (s: string) => son(s.replace(/\bdemo\b/g, ""));
-  const entier = colle(texte);
+  const propres = texte.split(" ").filter((w) => !GENRE.has(w));
+  const entier = colle((propres.length ? propres : [texte]).join(" "));
   const colles = entier.length < 4 ? [] : noms.map((nom) => ({ nom, sons: [nu(nom), ...mots(nom).filter((w) => !GENRE.has(w)), mots(nom).filter((w) => !GENRE.has(w)).join("")].map(colle) }));
   const pareil = colles.filter((x) => x.sons.includes(entier));
   if (pareil.length === 1) return { sur: pareil[0].nom, choix: [], approche: true };

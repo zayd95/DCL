@@ -91,10 +91,10 @@ export const PAROLE = `Le dernier message a été DIT au micro, puis transcrit p
 - Mots dans le désordre, sans verbe ou sans article : reconstitue l'ordre ("Lagon foie dix" = vends 10 foie à Lagon). Une liste de produits avec des quantités et un nom est une vente.
 - Langues mélangées, nombres compris. Wolof : benn 1, ñaar 2, ñett 3, ñeent 4, juróom 5, juróom benn 6, juróom ñaar 7, juróom ñett 8, juróom ñeent 9, fukk 10, ñaar fukk 20, fanweer 30, téeméer 100, junni 1000 ; "ak" = et. Pular : goo 1, ɗiɗi 2, tati 3, nay 4, jowi 5, jeegoo 6, jeeɗiɗi 7, jeetati 8, jeenay 9, sappo 10, noogay 20, capanɗe tati 30, teemedere ou keme 100, ujunere ou wuluure 1000 ; "e" = et. L'unité se glisse au milieu du nombre : "fukk carton ak juróom" et "sappo carton e jowi" = 15 cartons. Pular : "yeeyude" = vendre, "yeeyan" = vends à, "soodude" = acheter, "yoɓude" = payer, "gertogal" = poulet, "liɗɗi" = poisson, "teewu" = viande, "ñamaande" = dette, "no foti" = combien, "ɓeydu" = ajoute, "ittu" = enlève. Wolof : "jox" = donne, "yokk" = ajoute, "dindi" = enlève, "bor" = dette.
 - Un nombre dit deux fois différemment sans correction ("dix douze cartons"), une somme en wolof (comptée parfois par cinq francs), un nom qui peut être deux personnes : ne tranche pas.
-- N'invente jamais un chiffre : si une quantité ou un prix n'a pas été dit, laisse le champ vide. Pour une vente, appelle quand même l'outil vente tout de suite. Pour tout le reste, appelle ${PRECISER}.
+- N'invente jamais un chiffre : si une quantité ou un prix n'a pas été dit, laisse le champ vide. Pour une vente, appelle TOUJOURS l'outil vente tout de suite, même avec un doute ("dix douze cartons" : quantite vide) : sa fiche propose les réponses. Pour tout le reste, appelle ${PRECISER} si tu as des réponses probables précises à proposer ; s'il manque un chiffre jamais dit, demande-le simplement en une phrase.
 - Dans mots, mets le produit tel qu'il a été dit. Dans client, mets le nom ENTIER tel qu'il a été dit, prénom et nom, si aucun code ne l'a remplacé. Dans ta réponse, utilise le client trouvé par l'outil, pas le nom mal entendu.
 - Si la phrase n'a pas de sens même ainsi, dis ce que tu as entendu et demande de redire seulement la partie perdue. Si elle semble finir en suspens, traite ce qui est clair.
-- Ta réponse sera lue à voix haute : deux phrases courtes au plus, sans liste ni gras, sauf si la personne demande le détail.`;
+- Ta réponse sera lue à voix haute : deux phrases courtes au plus, sans liste ni gras, sauf si la personne demande le détail. Dates comme on parle ("le 11 janvier"), montants arrondis si le détail n'est pas demandé.`;
 
 type Schema = Record<string, unknown>;
 const lower = (v: unknown): unknown => Array.isArray(v) ? v.map(lower) : v && typeof v === 'object'
@@ -271,7 +271,7 @@ export async function converse(o: {
     const precision = calls.find((c) => c.name === PRECISER);
     if (precision) {
       const { question, choix } = o.names.unmaskData(precision.input) as { question?: string; choix?: string[] };
-      const liste = [...new Set((Array.isArray(choix) ? choix : []).map((x) => String(x).trim().slice(0, 120)).filter(Boolean))].slice(0, 4);
+      const liste = [...new Set((Array.isArray(choix) ? choix : []).map((x) => String(x).trim().slice(0, 120)).filter((x) => x && !/^autre/i.test(x)))].slice(0, 4);
       if (said) o.emit({ type: 'reset' });
       return demander(String(question ?? 'Tu veux dire quoi ?').slice(0, 300), liste);
     }
@@ -315,7 +315,10 @@ export async function converse(o: {
     const results = await Promise.all(calls.map(async (c) => {
       let value: unknown;
       if (WRITE_TOOL_NAMES.has(c.name)) value = { erreur: problems.length ? 'Non proposé, à corriger : ' + problems.join(' | ') : 'Pas encore proposé : lis d’abord le résultat de tes lectures, puis rappelle cet outil si tout est bon.' };
-      else try { value = compact(c.name === 'conteneurs' ? await readContainers(o.db, c.input.numero) : c.name === 'caisse' ? await readCash(o.db, c.input.date) : await runReadTool(o.db, c.name, lire(c.name, c.input))); }
+      else try { const args = lire(c.name, c.input), champ = c.name === 'clients' ? 'recherche' : 'client';
+        value = compact(c.name === 'conteneurs' ? await readContainers(o.db, c.input.numero) : c.name === 'caisse' ? await readCash(o.db, c.input.date) : await runReadTool(o.db, c.name, args));
+        // Nom mal écrit ou mal entendu : la réponse cite le vrai
+        if (args[champ] && args[champ] !== (o.names.unmaskData(c.input) as Record<string, unknown>)[champ]) value = { client_trouve: args[champ], resultat: value }; }
       catch (e) { value = { erreur: e instanceof Error ? e.message : String(e) }; }
       return { type: 'tool-result' as const, toolCallId: c.id, toolName: c.name, output: { type: 'json' as const, value: (o.names.maskData(value) ?? null) as never } };
     }));
