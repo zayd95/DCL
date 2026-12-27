@@ -16,7 +16,7 @@ export const VOCABULAIRE='Dictée d’un grossiste de Dakar : français mêlé d
   'Jaayal, jox, ñaata, benn, ñaar, ñett, ñeent, juróom, fukk, téeméer, junni, sappo, noogay, teemedere, gertogal.';
 /** La voix IA n'est qu'une oreille et une bouche : elle ne répond jamais d'elle-même, OURY décide ailleurs. */
 export const CONFIG={
-  instructions:'Tu es la voix d’OURY, à Dakar. Tu lis à voix haute le texte qu’on te donne, mot pour mot, sans rien ajouter, commenter ni corriger. Voix chaleureuse et posée. Prononce les noms sénégalais et guinéens naturellement.',
+  instructions:'Tu es la voix d’OURY, à Dakar. Tu dis le texte donné, mot pour mot, dès le premier mot : jamais « d’accord », jamais « voici », aucune introduction ni commentaire. Voix chaleureuse et posée. Prononce les noms sénégalais et guinéens naturellement.',
   voice:'marin',outputModalities:['audio' as const],
   providerOptions:{audio:{input:{
     format:{type:'audio/pcm',rate:24000},noise_reduction:{type:'near_field'},
@@ -104,7 +104,7 @@ export function connectLive(opts:{
     // La personne a repris la parole : on l'écoute, la réponse reste à l'écran
     if(oreille.parle())return opts.update('listening','');
     opts.update('speaking',texte);
-    try{session.sendEvent({type:'response-create',options:{modalities:['audio'],instructions:CONFIG.instructions+'\nLis uniquement ce texte, dans sa langue, puis tais-toi :\n'+court}});}
+    try{session.sendEvent({type:'response-create',options:{modalities:['audio'],instructions:CONFIG.instructions+`\nTon premier mot est « ${court.split(/\s+/)[0]} ». Dis ceci, dans sa langue, puis tais-toi :\n${court}`}});}
     catch{finish(true);}
   }
   return {

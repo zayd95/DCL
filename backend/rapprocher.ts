@@ -101,3 +101,25 @@ export function neDitQue(ecrit: string, nom: string): boolean {
   if (son(ecrit).length > 3 && siens.some((s) => !GENRE.has(s) && son(s) === son(ecrit))) return true;
   return mots(ecrit).every((w) => siens.some((s) => proche(w, s) >= 2) || GENRE.has(w));
 }
+
+/** Les produits se nomment en plusieurs langues : « twenty chicken », « gertogal », « res ». */
+const TRADUIT: Record<string, string> = Object.fromEntries(Object.entries({ poulet: "chicken ginaar guinar ganaar guerte gertogal gertogol volaille", foie: "liver heenyere hegnere res", boeuf: "beef nag nagge", cuisse: "leg legs thigh thighs",
+  aile: "wing wings", crevette: "shrimp shrimps prawn prawns sipax", queue: "tail tails", entier: "whole", fromage: "cheese", riz: "rice ceeb thieb maaro maro", lait: "milk", mouton: "lamb mutton xar mbaalu", agneau: "lamb", huile: "oil diw", sucre: "sugar", oignon: "onion onions soble" })
+  .flatMap(([fr, autres]) => autres.split(" ").map((x) => [x, fr])));
+const VAGUE = new Set("viande viandes poisson poissons fish meat yapp tew teewu liddi jen produit produits article articles marchandise truc bon bons beau beaux bien frais fraiche congele surgele gros grosse petit petite grand grande box boxes boite boites".split(" "));
+/** Le produit retenu porte-t-il les mots de la personne ? « Crevettes » n'est pas « Filet de thiof », « queue de bœuf » n'est pas « Foie de bœuf ». */
+export function estDit(dit: string, nom: string): boolean {
+  const siens = mots(nom).filter((w) => !/^\d/.test(w) && !GENRE.has(w));
+  const tous = mots(dit).filter((w) => !/^\d/.test(w) && !GENRE.has(w)).map((w) => TRADUIT[w] ?? w);
+  if (!tous.length || !siens.length) return true;
+  const precis = tous.filter((w) => !VAGUE.has(w)), voulus = precis.length ? precis : tous;
+  const est = (w: string) => siens.some((s) => proche(w, s) > 0);
+  if (est(voulus[0]) || voulus.some((w) => proche(w, siens[0]) > 0)) return true;
+  const entier = son(voulus.join(""));
+  return siens.some((s) => son(s).length > 2 && ecart(son(s), entier) <= (entier.length > 4 ? 1 : 0));
+}
+/** Ce seul mot désigne-t-il ce produit ? « carton » ou « viande » n'en désignent aucun. */
+export const nomme = (mot: string, nom: string): boolean => {
+  const w = TRADUIT[plat(mot)] ?? plat(mot);
+  return w.length > 2 && !OUTILS.has(w) && !GENRE.has(w) && !VAGUE.has(w) && mots(nom).some((s) => !/^\d/.test(s) && !GENRE.has(s) && proche(w, s) > 0);
+};

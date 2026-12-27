@@ -282,7 +282,7 @@ export async function converse(o: {
     // Uniquement des ventes : une fiche par client. Stock, prix et crédit y sont lus en direct, une lecture de plus n'apporte rien.
     if (ops.length && ops.every((x) => x.tool === 'vente')) {
       const ventes = preparerVentes(ops.map((x) => x.args), (o.products ?? []) as { sku: string; name: string; unit_type: string }[], clients, o.ouverte)
-        .map((v) => o.ouverte ? gardeLignes(dernier, v, o.ouverte) : v).map((v) => o.voix ? relire(v, dernier, dits, o.ouverte) : v);
+        .map((v) => o.ouverte ? gardeLignes(dernier, v, o.ouverte) : v).map((v) => o.voix ? relire(v, dernier, dits, o.ouverte, (o.products ?? []) as { sku: string; name: string }[]) : v);
       if (ventes.length && ventes.every((v) => v.lignes.length) && !(early && ventes.some((v) => v.lignes.some((l) => !l.qte)))) {
         if (said) o.emit({ type: 'reset' });
         return montrer(ventes);

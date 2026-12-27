@@ -111,11 +111,11 @@ export const writeTools = [
       lignes: {
         type: "ARRAY", description: "Toute la commande, une ligne par produit",
         items: obj({
-          produit: { ...S, description: "Code du catalogue" },
+          produit: { ...S, description: "Code du catalogue. Jamais un autre produit à la place : si le catalogue n’a pas ce qui est demandé, laisse vide" },
           mots: { ...S, description: "Le produit tel que la personne l’a dit, ex. poulet" },
           quantite: { ...N, description: "Dans l’unité du catalogue (cartons le plus souvent). Vide si elle n’est pas dite." },
           prix_unitaire_fcfa: { ...I, description: "Seulement si la personne donne un prix" },
-        }, ["produit"]),
+        }, ["produit", "mots"]),
       },
       depot: { ...S, description: "Seulement si la personne nomme un entrepôt" },
       delai_paiement_jours: { ...I, description: "Seulement si la personne le dit" },
