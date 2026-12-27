@@ -611,6 +611,18 @@ begin
   return v_n;
 end $$;
 
+-- L'accueil demande un passage immédiat : un conteneur déchargé ou une facture payée quitte la liste tout de suite
+create or replace function public.refresh_alerts() returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_member() then raise exception 'Accès réservé à l''équipe'; end if;
+  if not pg_try_advisory_xact_lock(hashtext('engine_scan')) then return false; end if;
+  perform engine_scan();
+  return true;
+end $$;
+revoke execute on function public.refresh_alerts() from public, anon;
+grant execute on function public.refresh_alerts() to authenticated;
+
 -- Chambres : le remplissage est désormais un sujet suivi ; restent les fins de location
 create or replace function public.engine_scan_rooms() returns integer
 language plpgsql security definer set search_path = public as $$
