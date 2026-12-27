@@ -3,11 +3,34 @@ import { key } from './boot';
 import { dire } from './voix';
 /** Micro d'essai : la phrase inventée est jouée dans le vrai chemin de la voix (oreille, conversation, fiche, réponse lue). */
 export function brancher() {
-  const send = WebSocket.prototype.send;
-  WebSocket.prototype.send = function (d) { if (typeof d === 'string' && d.startsWith('{"type":"session-update"')) { const o = JSON.parse(d); o.auth = key; d = JSON.stringify(o); } return send.call(this, d); };
   const journal = (window.essaiJournal = []); const t0 = Date.now(); const noter = (x) => { journal.push(Math.round((Date.now() - t0) / 100) / 10 + ' ' + x); parent.document?.getElementById('j') && (parent.document.getElementById('j').textContent = journal.slice(-45).join('\n')); };
   window.addEventListener('error', (e) => noter('ERREUR ' + e.message)); window.addEventListener('unhandledrejection', (e) => noter('REJET ' + e.reason?.message)); const ce = console.error; console.error = (...a) => { noter('console ' + a.map((x) => x?.message ?? x).join(' ').slice(0, 200)); ce(...a); };
-  const WS = window.WebSocket; window.WebSocket = class extends WS { constructor(...a) { super(...a); noter('ws ' + a[0]); this.addEventListener('open', () => noter('ouvert')); this.addEventListener('close', (e) => noter('fermé ' + e.code + ' ' + e.reason)); this.addEventListener('error', () => noter('ws erreur')); this.addEventListener('message', (m) => { try { const e = JSON.parse(m.data); if (!/delta|custom/.test(e.type)) noter(e.type + (e.transcript ? ' «' + e.transcript + '»' : '') + (e.message ? ' ' + e.message : '')); } catch { noter('message ?'); } }); } };
+  const WS = window.WebSocket;
+  class Tunnel extends EventTarget {
+    readyState = 0; bufferedAmount = 0; binaryType = 'blob'; url; id = crypto.randomUUID(); file = []; ctl = new AbortController(); rangs = Promise.resolve();
+    constructor(u) { super(); this.url = u; noter('direct'); setTimeout(() => { this.readyState = 1; this.dire('open', new Event('open')); }, 0); }
+    dire(n, e) { this['on' + n]?.(e); this.dispatchEvent(e); }
+    poste(b) { return fetch('/api/voix-tunnel', { method: 'POST', signal: this.ctl.signal, headers: { 'content-type': 'application/json', 'x-essai': key }, body: JSON.stringify({ id: this.id, ...b }) }); }
+    send(d) {
+      const o = JSON.parse(d);
+      if (o.type === 'session-update') { void this.lire(o.config); return; }
+      if (o.type !== 'input-audio-append') noter('> ' + o.type);
+      this.file.push(d); this.minuteur ??= setInterval(() => this.vider(), 120);
+    }
+    vider() { if (!this.pret || !this.file.length) return; const envois = this.file.splice(0); this.rangs = this.rangs.then(async () => { for (let i = 0; i < 6; i++) { const r = await this.poste({ envois }).catch(() => null); if (r?.ok) return; noter('renvoi ' + r?.status); await new Promise((x) => setTimeout(x, 60)); } }); }
+    async lire(config) {
+      try {
+        const r = await this.poste({ config }); const l = r.body.pipeThrough(new TextDecoderStream()).getReader(); let b = '';
+        for (;;) { const c = await l.read(); if (c.done) break; b += c.value; for (let i; (i = b.indexOf('\n')) >= 0;) { const data = b.slice(0, i); b = b.slice(i + 1); this.pret = true;
+          try { const e = JSON.parse(data); if (!/delta|custom|content-part|item-/.test(e.type)) noter(e.type + (e.transcript ? ' «' + e.transcript + '»' : '') + (e.message ? ' ' + e.message : '')); } catch { /* rien */ }
+          this.dire('message', new MessageEvent('message', { data })); } }
+      } catch (e) { noter('tunnel ' + e.message); }
+      this.close();
+    }
+    close() { if (this.readyState === 3) return; this.readyState = 3; clearInterval(this.minuteur); this.ctl.abort(); noter('fermé'); this.dire('close', new CloseEvent('close', { code: 1000 })); }
+  }
+  Object.assign(Tunnel, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 }); Object.assign(Tunnel.prototype, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
+  window.WebSocket = new Proxy(WS, { construct: (C, a) => (String(a[0]).includes('/api/oury') ? new Tunnel(a[0]) : String(a[0]).includes('essai.invalid') ? new C('wss://essai.invalid') : new C(...a)) });
   let ctx, sortie;
   const micro = () => { ctx ??= new AudioContext({ sampleRate: 24000 }); void ctx.resume(); if (!sortie) { sortie = ctx.createMediaStreamDestination(); const g = ctx.createGain(); g.gain.value = 0.0005; const o = ctx.createOscillator(); o.connect(g).connect(sortie); o.start(); } return sortie.stream.clone(); };
   Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => micro(), enumerateDevices: async () => [], addEventListener() {}, removeEventListener() {} } });
