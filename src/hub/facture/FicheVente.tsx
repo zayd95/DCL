@@ -120,7 +120,8 @@ export function FicheVente({ vente: v, profile, locked, onChange, onDone, onCanc
           const edition = l.sku && (open === i || !(l.qte > 0) || (r && r.price == null));
           return (
             <li key={`${l.sku}-${i}`}>
-              {!l.sku ? (
+              {!l.sku && !v.client ? <p className="ligne"><span><b>{l.dit ? `« ${l.dit} »` : 'Produit'}</b><small>{l.qte ? `${qty(l.qte)}, ` : ''}à préciser après le client</small></span></p>
+              : !l.sku ? (
                 <div className="choix">
                   <p><b>{l.qte ? `${qty(l.qte)} × ` : ''}{l.dit ? `« ${l.dit} »` : 'Produit'} : lequel ?</b></p>
                   {l.choix?.map((a) => <button type="button" key={a.sku} disabled={locked || busy} onClick={() => produit(i, a)}>{a.nom}</button>)}

@@ -243,7 +243,7 @@ export async function converse(o: {
     if (calls.some((c) => c.name === HANDOFF)) return o.emit({ type: 'handoff' });
 
     const writes = calls.filter((c) => WRITE_TOOL_NAMES.has(c.name));
-    const ops = writes.map((c) => ({ tool: c.name, args: o.names.unmaskData(c.input) as Record<string, unknown> }));
+    const ops = writes.map((c) => ({ tool: c.name, args: { ...(o.names.unmaskData(c.input) as Record<string, unknown>), ...(c.name === 'vente' && typeof c.input.client === 'string' ? { client: o.names.ecrit(c.input.client) } : {}) } }));
     const early = writes.length > 0 && calls.length > writes.length; // lecture et écriture mêlées : lire d'abord
     // Uniquement des ventes : une fiche par client. Stock, prix et crédit y sont lus en direct, une lecture de plus n'apporte rien.
     if (ops.length && ops.every((x) => x.tool === 'vente')) {
