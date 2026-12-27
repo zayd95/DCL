@@ -33,6 +33,27 @@ export const DITS = [
   ['Transfère vingt poulets de Foire, non, d’Almadies à Foire.', { opOuChoix: true }],
   ['C’est quoi qui va périmer là bientôt bientôt ?', { t: /thiof/i }],
 ];
+/** Deuxième lot, écrit après les corrections : jamais utilisé pour régler quoi que ce soit. */
+export const AUTRES = [
+  ['Mets-moi, mets-moi là, hachée, huit, huit cartons, pour Bayal supermarché là.', vente('Bayal', [['Viande', 8]])],
+  ['Pour Moussa euh trente emmental, pardon, vingt emmental, et dix, dix hachés.', vente('Moussa', [['Emmental', 20], ['Viande', 10]])],
+  ['Foix cinq, poulets six, tchoff sept, boucherie Niaye.', vente('Ndiaye', [['Foie', 5], ['Cuisse', 6], ['Filet', 7]])],
+  ['Give Lagon twenty chicken, euh wait, twenty five chicken and three thiof.', vente('Lagon', [['Cuisse', 25], ['Filet', 3]])],
+  ['Joxal Moussa juróom ñaar carton foie, wave la fey.', vente('Moussa', [['Foie', 7]], { paye: -1 })],
+  ['Yeeyan Bayal capanɗe tati carton gertogal e jeegoo carton foie.', vente('Bayal', [['Cuisse', 30], ['Foie', 6]])],
+  ['Il veut combien déjà, le Lagon, ah oui, douze foie, à vingt-sept mille le carton.', vente('Lagon', [['Foie', 12, 27000]])],
+  ['Quarante, non quatorze poulets, quatorze, pour la boucherie.', vente('Ndiaye', [['Cuisse', 14]])],
+  ['Vends six ou sept foie à Moussa.', vente('Moussa', [['Foie', [6, 7]]])],
+  ['Dix foie pour Babakar. >> euh attends, attends, le prix c’est vingt-quatre mille cinq cents.', vente('Babacar', [['Foie', 10, 24500]])],
+  ['Neuf thiof Lagon. >> ñett rek.', vente('Lagon', [['Filet', 3]])],
+  ['Qui qui me doit, me doit beaucoup là ?', { t: /Lagon/ }],
+  ['Ana poulet yi, ñaata moo dess ?', { t: /250|\d+ ?cartons/ }],
+  ['Combien j’ai, j’ai vendu euh aujourd’hui ?', { t: /11.?300.?000|vent/i }],
+  ['Encaisse Bayal deux cent, deux cent cinquante mille espèces.', { op: 'encaissement_client', a: { montant_fcfa: 250000 } }],
+  ['Le client là, il a donné cent mille.', { opOuChoix: true }],
+  ['Moussa yobbii teemedere wuluure.', { opOuChoix: true }],
+  ['Jette, enfin, cinq cartons foie sont abîmés, enlève.', { opOuChoix: true }],
+];
 const juger = (a, r) => {
   if (a.lignes) {
     const v = r.ventes?.at(-1); if (!v || r.ventes.length !== 1) return 'pas une vente unique';
@@ -53,10 +74,10 @@ const juger = (a, r) => {
 };
 export async function run() {
   const root = document.getElementById('root'); root.innerHTML = '<pre id="out" aria-label="resultat" style="white-space:pre-wrap;font:12px monospace"></pre>'; const out = document.getElementById('out');
-  const q = new URLSearchParams(location.search); if (q.get('m')) models.splice(0, 9, ...q.get('m').split(','));
-  const n = q.get('n')?.split(',').map((x) => Number(x) - 1) ?? DITS.map((_, i) => i); const voix = q.get('sans') !== '1'; const res = []; let at = 0;
+  const q = new URLSearchParams(location.search); const LOT = q.get('lot') === '2' ? AUTRES : DITS; if (q.get('m')) models.splice(0, 9, ...q.get('m').split(','));
+  const n = q.get('n')?.split(',').map((x) => Number(x) - 1) ?? LOT.map((_, i) => i); const voix = q.get('sans') !== '1'; const res = []; let at = 0;
   const travail = async () => { while (at < n.length) {
-    const i = n[at++], [dit, attendu] = DITS[i]; const turns = []; let ouverte, r, uses = []; const t0 = performance.now();
+    const i = n[at++], [dit, attendu] = LOT[i]; const turns = []; let ouverte, r, uses = []; const t0 = performance.now();
     for (const text of dit.split(' >> ')) {
       r = { said: '' }; turns.push({ role: 'user', text });
       await answer(turns, (e) => { if (e.type === 'text') r.said += e.value; else if (e.type === 'reset') r.said = ''; else if (e.type === 'ventes') { r.ventes = e.ventes; r.said = ''; r.voix = e.voix; ouverte = e.ventes.length === 1 ? e.ventes[0] : undefined; } else if (e.type === 'choix') r.choix = [e.question, ...e.choix]; else if (e.type === 'action') r.action = e.summary; else if (e.type === 'error' || e.type === 'handoff') r.fin = e.type; },
