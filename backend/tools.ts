@@ -497,13 +497,15 @@ export async function checkOps(db: SupabaseClient, ops: { tool: string; args: Ar
     }
     // Une vente impossible se dit avant, pas après avoir touché Confirmer
     if (o.tool === "sortie_vente" && !problems.length && o.args.client) {
-      const { data: q, error } = await db.rpc("sale_quote", stripUndefined({ p_client: o.args.client, p_depot: o.args.depot,
-        p_lines: [{ product: o.args.produit, qty: o.args.quantite, price: o.args.prix_unitaire_fcfa ?? "" }] }));
-      if (error || !q) continue;
+      // Contrôle muet ou en panne : la base refusera de toute façon une vente interdite
+      const quote = async () => (await db.rpc("sale_quote", stripUndefined({ p_client: o.args.client, p_depot: o.args.depot,
+        p_lines: [{ product: o.args.produit, qty: o.args.quantite, price: o.args.prix_unitaire_fcfa ?? "" }] }))).data as Args | null;
+      const q = await quote().catch(() => null);
+      if (!q) continue;
       const line = (q.lines ?? [])[0];
       if (line && Number(line.available) < Number(line.qty)) problems.push(`${n}stock insuffisant pour ${line.product} : ${qty(line.available)} disponible(s), ${qty(line.qty)} demandé(s). Dis-le et propose la quantité possible.`);
       else if (line && line.price == null) problems.push(`${n}aucun prix habituel pour ${line.product} : demande le prix.`);
-      else if (!o.args.forcer_credit && !q.ok) {
+      else if (!o.args.forcer_credit && q.ok === false) {
         const why = [q.over_limit ? `cette vente dépasse la limite de crédit du client (doit ${fcfa(q.balance ?? 0)}, limite ${fcfa(q.credit_limit ?? 0)}, vente ${fcfa(q.total)})` : "", ...(line?.warnings ?? [])].filter(Boolean).join(" ; ");
         problems.push(`${n}vente bloquée : ${why}. Explique-le en une phrase et donne ton avis. Si la personne confirme ensuite qu’elle veut quand même, rappelle l’outil avec forcer_credit.`);
       }

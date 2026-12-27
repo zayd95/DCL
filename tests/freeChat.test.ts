@@ -59,7 +59,7 @@ test('totaux calculés par le code, téléphones retirés', () => {
 
 type Part = Record<string, unknown>;
 const call = (toolName: string, input: Part) => ({ type: 'tool-call', toolCallId: toolName, toolName, input });
-async function play(steps: Part[][], turns = [{ role: 'user' as const, text: 'Mor me doit combien ?' }]) {
+async function play(steps: Part[][], turns = [{ role: 'user' as const, text: 'Mor me doit combien ?' }], quote?: unknown) {
   const sent: any[] = [], inserted: any[] = [], events: Event[] = [];
   const rows: Record<string, unknown[]> = {
     v_receivables: [{ client_name: 'Dibiterie Chez Mor', balance_xof: 185000 }], products: [{ sku: 'BUF', name: 'Viande de buffle' }],
@@ -71,7 +71,7 @@ async function play(steps: Part[][], turns = [{ role: 'user' as const, text: 'Mo
   } });
   let i = 0;
   await converse({
-    db: { from: query, rpc: () => query('') } as any, userId: 'u', turns, names: n(), clients, system: 's', emit: (e) => events.push(e), signal: new AbortController().signal,
+    db: { from: query, rpc: () => quote ? Promise.resolve({ data: quote, error: null }) : query('') } as any, userId: 'u', turns, names: n(), clients, system: 's', emit: (e) => events.push(e), signal: new AbortController().signal,
     stream: ((o: any) => { sent.push(JSON.stringify(o.messages)); const parts = steps[i++] ?? []; return { fullStream: (async function* () { yield* parts; })() }; }) as any,
   });
   return { sent, inserted, events };
@@ -91,6 +91,14 @@ test('une vente crée seulement une proposition à confirmer', async () => {
   assert.deepEqual(r.inserted.map((x) => [x.table, x.v.tool, x.v.args.client]), [['assistant_actions', 'sortie_vente', 'Dibiterie Chez Mor']]);
   assert.ok(r.events.some((e) => e.type === 'action'));
   assert.equal(r.sent.length, 1);
+});
+test('vente impossible : dite avant Confirmer ; dérogation demandée : proposée', async () => {
+  const sale = (more = {}) => [[call('sortie_vente', { produit: 'BUF', quantite: 50, client: 'CLT1', ...more })], [{ type: 'text-delta', text: 'Pas possible.' }]];
+  const short = await play(sale(), undefined, { ok: false, over_limit: false, total: 1, lines: [{ product: 'Buffle', available: 8, qty: 50, price: 100, warnings: [] }] });
+  assert.equal(short.inserted.length, 0); assert.match(short.sent[1], /8 disponible/);
+  const credit = { ok: false, over_limit: true, balance: 10, credit_limit: 20, total: 50, lines: [{ product: 'Buffle', available: 80, qty: 50, price: 100, warnings: [] }] };
+  const over = await play(sale(), undefined, credit); assert.equal(over.inserted.length, 0); assert.match(over.sent[1], /limite de crédit/);
+  assert.equal((await play(sale({ forcer_credit: true }), undefined, credit)).inserted.length, 1);
 });
 test('produit inventé : refusé et renvoyé au modèle ; lecture + écriture : lecture d’abord', async () => {
   const bad = await play([[call('sortie_vente', { produit: 'ZZZ', quantite: 5, client: 'CLT1' })], [{ type: 'text-delta', text: 'Quel produit ?' }]]);
