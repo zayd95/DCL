@@ -8,7 +8,11 @@ const OUTILS = new Set("le la les l un une de du des d a au aux et en the demo c
 /** Sorte d'enseigne : aide à départager, ne désigne personne à elle seule. */
 const GENRE = new Set(("restaurant resto boutique dibiterie boucherie alimentation superette supermarche marche hotel glacier poissonnerie " +
   "traders trading groupe societe entreprise magasin commerce grossiste depot client cliente carton cartons kg kilo kilos sac sacs caisse caisses piece pieces").split(" "));
-const mots = (s: string) => { const t = plat(s).replace(/\bresto\b/g, "restaurant").replace(/\bsuper marche\b/g, "supermarche").split(" ").filter(Boolean); const utiles = t.filter((w) => !OUTILS.has(w)); return utiles.length ? utiles : t; };
+const ABREGE: [RegExp, string][] = [[/\bresto\b/g, "restaurant"], [/\bboutik\b/g, "boutique"], [/\bdibi\b/g, "dibiterie"], [/\bsuper ?mark?et\b|\bsuper marche\b/g, "supermarche"], [/\bctns?\b/g, "carton"]];
+const mots = (s: string) => {
+  const t = ABREGE.reduce((x, [de, vers]) => x.replace(de, vers), plat(s)).split(" ").filter(Boolean), utiles = t.filter((w) => !OUTILS.has(w));
+  return utiles.length ? utiles : t;
+};
 /** Lettres doublées et pluriel : « lagoon » et « lagon », « foies » et « foie ». */
 const souple = (w: string) => { const x = w.replace(/(.)\1+/g, "$1"); return x.length > 3 ? x.replace(/[sx]$/, "") : x; };
 
