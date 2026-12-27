@@ -23,6 +23,9 @@ function logo() { // un logo inventé, dessiné ici, donné au vrai bouton « Aj
   g.fillStyle = '#c2410c'; g.beginPath(); g.arc(450, 280, 190, 0, 7); g.fill(); g.fillStyle = '#0f766e'; g.fillRect(200, 520, 500, 70);
   c.toBlob((b) => { const i = document.querySelector<HTMLInputElement>('input[type=file]')!, d = new DataTransfer(); d.items.add(new File([b!], 'logo.png', { type: 'image/png' })); i.files = d.files; i.dispatchEvent(new Event('change', { bubbles: true })); });
 }
+// Applique à l'écran les règles d'impression, pour les regarder
+const impression = () => { document.body.style.width = '794px'; for (const f of document.styleSheets) { const v = (l: CSSRuleList) => { for (const r of l) { if (r instanceof CSSMediaRule && /print/.test(r.media.mediaText)) r.media.mediaText = 'all'; else if ('cssRules' in r) v((r as CSSMediaRule).cssRules); } }; try { v(f.cssRules); } catch { /* autre origine */ } } };
+document.addEventListener('keydown', (e) => { if (e.key === 'F2') impression(); });
 function Page() {
   const [n, setN] = useState(0), [v, setV] = useState('chat'), [msg, setMsg] = useState('');
   return <div className="hub-shell bg-surface-page min-h-dvh p-4 space-y-4">
