@@ -5,8 +5,8 @@ export const appel = async (b) => { const r = await fetch('/api/voix-essai', { m
 const sons = new Map();
 export async function dire(texte, ton = 'Homme d’affaires de Dakar au téléphone, accent sénégalais, débit naturel.', voix = 'cedar') {
   const cle = voix + ton + texte; if (sons.has(cle)) return sons.get(cle);
-  const r = await appel({ son: true, config: { voice: voix, outputModalities: ['audio'], instructions: 'Tu es un comédien de doublage. Tu lis à voix haute le texte donné, mot pour mot, sans rien ajouter, corriger ni commenter. Garde les répétitions, les hésitations et les fautes. « … » est un silence de deux secondes. ' + ton, turnDetection: { type: 'disabled' } },
-    etapes: [{ attendre: 'session-updated', ms: 6000 }, { envoi: { type: 'response-create', options: { instructions: 'Lis exactement, mot pour mot, avec les hésitations et les répétitions : « ' + texte + ' ». ' + ton } } }, { attendre: 'response-done', ms: 40000 }] });
+  const r = await appel({ son: true, config: { voice: voix, outputModalities: ['audio'], instructions: 'Moteur de synthèse vocale. Tu prononces uniquement le SCRIPT reçu, dès le premier mot, sans introduction ni commentaire, sans corriger les répétitions, hésitations ou fautes. ' + ton, turnDetection: { type: 'disabled' } },
+    etapes: [{ attendre: 'session-updated', ms: 6000 }, { envoi: { type: 'response-create', options: { instructions: 'Prononce uniquement ce SCRIPT, tel quel, puis tais-toi. ' + ton + '\nSCRIPT : ' + texte } } }, { attendre: 'response-done', ms: 40000 }] });
   const dit = r.journal?.filter((e) => e.type === 'audio-transcript-done').map((e) => e.transcript).join(' ');
   const x = { son: r.son, dit, secondes: r.son ? r.son.length * 0.75 / 48000 : 0, erreur: r.erreur ?? (r.son ? undefined : JSON.stringify(r).slice(0, 600)) };
   if (r.son) sons.set(cle, x); return x;

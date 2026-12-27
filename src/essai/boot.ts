@@ -78,7 +78,7 @@ export const relay = (log = () => {}) => (o) => ({
   fullStream: (async function* () {
     const res = await real('/api/modele', { method: 'POST', signal: o.abortSignal, headers: { 'content-type': 'application/json', 'x-essai': key }, body: JSON.stringify({
       model: o.model, system: o.system, messages: o.messages, toolChoice: o.toolChoice, providerOptions: o.providerOptions,
-      tools: Object.fromEntries(Object.entries(tools).map(([n, t]) => [n, { description: t.description, schema: t.inputSchema.jsonSchema }])) }) });
+      tools: Object.fromEntries(Object.entries(o.tools ?? tools).map(([n, t]) => [n, { description: t.description, schema: t.inputSchema.jsonSchema }])) }) });
     if (!res.ok) throw new Error('relais ' + res.status);
     const r = res.body.pipeThrough(new TextDecoderStream()).getReader(); let buf = '';
     for (;;) { const c = await r.read(); if (c.done) return; buf += c.value;
@@ -87,18 +87,18 @@ export const relay = (log = () => {}) => (o) => ({
         else if (p.type === 'usage') log({ model: o.model, usage: p.usage }); else yield p; } }
   })(),
 });
-export async function answer(turns, emit, signal, log, ouverte) {
+export async function answer(turns, emit, signal, log, ouverte, voix = false) {
   const s = await client();
   const [c, p, f] = await Promise.all([s.from('clients').select('name'), s.from('products').select('sku,name,unit_type,default_price_xof').eq('active', true), s.from('app_settings').select('value').eq('key', 'company_name').maybeSingle()]);
   const clients = c.data.map((x) => x.name);
-  return converse({ ouverte, db: s, userId: WHO, turns, emit, clients, products: p.data, names: names(clients, p.data.map((x) => x.name), []), signal, stream: relay(log),
+  return converse({ ouverte, voix, db: s, userId: WHO, turns, emit, clients, products: p.data, names: names(clients, p.data.map((x) => x.name), []), signal, stream: relay(log),
     system: instructions({ company: f.data?.value, role: 'Super Admin', language: 'Français', detailed: false, products: p.data }) });
 }
 async function chat(body) {
   const enc = new TextEncoder();
   return new Response(new ReadableStream({ async start(c) {
     const emit = (e) => c.enqueue(enc.encode(JSON.stringify(e) + '\n')); emit({ type: 'start' });
-    try { await answer(body.turns, emit, AbortSignal.timeout(40000), undefined, body.vente); } catch { emit({ type: 'error' }); }
+    try { await answer(body.turns, emit, AbortSignal.timeout(40000), undefined, body.vente, body.voix); } catch { emit({ type: 'error' }); }
     c.close();
   } }), { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
 }

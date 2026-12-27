@@ -13,5 +13,7 @@ void import('./essai/boot').then(async (b) => {
   if (new URLSearchParams(location.search).has('voix')) return (await import('./essai/voix')).run();
   await b.ready();
   if (new URLSearchParams(location.search).has('phrases')) return (await import('./essai/phrases')).run();
+  if (new URLSearchParams(location.search).has('dits')) return (await import('./essai/parole')).run();
+  if (new URLSearchParams(location.search).has('micro')) (await import('./essai/micro')).brancher();
   createRoot(document.getElementById('root')!).render(<Suspense fallback={null}><Root /></Suspense>);
 }).catch((e) => { document.getElementById('root')!.textContent = 'Essai : ' + e.message; });
