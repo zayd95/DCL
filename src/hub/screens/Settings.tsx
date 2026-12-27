@@ -7,6 +7,7 @@ import type { SettingsPanel } from '../nav';
 import { cx } from '../cx';
 import { NotificationSettings } from './Notifications';
 import { RoomForm, RoomSheet, useRooms, type Room } from './Rooms';
+import { setFullView, useFullView } from '../prefs';
 
 type Panel = SettingsPanel | 'company' | null;
 type Edit = { kind: 'depot' | 'product' | 'client' | 'room'; id?: string } | null;
@@ -96,13 +97,34 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
   const [company, setCompany] = useState<Record<string, string>>({});
   const [me, setMe] = useState({ name: profile.full_name ?? '', phone: profile.phone ?? '' });
   const [demoInstalled, setDemoInstalled] = useState(false);
+  const full = useFullView();
+  const [errors, setErrors] = useState<{ id: number; at: string; place: string; message: string }[] | null>(null);
+  const [lastBackup, setLastBackup] = useState<string | null>(null);
+  useEffect(() => {
+    if (panel !== 'suivi') return;
+    supabase.from('app_errors').select('id,at,place,message').order('at', { ascending: false }).limit(10).then(({ data }) => setErrors(data ?? []));
+    supabase.from('app_settings').select('value').eq('key', 'last_backup_at').maybeSingle().then(({ data }) => setLastBackup(data?.value ?? null));
+  }, [panel]);
+  const downloadBackup = async () => {
+    setBusy(true); setError(null);
+    try {
+      const file = new File([JSON.stringify(await rpc('backup_snapshot', {}))], `depotek-sauvegarde-${new Date().toISOString().slice(0, 10)}.json`, { type: 'application/json' });
+      // Sur iPhone : feuille de partage (Fichiers, iCloud, WhatsApp…) ; ailleurs : téléchargement
+      if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+      else {
+        const url = URL.createObjectURL(file);
+        Object.assign(document.createElement('a'), { href: url, download: file.name }).click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+      }
+    } catch (e) { if ((e as Error).name !== 'AbortError') setError((e as Error).message); } finally { setBusy(false); }
+  };
 
   const refresh = async () => {
     const [d, p, c] = await Promise.all([
       supabase.from('depots').select('id,code,name,type,address,active').order('active', { ascending: false }).order('code'),
       supabase.from('products').select('id,sku,name,category,unit_type,unit_weight_kg,default_price_xof,min_stock,lead_time_days,active')
         .order('active', { ascending: false }).order('name'),
-      supabase.from('clients').select('id,name,phone,type,credit_limit_xof,payment_terms_days,active').order('active', { ascending: false }).order('name'),
+      supabase.from('v_clients').select('id,name,phone,type,credit_limit_xof,payment_terms_days,active').order('active', { ascending: false }).order('name'),
     ]);
     setDepots((d.data ?? []) as Depot[]);
     setProducts((p.data ?? []) as Product[]);
@@ -189,7 +211,6 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
     setBusy(true); setError(null);
     try {
       await rpc('admin_set_user', { p_user: id, p_role: patch.role ?? null, p_active: patch.active ?? null, p_depot: patch.depot ?? null });
-      if (patch.active === true) await supabase.from('tasks').update({ status: 'resolue' }).eq('dedupe_key', `compte:${id}`);
       refresh();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
@@ -210,7 +231,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
-  const pending = team.filter((t) => !t.active && (!profile.direction || t.role === 'manager'));
+  const pending = team.filter((t) => !t.active);
   const leads = team.filter((t) => t.active && (t.role === 'admin' || t.role === 'manager'));
   const mine = team.find((t) => t.id === profile.id);
   const current = edit?.id ? (edit.kind === 'depot' ? depots : edit.kind === 'product' ? products : clients).find((x) => x.id === edit.id) : undefined;
@@ -224,7 +245,8 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
     { key: 'team', icon: Access, title: 'Équipe et accès',
       sub: pending.length ? `${pending.length} compte${pending.length === 1 ? '' : 's'} à valider` : `${activeMembers} membre${activeMembers === 1 ? '' : 's'}`, show: true },
     { key: 'company', icon: Office, title: 'Entreprise (factures)', sub: company.company_name || 'À compléter', show: admin },
-    { key: 'demo', icon: Preview, title: 'Démo en direct', sub: demoInstalled ? 'Installée · relancer ou supprimer' : 'Une journée type jouée en direct', show: admin && !!onStartDemo },
+    { key: 'suivi', icon: Office, title: 'Sauvegarde et suivi', sub: 'Copie de vos données, erreurs, affichage', show: admin },
+    { key: 'demo', icon: Preview, title: 'Démo en direct', sub: demoInstalled ? 'Installée · relancer ou supprimer' : 'Une journée type jouée en direct', show: admin && !!onStartDemo && (full || demoInstalled) },
   ];
 
   return (
@@ -247,7 +269,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
         <ChevronRight size={18} className="text-text-muted" />
       </button>
       {/* Only show the shortcut to the ODS owner. ODS authorizes every inbox request independently. */}
-      {profile.active && profile.role === 'admin' && profile.id === '9a781a1e-c5cc-43ed-bbaa-a09e5bdc6628' && (
+      {full && profile.active && profile.role === 'admin' && profile.id === '9a781a1e-c5cc-43ed-bbaa-a09e5bdc6628' && (
         <a href="https://oury-diallo-sarl.habzayy.chatgpt.site/inbox"
           target="_blank" rel="noopener noreferrer"
           aria-label="Espace client ODS, ouvrir les demandes dans un nouvel onglet"
@@ -413,7 +435,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
       {/* ── Équipe ── */}
       <Sheet open={panel === 'team'} title="Équipe et accès" onClose={() => setPanel(null)}>
         <p className="flex gap-2 text-caption text-text-secondary"><Access size={16} className="text-brand shrink-0" />
-          {profile.direction ? 'Accès limité au Super Admin et au CEO. Seul le Super Admin gère les accès.' : 'Les nouveaux comptes doivent être validés par un administrateur.'}</p>
+          {profile.direction ? 'Personne n’entre sans votre accord. Un magasinier ne voit ni prix d’achat, ni marge, ni crédit client.' : 'Les nouveaux comptes doivent être validés par un administrateur.'}</p>
         {admin && pending.length > 0 && <>
           <p className="text-caption text-text-secondary px-1">À valider</p>
           {pending.map((u) => (
@@ -424,14 +446,16 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
                   <p className="text-caption text-text-muted truncate">{u.email} · {u.provider === 'google' ? 'Google' : 'email'} · demandé {ago(u.created_at)}</p></div>
               </div>
               <div className="flex gap-2">
-                {(profile.direction ? ['manager'] : ['magasinier', 'manager', 'cfo']).map((r) => (
+                {(profile.direction ? ['magasinier', 'cfo', ...(u.role === 'manager' ? ['manager'] : [])] : ['magasinier', 'manager', 'cfo']).map((r) => (
                   <button key={r} disabled={busy} onClick={() => setMember(u.id, { role: r, active: true })}
-                    className="flex-1 rounded-xl bg-brand text-white py-2 text-caption font-semibold">{profile.direction ? "Réactiver le CEO" : ROLE_LABEL[r]}</button>
+                    className="flex-1 rounded-xl bg-brand text-white py-2 text-caption font-semibold">{profile.direction && r === 'manager' ? 'CEO' : ROLE_LABEL[r]}</button>
                 ))}
               </div>
+              <p className="text-micro text-text-muted">Magasinier : reçoit, range et vend, sans voir les coûts. Finance : factures, créances, caisse.</p>
             </div>
           ))}
         </>}
+        {admin && pending.length === 0 && <p className="text-caption text-text-muted px-1">Pour ajouter quelqu’un, demandez-lui de créer son compte sur l’app : sa demande apparaîtra ici.</p>}
         <p className="text-caption text-text-secondary px-1">Membres</p>
         <Group>
           {team.filter((u) => u.active).map((u, i) => (
@@ -477,6 +501,27 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
 
       <Sheet open={panel === 'notifications'} title="Notifications" onClose={() => setPanel(null)}>
         <NotificationSettings profile={profile} onChange={onProfileChange} />
+      </Sheet>
+
+      {/* ── Sauvegarde et suivi ── */}
+      <Sheet open={panel === 'suivi'} title="Sauvegarde et suivi" onClose={() => setPanel(null)}>
+        <div className="rounded-2xl bg-surface-subtle p-4 space-y-1">
+          <p className="text-body font-semibold text-text-primary">{lastBackup ? `Sauvegarde automatique ${ago(lastBackup)}` : 'Première sauvegarde automatique demain à 7 h'}</p>
+          <p className="text-caption text-text-secondary">Toute la base est copiée chaque matin et gardée 14 jours. Gardez aussi une copie chez vous, une fois par semaine.</p>
+        </div>
+        <Button className="w-full" disabled={busy} onClick={downloadBackup}>{busy ? 'Préparation…' : 'Garder une copie maintenant'}</Button>
+        <label className="flex items-center justify-between gap-3 rounded-2xl bg-surface-subtle p-4">
+          <span><span className="block text-body text-text-primary">Affichage complet</span>
+            <span className="block text-caption text-text-secondary">Montre aussi Pilotage, commerciaux, locations, études Excel et démo.</span></span>
+          <input type="checkbox" className="w-6 h-6 accent-[var(--color-brand)]" checked={full} onChange={(e) => setFullView(e.target.checked)} />
+        </label>
+        <p className="text-caption text-text-secondary px-1">Erreurs récentes de l’app</p>
+        {errors?.length === 0 && <p className="text-caption text-text-muted px-1">Aucune.</p>}
+        {!!errors?.length && <Group>{errors.map((e, i) => (
+          <div key={e.id} className={cx('px-4 py-3', i > 0 && 'border-t border-border-default')}>
+            <p className="text-caption text-text-primary break-words">{e.message}</p><p className="text-micro text-text-muted">{e.place} · {ago(e.at)}</p>
+          </div>))}</Group>}
+        <ErrorNote error={error} />
       </Sheet>
 
       {/* ── Démo ── */}

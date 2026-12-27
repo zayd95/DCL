@@ -52,7 +52,7 @@ export const readTools = [
   },
   {
     name: "alertes",
-    description: "Alertes non lues (FEFO, réappro, impayés).",
+    description: "Ce qui attend une décision maintenant : impayés, lots à écouler ou expirés, produits à commander, conteneurs attendus, frais ou caisse à saisir, comptes à valider.",
     parameters: obj({}),
   },
   {
@@ -233,8 +233,8 @@ export async function runReadTool(db: SupabaseClient, name: string, a: Args): Pr
     case "briefing":
       return unwrap(await db.rpc("daily_briefing"));
     case "alertes":
-      return unwrap(await db.from("alerts").select("level,kind,title,body,created_at").is("read_at", null)
-        .order("created_at", { ascending: false }).limit(30));
+      return unwrap(await db.from("tasks").select("kind,severity,title,body,created_at").eq("status", "ouverte")
+        .order("severity", { ascending: false }).order("created_at", { ascending: false }).limit(25));
     case "chambres": {
       let q = db.from("v_storage_rooms").select(
         "depot_name,depot_code,room_code,room_name,kind,categories,capacity_tonnes,capacity_cartons,used_tonnes,used_cartons,fill_pct,products,status,tenant,billing,price_xof,start_date,end_date,electricity_by_tenant",
@@ -278,7 +278,7 @@ export async function runReadTool(db: SupabaseClient, name: string, a: Args): Pr
     case "fournisseurs":
       return unwrap(await db.from("suppliers").select("name,country,contact").order("name"));
     case "clients": {
-      let q = db.from("clients").select("name,phone,type,credit_limit_xof,payment_terms_days").eq("active", true);
+      let q = db.from("v_clients").select("name,phone,type,credit_limit_xof,payment_terms_days").eq("active", true);
       if (a.recherche) q = q.ilike("name", like(a.recherche));
       return unwrap(await q.order("name").limit(100));
     }

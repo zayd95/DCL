@@ -11,7 +11,7 @@ const input = z.object({
   language: z.string().max(30).default('Français'),
   detailed: z.boolean().default(false),
 }).refine((d) => d.turns.at(-1)?.role === 'user');
-type Known = { at: number; role: string; clients: string[]; reps: string[]; products: Product[] };
+type Known = { at: number; company: string; role: string; clients: string[]; reps: string[]; products: Product[] };
 const known = new Map<string, Known>();
 const usage = new Map<string, number[]>();
 
@@ -36,16 +36,17 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
     // Le jeton est vérifié par la base à chaque message ; seules les listes sont gardées deux minutes
     const cached = known.get(userId);
     const fresh = cached && Date.now() - cached.at < 120_000 ? cached : undefined;
-    const [role, clients, products, book] = await Promise.all([
+    const [role, clients, products, book, firm] = await Promise.all([
       db.rpc('direction_mode').abortSignal(AbortSignal.timeout(4000)),
       fresh ? null : db.from('clients').select('name').order('name').limit(1000),
       fresh ? null : db.from('products').select('sku,name,unit_type,default_price_xof').eq('active', true).order('name').limit(200),
       fresh ? null : db.rpc('rep_snapshot').abortSignal(AbortSignal.timeout(3000)),
+      fresh ? null : db.from('app_settings').select('value').eq('key', 'company_name').maybeSingle(),
     ]);
     if (role.error || (role.data !== 'Super Admin' && role.data !== 'CEO')) return reply(403);
     // Sans la liste des clients, les noms ne peuvent pas être protégés : on n'envoie rien
     if (!fresh && (clients?.error || products?.error || !clients?.data)) return reply(503);
-    me = fresh ?? { at: Date.now(), role: role.data, clients: clients!.data!.map((c) => c.name),
+    me = fresh ?? { at: Date.now(), company: firm?.data?.value ?? '', role: role.data, clients: clients!.data!.map((c) => c.name),
       reps: ((book?.data?.accounts ?? []) as { name?: string }[]).flatMap((a) => (a.name ? [a.name] : [])), products: (products!.data ?? []) as Product[] };
     if (known.size > 50) known.clear();
     known.set(userId, me);
@@ -68,7 +69,7 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
       db, userId, emit, turns: data.data.turns,
       names: names(me.clients, me.products.map((p) => p.name), me.reps),
       clients: me.clients,
-      system: instructions({ role: me.role, language: data.data.language, detailed: data.data.detailed, products: me.products }),
+      system: instructions({ company: me.company, role: me.role, language: data.data.language, detailed: data.data.detailed, products: me.products }),
       signal: AbortSignal.any([abort.signal, AbortSignal.timeout(40_000)]),
     });
   } catch (e) {

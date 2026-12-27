@@ -81,7 +81,8 @@ export function CashDesk() {
               }} />
             </label>
             <output aria-live="polite">{difference === null ? 'Écart non calculé' : difference === 0 ? 'Aucun écart' : `Écart : ${difference > 0 ? '+' : '−'}${fcfa(Math.abs(difference))}`}</output>
-            <p>Saisis les recettes de la journée, hors fonds de caisse. Contrôle non enregistré. Les versements ne sont pas rattachés à une caisse par dépôt.</p>
+            <button className="office-primary" onClick={() => openOp('caisse', { day })}>Clôturer cette journée <ArrowUpRight size={16} /></button>
+            <p>Saisis les recettes de la journée, hors fonds de caisse. Les versements ne sont pas rattachés à une caisse par dépôt.</p>
           </section>
         </div>
         <section className="office-panel office-ledger">

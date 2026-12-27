@@ -5,6 +5,7 @@ import { canSeeFinance, type Profile } from '../supabase';
 import { Pilot } from '../pilot/Pilot';
 import { Assistant } from './Assistant';
 import { Inbox } from './Inbox';
+import { useFullView } from '../prefs';
 import './today.css';
 
 export type Layer = 'main' | 'inbox' | 'pilot';
@@ -18,6 +19,7 @@ export function Home({
   count,
   onCount,
   onOpenSettings,
+  focus,
   children,
 }: {
   profile: Profile;
@@ -28,9 +30,11 @@ export function Home({
   count: number;
   onCount: (n: number) => void;
   onOpenSettings: () => void;
+  focus?: { id?: string; n: number };
   children: React.ReactNode;
 }) {
   const finance = canSeeFinance(profile.role);
+  const full = useFullView();
   const main = layer === 'main';
   const [direct, setDirect] = React.useState(() => new URLSearchParams(location.search).has('oury'));
   const tasks = layer === 'inbox' || (layer === 'pilot' && !finance);
@@ -55,7 +59,7 @@ export function Home({
           <button className="oury-tasks" onClick={() => show('inbox')}>
             À traiter{count > 0 && <span>{count > 99 ? '99+' : count}</span>}
           </button>
-        ) : tasks && finance ? (
+        ) : tasks && finance && full ? (
           <button className="oury-tasks" onClick={() => show('pilot')}>
             Pilotage
           </button>
@@ -73,7 +77,7 @@ export function Home({
         {children}
       </div>
       <div hidden={!tasks} className="workspace-pane">
-        <Inbox visible={tasks} closed={main} profile={profile} onCount={onCount} />
+        <Inbox focus={focus} visible={tasks} closed={main} profile={profile} onCount={onCount} />
       </div>
       {layer === 'pilot' && finance && (
         <div className="workspace-pane">

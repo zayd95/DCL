@@ -42,6 +42,7 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
   const [quote, setQuote] = useState<Quote | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -61,8 +62,8 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
     window.clearTimeout(timer.current);
     if (!payload.length) { setQuote(null); return; }
     timer.current = window.setTimeout(async () => {
-      try { setQuote(await rpc<Quote>('sale_quote', { p_client: client || null, p_lines: payload, p_depot: depot || null })); }
-      catch { /* aperçu indisponible */ }
+      try { setQuote(await rpc<Quote>('sale_quote', { p_client: client || null, p_lines: payload, p_depot: depot || null })); setPreview(null); }
+      catch { setQuote(null); setPreview('Contrôle du stock et du prix indisponible. Vérifiez votre réseau ; la facture reste contrôlée à l’enregistrement.'); }
     }, 350);
     return () => window.clearTimeout(timer.current);
   }, [payload, client, depot]);
@@ -159,6 +160,7 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
           <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> Dérogation manager (sera signalée)
         </label>
       )}
+      {preview && <p className="text-caption text-status-warning" role="status">{preview}</p>}
       <ErrorNote error={error} />
       <Button className="w-full" disabled={busy || !client || !payload.length || !!short || (blocked && !force)} onClick={submit}>
         {busy ? '…' : quote?.total ? `Créer la facture · ${fcfa(quote.total)}` : 'Créer la facture'}

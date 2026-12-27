@@ -7,7 +7,7 @@ import { cx } from '../cx';
 import { useRooms } from './Rooms';
 import { claim, gaps, num, validContainer, type ContainerRow } from '../brain/container';
 
-type Product = { sku: string; name: string; unit_type: string; unit_weight_kg: number | null };
+type Product = { sku: string; name: string; category: string; unit_type: string; unit_weight_kg: number | null };
 type Plan = { sku: string; expected: string; cost: string };
 type Count = { received: string; damaged: string; lot: string; expiry: string; room: string; room2: string; qty2: string };
 const FEES = [['fret', 'Fret'], ['douane', 'Douane'], ['transit', 'Transit et port'], ['manutention', 'Manutention'], ['autre', 'Autres']] as const;
@@ -15,7 +15,7 @@ const day = (d: string) => new Date(d).toLocaleDateString('fr-FR', { day: 'numer
 const emptyHead = { id: '', number: '', supplier: '', invoice_ref: '', currency: 'USD', fx: '', eta: '' };
 
 /** Conteneur : préparé avant l'arrivée, compté au déchargement, puis chargé de ses frais. */
-export function ContainerForm({ profile, onDone }: { profile: Profile; onDone: (msg: string) => void }) {
+export function ContainerForm({ profile, initial, onDone }: { profile: Profile; initial?: string; onDone: (msg: string) => void }) {
   const [view, setView] = useState<'list' | 'plan' | 'count' | 'done'>('list');
   const [rows, setRows] = useState<ContainerRow[] | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
@@ -34,14 +34,14 @@ export function ContainerForm({ profile, onDone }: { profile: Profile; onDone: (
   const unload = profile.role !== 'cfo';
 
   const load = useCallback(async () => {
-    const { data, error: e } = await supabase.from('containers').select('*').neq('status', 'annule').order('created_at', { ascending: false }).limit(40);
+    const { data, error: e } = await supabase.from('v_containers').select('*').neq('status', 'annule').order('created_at', { ascending: false }).limit(40);
     if (e) { setError(/containers/.test(e.message) ? 'La base doit être mise à jour avant d’utiliser les conteneurs.' : e.message); setRows([]); return []; }
     setRows(data as ContainerRow[]);
     return data as ContainerRow[];
   }, []);
   useEffect(() => {
     load();
-    supabase.from('products').select('sku,name,unit_type,unit_weight_kg').eq('active', true).order('name').then(({ data }) => setProducts((data ?? []) as Product[]));
+    supabase.from('products').select('sku,name,category,unit_type,unit_weight_kg').eq('active', true).order('name').then(({ data }) => setProducts((data ?? []) as Product[]));
     supabase.from('depots').select('code,name').eq('active', true).order('code').then(({ data }) => { setDepots(data ?? []); if (data?.length === 1) setDepot(data[0].code); });
   }, [load]);
 
@@ -61,6 +61,11 @@ export function ContainerForm({ profile, onDone }: { profile: Profile; onDone: (
     setCounts(saved?.length === c.lines.length ? saved : c.lines.map((l) => ({ received: '', damaged: '', lot: l.lot ?? '', expiry: l.expiry ?? '', room: '', room2: '', qty2: '' })));
     go('count');
   };
+  // Ouvert depuis une alerte : directement sur le bon conteneur
+  useEffect(() => {
+    const c = initial && !current ? rows?.find((r) => r.id === initial) : undefined;
+    if (c) open(c);
+  }, [rows, initial]); // eslint-disable-line react-hooks/exhaustive-deps
   const count = (i: number, v: Partial<Count>) => setCounts((cur) => {
     const next = cur.map((x, j) => (j === i ? { ...x, ...v } : x));
     try { localStorage.setItem('depotek.container.' + current!.id, JSON.stringify(next)); } catch { /* reprise facultative */ }
@@ -73,6 +78,8 @@ export function ContainerForm({ profile, onDone }: { profile: Profile; onDone: (
   });
 
   const mine = rooms.filter((r) => r.depot_code === depot);
+  // Mêmes règles que la base : catégorie acceptée, chambre non louée. Rien n'échoue après le comptage.
+  const accepts = (sku: string) => { const cat = products.find((p) => p.sku === sku)?.category; return mine.filter((r) => r.status !== 'louee' && (!r.categories?.length || !cat || r.categories.includes(cat))); };
   const good = (c: Count) => num(c.received) - num(c.damaged);
   const weight = (sku: string) => products.find((p) => p.sku === sku)?.unit_weight_kg ?? 0;
   const incoming = (code: string) => (current?.lines ?? []).reduce((s, l, i) => {
@@ -148,7 +155,8 @@ export function ContainerForm({ profile, onDone }: { profile: Profile; onDone: (
       {current.lines.map((l, i) => {
         const c = counts[i]; if (!c) return null;
         const diff = c.received === '' ? 0 : num(c.received) - l.expected;
-        const opts = mine.map((r) => ({ value: r.room_code, label: `${r.room_name}${r.capacity_tonnes ? ` · ${qty(Math.max(0, Number(r.capacity_tonnes) - Number(r.used_tonnes ?? 0)))} t libres` : ''}` }));
+        const fits = accepts(l.sku);
+        const opts = fits.map((r) => ({ value: r.room_code, label: `${r.room_name}${r.capacity_tonnes ? ` · ${qty(Math.max(0, Number(r.capacity_tonnes) - Number(r.used_tonnes ?? 0)))} t libres` : ''}` }));
         return (
           <div key={i} className="space-y-3 rounded-2xl bg-surface-subtle p-4">
             <div className="flex items-center gap-3">
@@ -164,6 +172,7 @@ export function ContainerForm({ profile, onDone }: { profile: Profile; onDone: (
               <Field label="Expire le"><Input type="date" value={c.expiry} onChange={(e) => count(i, { expiry: e.target.value })} /></Field>
             </div>
             <Field label="Chambre froide"><Select options={opts} value={c.room} onChange={(e) => count(i, { room: e.target.value })} /></Field>
+            {depot && products.length > 0 && fits.length === 0 && <p className="text-caption text-status-danger">Aucune chambre n’accepte ce produit. Ajoutez sa catégorie à une chambre dans Réglages › Chambres froides.</p>}
             {c.room && <div className="grid grid-cols-2 gap-2">
               <Field label="2e chambre (facultatif)"><Select options={opts.filter((o) => o.value !== c.room)} value={c.room2} onChange={(e) => count(i, { room2: e.target.value, qty2: e.target.value ? c.qty2 : '' })} /></Field>
               {c.room2 && <Field label="Cartons dans la 2e"><Input inputMode="numeric" value={c.qty2} onChange={(e) => count(i, { qty2: e.target.value })} /></Field>}
@@ -208,7 +217,7 @@ export function ContainerForm({ profile, onDone }: { profile: Profile; onDone: (
     <button key={c.id} onClick={() => open(c)} className={cx('w-full flex items-center gap-3 py-3 text-left', i > 0 && 'border-t border-border-default')}>
       <span className="flex-1 min-w-0"><span className="block text-body font-semibold text-text-primary">{c.number}</span>
         <span className="block text-caption text-text-secondary">{c.lines.map((l) => productName(l.sku) || l.product).join(', ')}</span></span>
-      <span className="text-caption text-text-secondary">{c.status === 'recu' ? (c.fees_xof ? 'Complet' : 'Frais à saisir') : c.eta ? day(c.eta) : 'Sans date'}</span>
+      <span className="text-caption text-text-secondary">{c.status === 'recu' ? (c.fees_xof || !finance ? 'Complet' : 'Frais à saisir') : c.eta ? day(c.eta) : 'Sans date'}</span>
       <ChevronRight size={18} className="text-text-muted" />
     </button>
   );

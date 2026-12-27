@@ -8,9 +8,10 @@
 //   2. construit le briefing et l'envoie sur Telegram aux managers / CFO / admin
 //      qui ont renseigné leur telegram_chat_id
 //   3. l'enregistre comme alerte "info" (visible dans l'app)
+//   4. sauvegarde toute la base dans l'espace privé « sauvegardes »
 // Avec ?dry=1 : renvoie le texte sans rien envoyer.
 // ═════════════════════════════════════════════════════════════════════════════
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { briefingText, json } from "../_shared/format.ts";
 
 const TELEGRAM_BOT_TOKEN = Deno.env.get("TELEGRAM_BOT_TOKEN") ?? "";
@@ -24,6 +25,21 @@ async function sendTelegram(chatId: string, text: string): Promise<boolean> {
   });
   if (!res.ok) console.error("Telegram", chatId, res.status, await res.text());
   return res.ok;
+}
+
+/** Copie complète de la base, compressée, dans un espace privé. 14 jours gardés, plus le 1er de chaque mois. */
+async function saveBackup(admin: SupabaseClient) {
+  const { data, error } = await admin.rpc("backup_snapshot");
+  if (error) throw new Error(error.message);
+  const zipped = await new Response(new Blob([JSON.stringify(data)]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
+  const day = new Date().toISOString().slice(0, 10);
+  const up = await admin.storage.from("sauvegardes").upload(`${day}.json.gz`, zipped, { contentType: "application/gzip", upsert: true });
+  if (up.error) throw new Error(up.error.message);
+  await admin.from("app_settings").upsert({ key: "last_backup_at", value: new Date().toISOString(), updated_at: new Date().toISOString() });
+  const { data: files } = await admin.storage.from("sauvegardes").list("", { limit: 200, sortBy: { column: "name", order: "desc" } });
+  const old = (files ?? []).map((f) => f.name).filter((n) => /^\d{4}-\d{2}-\d{2}\.json\.gz$/.test(n) && !n.slice(8).startsWith("01")).slice(14);
+  if (old.length) await admin.storage.from("sauvegardes").remove(old);
+  return { bytes: zipped.byteLength, removed: old.length };
 }
 
 Deno.serve(async (req) => {
@@ -44,7 +60,7 @@ Deno.serve(async (req) => {
   if (dry) return json({ text, alerts_created: alerts.data });
 
   const { data: recipients } = await admin.from("profiles").select("full_name, telegram_chat_id")
-    .in("role", ["manager", "cfo", "admin"]).not("telegram_chat_id", "is", null);
+    .eq("active", true).in("role", ["manager", "cfo", "admin"]).not("telegram_chat_id", "is", null);
   let sent = 0;
   for (const r of recipients ?? []) if (await sendTelegram(r.telegram_chat_id, text)) sent++;
 
@@ -52,5 +68,6 @@ Deno.serve(async (req) => {
     level: "info", kind: "briefing", title: "Briefing du matin", body: text,
     dedupe_key: `briefing:${briefing.date}`,
   });
-  return json({ ok: true, sent, alerts_created: alerts.data });
+  const backup = await saveBackup(admin).catch((e) => ({ error: (e as Error).message }));
+  return json({ ok: true, sent, alerts_created: alerts.data, backup });
 });

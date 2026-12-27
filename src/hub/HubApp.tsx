@@ -17,6 +17,7 @@ import { Settings } from './screens/Settings';
 import './theme.css';
 import './office/office.css';
 import { CashDesk } from './office/CashDesk';
+import { Guard, reportError, watchErrors } from './report';
 
 type Tab = 'accueil' | 'stock' | 'operations' | 'creances' | 'caisse';
 const OFFICE_QUERY = '(min-width: 1024px)';
@@ -34,6 +35,9 @@ export default function HubApp() {
   }, []);
   const [layer, showLayer] = useState<Layer>('main');
   const [openTasks, setOpenTasks] = useState(0);
+  const [focus, setFocus] = useState<{ id?: string; n: number }>({ n: 0 });
+  const openInbox = (id?: string) => { setSettingsOpen(false); setFocus({ id, n: Date.now() }); showLayer('inbox'); };
+  useEffect(watchErrors, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsPanel, setSettingsPanel] = useState<{ p?: SettingsPanel; n: number }>({ n: 0 });
   const openSettings = (p?: SettingsPanel) => { setSettingsPanel({ p, n: Date.now() }); setSettingsOpen(true); };
@@ -87,7 +91,7 @@ export default function HubApp() {
       .then(async ({ data, error }) => {
         const direction = data?.active ? await rpc<Profile['direction']>('direction_mode', {}).catch(()=>null) : null;
         if(cancelled) return;
-        if (error || !data) setLoadError(error?.message || 'Profil introuvable');
+        if (error || !data) { setLoadError(error?.message || 'Profil introuvable'); reportError('profil', error); }
         else { setProfile({...data, direction} as Profile); if ((data as Profile).active) rpc('touch_last_seen', {}).catch(() => undefined); }
       });
     return ()=>{cancelled=true};
@@ -147,7 +151,7 @@ export default function HubApp() {
   };
 
   return (
-    <NavContext.Provider value={{ openOp, openSettings,openCommercial }}>
+    <NavContext.Provider value={{ openOp, openSettings, openInbox, openCommercial }}>
     <div className={cn('hub-shell hub-stage fixed inset-0 flex justify-center', desktop && 'office-shell')}>
       {desktop && <aside className="office-rail">
         <div className="office-brand"><span><Parcel size={20} /></span><div><b>Depotek</b><small>OURY DIALLO SARL</small></div></div>
@@ -162,10 +166,10 @@ export default function HubApp() {
       </aside>}
       <div className={cn('relative w-full h-full overflow-hidden', desktop ? 'office-content' : 'max-w-[480px]')}>
         <Home key={profile.id} profile={profile} count={openTasks} onCount={setOpenTasks}
-          layer={layer} show={showLayer} chat={tab === 'accueil'} active={!settingsOpen} onOpenSettings={() => openSettings()}>
-          {tab === 'stock' && <Stock profile={profile} />}
-          {tab === 'creances' && finance && <Receivables profile={profile} initial={commercial} consume={()=>selectCommercial(undefined)} />}
-          {tab === 'operations' && <Operations profile={profile} pending={pendingOp} />}
+          focus={focus} layer={layer} show={showLayer} chat={tab === 'accueil'} active={!settingsOpen} onOpenSettings={() => openSettings()}>
+          {tab === 'stock' && <Guard place="Stock"><Stock profile={profile} /></Guard>}
+          {tab === 'creances' && finance && <Guard place="Créances"><Receivables profile={profile} initial={commercial} consume={()=>selectCommercial(undefined)} /></Guard>}
+          {tab === 'operations' && <Guard place="Opérations"><Operations profile={profile} pending={pendingOp} /></Guard>}
           {desktop && tab === 'caisse' && finance && <CashDesk key={profile.id} />}
         </Home>
         {settingsOpen && (
@@ -174,7 +178,7 @@ export default function HubApp() {
               className="hub-return flex items-center gap-0.5 text-body px-3 self-start">
               <ChevronLeft size={23} /> Retour
             </button>
-            <div className="flex-1 min-h-0"><Settings profile={profile} onSignOut={signOut} onProfileChange={reloadProfile} onStartDemo={runDemo} initialPanel={settingsPanel} /></div>
+            <div className="flex-1 min-h-0"><Guard place="Réglages"><Settings profile={profile} onSignOut={signOut} onProfileChange={reloadProfile} onStartDemo={runDemo} initialPanel={settingsPanel} /></Guard></div>
           </div>
         )}
 

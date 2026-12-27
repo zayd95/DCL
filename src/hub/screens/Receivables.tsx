@@ -7,6 +7,7 @@ import { supabase, rpc, type Profile } from '../supabase';
 import { Screen, Card, Badge, Empty, ErrorNote, Sheet, Field, Input, Select, Button, fcfa, shortDate } from '../ui';
 import { cx } from '../cx';
 import { InvoiceForm, InvoiceView, waNumber } from './Billing';
+import { useFullView } from '../prefs';
 
 interface ClientBalance {
   client_id: string; client_name: string; phone: string | null; credit_limit_xof: number;
@@ -32,6 +33,14 @@ const BUCKETS: { key: string; label: string; color: string }[] = [
 
 export function Receivables({ profile,initial,consume }: { profile: Profile;initial?:RepPlan;consume?:()=>void }) {
   const [commercial, switchChannel] = useState(!!initial);
+  const full = useFullView();
+  // Le suivi des commerciaux n'apparaît que si l'entreprise en a
+  const [hasReps, setHasReps] = useState(!!initial);
+  const [firm, setFirm] = useState('');
+  useEffect(() => {
+    rpc<{ accounts?: unknown[] }>('rep_snapshot', {}).then((s) => setHasReps((had) => had || !!s?.accounts?.length)).catch(() => undefined);
+    supabase.from('app_settings').select('value').eq('key', 'company_name').maybeSingle().then(({ data }) => setFirm(data?.value ?? ''));
+  }, []);
   const [view, setView] = useState<'clients' | 'factures'>('clients');
   const [filter, setFilter] = useState<'tous' | 'retard' | 'limite'>('tous');
   const [rows, setRows] = useState<ClientBalance[]>([]);
@@ -127,7 +136,7 @@ export function Receivables({ profile,initial,consume }: { profile: Profile;init
   const clientInvoices = sel ? recv.filter((r) => r.client_id === sel.client_id).sort((a, b) => a.due_date.localeCompare(b.due_date)) : [];
 
   const reminder = (c: ClientBalance) =>
-    `Bonjour ${c.client_name}, voici votre relevé chez ODS :\n` +
+    `Bonjour ${c.client_name}, voici votre relevé${firm ? ` chez ${firm}` : ''} :\n` +
     clientInvoices.map((i) => `• ${i.number} du ${shortDate(i.issue_date)} : ${fcfa(i.balance_xof)}${i.days_overdue > 0 ? ` (échue depuis ${i.days_overdue} j)` : ` (échéance ${shortDate(i.due_date)})`}`).join('\n') +
     `\nTotal dû : ${fcfa(c.balance_xof)}` + (c.overdue_xof > 0 ? `, dont ${fcfa(c.overdue_xof)} échus.` : '.') +
     '\nPaiement possible par Wave, Orange Money ou virement. Merci de nous indiquer la date de règlement.';
@@ -136,10 +145,10 @@ export function Receivables({ profile,initial,consume }: { profile: Profile;init
     <Screen title="Créances"
       right={!commercial && <button onClick={() => setNewInvoice({})} className="flex items-center gap-1 rounded-full bg-brand text-white px-3 py-1.5 text-caption font-semibold">
         <Plus size={16} /> Facture</button>}>
-      <div className="hub-segments">
+      {(full || hasReps || commercial) && <div className="hub-segments">
         <button aria-pressed={!commercial} onClick={()=>{switchChannel(false); load();}}>Clients directs</button>
         <button aria-pressed={commercial} onClick={()=>switchChannel(true)}>Commerciaux</button>
-      </div>
+      </div>}
       {commercial ? <Commercials initial={initial} consume={consume} profile={profile} /> : <>
       {notice && <p className="rounded-2xl bg-surface-card text-caption px-4 py-3" onClick={() => setNotice(null)}>
         <span className="text-status-success font-semibold">Fait · </span>{notice}</p>}

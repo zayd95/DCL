@@ -1,15 +1,5 @@
 import React from 'react';
-import {
-  ArrowRight,
-  Boxes,
-  CalendarCheck,
-  ChevronRight,
-  FileSpreadsheet,
-  History,
-  Wallet,
-  Users,
-  ScanLine,
-} from 'lucide-react';
+import { ArrowRight, FileSpreadsheet, History } from 'lucide-react';
 import { Starters } from '../StockLab';
 import type { Topic } from '../brain/stockQuestion';
 import type { Profile } from '../supabase';
@@ -17,6 +7,8 @@ import { canSeeFinance } from '../supabase';
 import '../intake.css';
 import { downloadStudy } from '../brain/studyFiles';
 declare const __RECEPTION_PREVIEW__: boolean;
+import { Today } from './Today';
+import { useFullView } from '../prefs';
 import './ouryHome.css';
 
 export type Mode = 'live' | 'file' | 'sample';
@@ -43,34 +35,32 @@ export function OuryStart({
 }) {
   const [failed, setFailed] = React.useState(false);
   const finance = canSeeFinance(profile.role);
-  const items = [
-    { icon: CalendarCheck, question: profile.direction ? 'Fais-moi le point' : 'Stock par produit' },
-    {
-      icon: Boxes,
-      question: profile.direction ? 'Quoi vendre en priorité ?' : 'Quels lots expirent bientôt ?',
-    },
-    finance
-      ? { icon: Wallet, question: 'Qui me doit de l’argent ?' }
-      : { icon: ScanLine, question: 'Quelles chambres sont libres ?' },
+  const full = useFullView();
+  // Petite équipe : la journée d'abord, puis des questions prêtes. Le reste est derrière « Affichage complet ».
+  const asks = [
+    ...(profile.direction ? ['Fais-moi le point', 'Quoi vendre en priorité ?'] : ['Stock par produit', 'Quels lots expirent bientôt ?']),
+    finance ? 'Qui me doit de l’argent ?' : 'Quelles chambres sont libres ?',
+    ...(finance && full ? ['Mes commerciaux'] : []),
   ];
-  if(finance)items.push({icon:Users,question:"Mes commerciaux"});
   return (
     <>
-      <h1>Que veux-tu vérifier ?</h1>
-      <p>
-        {mode === 'live'
-          ? 'Pose ta question ou joins une photo, un bon ou une facture.'
-          : mode === 'sample'
-            ? 'Simulation sur des données fictives, sans modifier tes dépôts.'
-            : 'Un inventaire Excel ou CSV, traité sur cet appareil.'}
-      </p>
-      <div className="switcher" role="group" aria-label="Source de l’analyse">
+      {mode === 'live' ? <Today profile={profile} /> : (
+        <>
+          <h1>Que veux-tu vérifier ?</h1>
+          <p>
+            {mode === 'sample'
+              ? 'Simulation sur des données fictives, sans modifier tes dépôts.'
+              : 'Un inventaire Excel ou CSV, traité sur cet appareil.'}
+          </p>
+        </>
+      )}
+      {(full || mode !== 'live') && <div className="switcher" role="group" aria-label="Source de l’analyse">
         {(['live', 'file', 'sample'] as Mode[]).map((k, i) => (
           <button key={k} aria-pressed={k === mode} disabled={disabled} onClick={() => change(k)}>
             {['Depotek', 'Mon fichier', 'Exemple'][i]}
           </button>
         ))}
-      </div>
+      </div>}
       {mode === 'file' && (
         <button className="pick-study" disabled={disabled} onClick={openFile}>
           <FileSpreadsheet size={19} />
@@ -79,13 +69,9 @@ export function OuryStart({
         </button>
       )}
       {mode === 'live' ? (
-        <div className="scenarios">
-          {items.map(({ icon: Icon, question }) => (
-            <button key={question} disabled={disabled} onClick={() => ask(question)}>
-              <Icon />
-              {question}
-              <ChevronRight />
-            </button>
+        <div className="asks">
+          {asks.map((question) => (
+            <button key={question} disabled={disabled} onClick={() => ask(question)}>{question}</button>
           ))}
         </div>
       ) : (

@@ -35,7 +35,7 @@ export function Stock({ profile }: { profile: Profile }) {
   const load = useCallback(async () => {
     setLoading(true);
     const [p, t] = await Promise.all([
-      supabase.from('v_stock_products').select('*').order('value_xof', { ascending: false }),
+      supabase.from('v_stock_products').select('*').order('value_xof', { ascending: false }).order('product_name'),
       supabase.from('v_stock_lots').select('*').not('owner_client_id', 'is', null).order('expiry_date'),
     ]);
     setError(p.error?.message ?? t.error?.message ?? null);
