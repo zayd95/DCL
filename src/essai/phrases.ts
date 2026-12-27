@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { answer } from './boot';
+import { answer, relay } from './boot';
 import { models } from '../../backend/brain';
 // Une ligne = une conversation ; plusieurs messages séparés par « >> »
 const P = `Fais-moi le point
@@ -49,6 +49,12 @@ export async function run() {
   const q = new URLSearchParams(location.search); const from = Number(q.get('de') ?? 0), to = Number(q.get('a') ?? q.get('n')?.split(',').length ?? P.length); const out = document.getElementById('out');
   if (q.get('m')) models.splice(0, 9, ...q.get('m').split(','));
   const pick = q.get('n')?.split(',').map(Number);
+  if (q.get('dispo')) {
+    await Promise.all(q.get('dispo').split(',').map(async (model) => { const t = performance.now(); let text = '', first = 0;
+      try { for await (const x of relay()({ model, system: 'Réponds en un mot.', messages: [{ role: 'user', content: 'Capitale du Sénégal ?' }], toolChoice: 'none', providerOptions: { openai: { reasoningEffort: 'none', store: false } } }).fullStream) { if (x.type === 'text-delta') { first ||= performance.now() - t; text += x.text; } if (x.type === 'error') text += ' !' + x.error.message.slice(0, 60); } } catch (e) { text += ' ! ' + e.message; }
+      out.textContent += `${model} ${Math.round(first)}ms ${text}\n`; }));
+    out.textContent = 'TERMINE\n' + out.textContent; return;
+  }
   const results = []; let next = from;
   const worker = async () => {
     while (next < to) {
