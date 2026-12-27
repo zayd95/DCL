@@ -47,7 +47,8 @@ poser('c', { 'teemeer temeer teemer temer temere teemeeri temeri tamer': 100 });
 poser('u', { 'goo gooto goto gootel': 1, 'didi': 2, 'tati': 3, 'nay nayi': 4, 'jowi jooyi joyi djowi diowi jovi jowe dioui': 5, 'jeegoo jeegom jego jegom djego': 6, 'jeedidi jedidi djedidi': 7, 'jeetati jetati djetati': 8, 'jeenay jenay djenay': 9, 'sappo sappoo sapo': 10, 'noogay nogay noogaas nogas nogaye': 20 });
 poser('c', { 'teemedere temedere teemedde temedde keme': 100 }); poser('m', { 'ujunere oudjounere ujunaaji wuluure wulure wouloure guluuje guluje': 1000 });
 // Transcriptions vues à l'essai : « fukkar ton » (fukk carton), « juróom kar ton »
-const OREILLE: [RegExp, string][] = [[/\b(fuk+|fouk+)(?:a?r|at|ay)\b/g, 'fukk'], [/\bkar(?: ?t[oa]ngu?e?|to|tons?)?\b|\bcart(?:aux|ong|o)\b/g, 'carton'], [/\bcarton ton\b/g, 'carton']];
+// « Jérôme cartons » (juróom), « phoque » (fukk) : ce qu'une oreille française écrit
+const OREILLE: [RegExp, string][] = [[/\bjerome(?= (?!virg|et |ak |a |pour )[a-z]{3})/g, 'juroom'], [/\b(?:phoque|fouque|fuck|funk)s?\b/g, 'fukk'], [/\b(fuk+|fouk+)(?:a?r|at|ay)\b/g, 'fukk'], [/\bkar(?: ?t[oa]ngu?e?|to|tons?)?\b|\bcart(?:aux|ong|o)\b/g, 'carton'], [/\bcarton ton\b/g, 'carton']];
 const WOLOF = /^(?:naar|niaar|gnaar|nyaar|naari|niari|nett|niett|netti|neent|nient|juroom|jurom|diouroom|djouroom|fukk|fuk|fouk|foukk|fukki|teemeer|temeer|temer|junni|juni|djouni|diouni|fanweer)/;
 const DIZAINE_FF = /^(?:capande|cappande|tyapande|thiapande|capandje)$/;
 const LIEN = /^(?:et|ak|and|e|ey|i)$/;
@@ -173,6 +174,7 @@ export function relire(v: Vente, dit: string, avant: string[] = [], ouverte?: Ve
   const pris = v.lignes.flatMap((l) => [l.qte, l.prix ?? 0]);
   // « dix cartons et cinq poulets » : deux lignes. Un seul produit : dix, cinq ou quinze ?
   const sommables = composes(dit).filter((c) => !(pris.includes(c.a) && pris.includes(c.b)) && !(c.sur && pris.includes(c.a + c.b))).map((c) => [c.a + c.b, c.a, c.b]);
+  let prises: number[][] = doutes.filter((d) => v.lignes.some((l) => d.includes(l.qte)));
   const lignes = v.lignes.map((l): LigneVente => {
     const poids = Number(l.nom.match(/(\d+(?:[.,]\d+)?) ?kg/i)?.[1]?.replace(',', '.')) || undefined;
     const ancienne = ouverte?.lignes.find((x) => x.sku === l.sku);
@@ -182,7 +184,13 @@ export function relire(v: Vente, dit: string, avant: string[] = [], ouverte?: Ve
     const paire = doutes.find((d) => d.includes(l.qte) && !d.every((n) => pris.includes(n))) ?? sommables.find((d) => d.includes(l.qte));
     const libres = ici.map((x) => x.n).filter((n) => n < 5000 && !v.lignes.some((x) => x !== l && x.qte === n));
     // Quantité laissée vide alors que des nombres ont été entendus : ils deviennent les choix
-    if (!l.qte && libres.length && !ancienne) ligne.quantites = uniques(doutes[0] ?? libres);
+    if (!l.qte && libres.length && !ancienne) {
+      // Un doute sert à une seule ligne : « dix douze foie et crevettes » ne donne pas « dix ou douze crevettes »
+      const paire = doutes.find((d) => !prises.includes(d)), autres = libres.filter((n) => !prises.some((d) => d.includes(n)));
+      if (paire) prises = [...prises, paire];
+      const vus = uniques(paire ?? autres);
+      if (vus.length) ligne.quantites = vus;
+    }
     const quantiteSure = !l.qte || (!paire && (ancienne?.qte === l.qte || entendu(l.qte, textes, poids) || (!!ancienne && ici.some((x) => Math.abs(ancienne.qte - l.qte) === x.n))));
     if (!quantiteSure) {
       ligne.qte = 0; ligne.quantites = uniques(paire ?? [...libres, l.qte]);

@@ -174,3 +174,8 @@ test('l’écoute connaît les produits de l’entreprise, jamais ses clients', 
   const t = vocabulaire(['Riz brisé 25 kg', 'Riz brisé 50 kg', 'Huile (démo) 5 l', ...Array.from({ length: 200 }, (_, i) => `Article numéro ${'abcdefghij'[i % 10]}${'klmnopqrst'[Math.floor(i / 10) % 10]}`)]);
   assert.match(t, /Produits : Riz brisé, Huile, Article/); assert.ok(t.length < 1300); assert.doesNotMatch(vocabulaire(), /Produits|bœuf/);
 });
+test('« dix douze foie et crevettes » : le doute reste sur le foie ; « Jérôme cartons » vaut juróom', () => {
+  const v = relire({ client: 'X', lignes: [{ sku: 'F', nom: 'Foie de bœuf 20 kg', unite: '', qte: 0 }, { sku: '', nom: '', unite: '', qte: 0, dit: 'crevettes' }] } as Vente, 'dix douze cartons de foie et crevettes');
+  assert.deepEqual(v.lignes.map((l) => l.quantites), [[10, 12], undefined]);
+  assert.deepEqual(n('Jérôme cartons foie, phoque carton thiof'), [5, 10]); assert.deepEqual(n('dix foie à Jérôme'), [10]);
+});

@@ -85,7 +85,7 @@ const preciser = { [PRECISER]: tool({
 
 /** Consignes ajoutées quand le message vient du micro. */
 export const PAROLE = `Le dernier message a été DIT au micro, puis transcrit par une machine
-- Lis-le comme il sonne, pas comme il est écrit. Homophones et mots mal coupés : "dix fois et 40 poulets" = 10 foie et 40 poulets ; "ça coûte" ou "ça tue" en début d'ordre = "facture" ; "tchof", "tyeof", "chauffe" = thiof ; "la gonne", "lagot" = Lagon ; "kar ton" = carton ; "ton fowa" = carton foie.
+- Lis-le comme il sonne, pas comme il est écrit. Homophones et mots mal coupés : "dix fois et 40 poulets" = 10 foie et 40 poulets ; "ça coûte" ou "ça tue" en début d'ordre = "facture" ; "tchof", "tyeof", "chauffe" = thiof ; "la gonne", "lagot" = Lagon ; "kar ton" = carton ; "ton fowa" = carton foie ; "Jérôme" devant un produit = juróom (5) ; "phoque", "fouque" = fukk (10).
 - Bégaiement et faux départs : un mot ou un nombre répété ne compte qu'une fois ("dix, dix cartons" = 10). Les "euh", "ben", "attends", "voilà" ne veulent rien dire.
 - La correction gagne : après "non", "pardon", "enfin", "plutôt", "je veux dire", "déedéet", "alaa", "no", garde la dernière valeur ("dix cartons, non, douze" = 12) et ne change que ce qui est corrigé. Un produit aussitôt remplacé par un autre avec le même nombre ("vingt viande, euh foie, vingt foie") est une correction : une seule ligne, le dernier produit.
 - Mots dans le désordre, sans verbe ou sans article : reconstitue l'ordre ("Lagon foie dix" = vends 10 foie à Lagon). Une liste de produits avec des quantités et un nom est une vente.
