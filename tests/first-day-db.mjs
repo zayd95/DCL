@@ -30,8 +30,8 @@ const sale=(c,l,f=false)=>[`select create_sale($1,$2::jsonb,null,null,$3)`,[c,JS
 log('devis magasinier',await W(t=>one(t,`select sale_quote('Moussa Traders','[{"product":"BUF-20","qty":10,"price":20000}]')`)));
 await fails(W(t=>q(t,...sale('Moussa Traders',[{product:'BUF-20',qty:10,price:20000}]))),/validé par la direction$/);
 await fails(W(t=>q(t,...sale('Mor Ndiaye',[{product:'BUF-20',qty:100}]))),/crédit de ce client/);
-await fails(O(t=>q(t,...sale('Mor Ndiaye',[{product:'BUF-20',qty:100}]))),/limite 2000000/);
-await fails(W(t=>q(t,...sale('Mor Ndiaye',[{product:'BUF-20',qty:9000}]))),/Stock insuffisant/);
+await fails(O(t=>q(t,...sale('Mor Ndiaye',[{product:'BUF-20',qty:100}]))),/encours 0 \+ cette facture 6 200 000 > limite 2 000 000/);
+await fails(W(t=>q(t,...sale('Mor Ndiaye',[{product:'BUF-20',qty:9000}]))),/demandé 9 000, disponible 1 285/);
 await fails(W(t=>q(t,`select dispatch_fefo('BUF-20',10,'Moussa Traders',null,20000)`)),/validé par la direction$/);
 log(await W(t=>one(t,...sale('Moussa Traders',[{product:'BUF-20',qty:20},{product:'FOI-10',qty:30}]))));
 // caisse

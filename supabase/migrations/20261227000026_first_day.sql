@@ -250,6 +250,27 @@ from public.containers c where (select sees_stock());
 revoke all on public.v_clients, public.v_containers, public.v_stock_lots, public.v_storage_rooms, public.v_stock_products, public.v_client_balances from public, anon, authenticated;
 grant select on public.v_clients, public.v_containers, public.v_stock_lots, public.v_storage_rooms, public.v_stock_products, public.v_client_balances to authenticated, service_role;
 
+-- Montants et quantités lisibles dans les messages de vente (« 2 000 000 », pas « 2000000 » ni « 90.000 »)
+do $$
+declare
+  f text; v_src text; r text[];
+  v_all text[][] := array[
+    ['v_client.name, v_balance, v_total, v_client.credit_limit_xof;', 'v_client.name, fr_num(v_balance), fr_num(v_total), fr_num(v_client.credit_limit_xof);'],
+    ['v_prod.name, v_asked, v_avail;', 'v_prod.name, fr_num(v_asked), fr_num(v_avail);'],
+    ['v_prod.name, p_qty, v_available;', 'v_prod.name, fr_num(p_qty), fr_num(v_available);'],
+    ['v_prod.name, v_price, round(r.cost_xof), r.lot_number;', 'v_prod.name, fr_num(v_price), fr_num(round(r.cost_xof)), r.lot_number;'],
+    ['|| '' ('' || v_total || '' FCFA)', '|| '' ('' || fr_num(v_total) || '' FCFA)'],
+    ['trim(to_char(v_avail, ''FM999G999G990''))', 'fr_num(v_avail)'],
+    ['round(v_min_cost) || '' FCFA)', 'fr_num(round(v_min_cost)) || '' FCFA)']];
+begin
+  foreach f in array array['sale_quote(text,jsonb,text)', 'create_sale(text,jsonb,text,integer,boolean,text)', 'dispatch_fefo(text,numeric,text,text,bigint,integer,boolean,boolean,text)'] loop
+    v_src := pg_get_functiondef(('public.' || f)::regprocedure);
+    foreach r slice 1 in array v_all loop v_src := replace(v_src, r[1], r[2]); end loop;
+    if position('fr_num' in v_src) = 0 then raise exception '% : version inattendue', f; end if;
+    execute v_src;
+  end loop;
+end $$;
+
 -- Ventes : le contrôle reste entier, mais les montants confidentiels ne sortent pas dans un message
 alter function public.sale_quote(text, jsonb, text) rename to sale_quote_internal;
 alter function public.create_sale(text, jsonb, text, integer, boolean, text) rename to create_sale_internal;
