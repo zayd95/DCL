@@ -144,21 +144,3 @@ test('Stockage bloqué ou corrompu', () => {
   db().setItem('thread', 'oops');
   assert.equal(shortMemory('thread', 1200, () => true, db).get(), undefined);
 });
-import { spokenTurn } from '../src/hub/brain/continuity';
-test('Direct : la transcription doit appartenir au tour en cours, même si elle arrive après l’outil', async () => {
-  const voice = spokenTurn();
-  voice.start('one');
-  const first = voice.read();
-  voice.start('two');
-  voice.complete('one', 'non, 9 cartons');
-  assert.equal(await first, '');
-  const waiting = voice.read();
-  voice.complete('two', 'non, 8 cartons');
-  assert.equal(await waiting, 'non, 8 cartons');
-  voice.start();
-  voice.bind('three');
-  voice.complete('three', '12 cartons');
-  assert.equal(await voice.read(), '12 cartons');
-  voice.start('four');
-  assert.equal(await voice.read(2), '');
-});

@@ -1,15 +1,17 @@
 // Vente dans la conversation : de la phrase à une seule fiche, puis une seule facture par client.
 // Même fichier pour l'application, l'API et la fonction Supabase.
 import { fcfa, qty } from "./format.ts";
-import { plat, rapprocher } from "./rapprocher.ts";
+import { estDit, plat, rapprocher } from "./rapprocher.ts";
 
 export type Article = { sku: string; nom: string; unite: string };
-export type LigneVente = Article & { qte: number; prix?: number; /** mots de la personne, quand le produit reste à choisir */ dit?: string; choix?: Article[] };
+export type LigneVente = Article & { qte: number; prix?: number; /** mots de la personne, quand le produit reste à choisir */ dit?: string; choix?: Article[];
+  /** dit à voix haute sans certitude : la personne touche la bonne valeur */ quantites?: number[]; prixChoix?: number[] };
 /** Commande affichée dans la conversation. Rien n'est enregistré : la base contrôle prix, stock et crédit, puis la personne confirme. */
 export type Vente = {
   /** nom exact du client, vide tant qu'il reste à choisir */ client: string; /** ce que la personne a écrit */ dit?: string;
   approche?: boolean; /** client à créer avec la facture */ nouveau?: boolean; choix?: string[]; lignes: LigneVente[]; depot?: string; delai?: number; note?: string;
   /** reçu avec la vente ; -1 : tout, le total n'étant connu qu'une fois les prix lus */ paye?: number; mode?: string;
+  /** commande dictée */ voix?: boolean; /** paiement annoncé mais somme mal entendue */ payeChoix?: number[];
 };
 // deno-lint-ignore no-explicit-any
 type Args = Record<string, any>;
@@ -32,6 +34,9 @@ function lireLigne(l: Args, products: Produit[], deja: Set<string>): LigneVente 
   const dit = String(l.mots ?? "").trim();
   const vu = trouver(l.produit, products);
   const parole = dit ? rapprocher(dit, products.map((p) => p.name)) : { choix: [] };
+  // Le modèle a pris un autre produit que celui qui a été dit : la personne tranche
+  if (vu && dit && !deja.has(vu.sku) && plat(dit) !== plat(vu.sku) && !estDit(dit, vu.name))
+    return { sku: "", nom: "", unite: "", ...reste, dit, choix: [...parNom(parole.sur ? [parole.sur] : parole.choix).filter((x) => x.sku !== vu.sku).slice(0, 3), article(vu)] };
   // « 10 buffle » quand il y a quatre buffles : la personne choisit, le modèle ne devine pas
   if (vu && (deja.has(vu.sku) || parole.choix.length < 2 || !parole.choix.includes(vu.name) || parole.choix.length > 5)) return { ...article(vu), ...reste };
   if (!vu && parole.sur) return { ...parNom([parole.sur])[0], ...reste };

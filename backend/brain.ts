@@ -4,14 +4,17 @@ import { checkOps, readTools, runReadTool, summarizeWrite, WRITE_TOOL_NAMES, wri
 import { designer, direVente, preparerVentes, type Vente } from './vente.js';
 import { neDitQue, plat, rapprocher } from './rapprocher.js';
 import type { Names } from './names.js';
+import { direVoix, entendu, nombres, pasEntendu, relire, sansBegaiement, videSansLeDire } from './parole.js';
 
 const flat = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 /** « Non, facture-le au supermarché Bayal », « Le lagoon » : la réponse ne change que le client, la commande affichée reste entière. */
 export function autreClient(texte: string, ouverte: Vente, clients: string[]): Vente | undefined {
-  if (/[?\d]/.test(texte)) return;
-  let t = plat(texte), avant = '';
-  const debut = /^(?:non|no|nan|nope|ok|oui|pardon|desole|plutot|finalement|en fait|en faite|alors|mets?|mettre|fais|fait|facture[rz]?|change[rz]?|vends?|c est|ce sera|sera|client|cliente|pour|chez|sur|au|aux|a|le|la|les|l|lui|du|de|d|moi|plutot|tout|ca|nom)(?: |$)/;
-  while (t !== avant) { avant = t; t = t.replace(debut, ''); }
+  if (/[?\d]/.test(texte) || nombres(texte).length) return;
+  let t = plat(sansBegaiement(texte)), avant = '';
+  const debut = /^(?:non|no|nan|nope|ok|oui|pardon|desole|plutot|finalement|en fait|en faite|alors|mets?|mettre|fais|fait|facture[rz]?|change[rz]?|vends?|c est|ce sera|sera|client|cliente|pour|chez|sur|au|aux|a|le|la|les|l|lui|du|de|d|moi|plutot|tout|ca|nom|deedeet|waaw|ngir|wa|to)(?: |$)/;
+  // « la gonne » : l'article fait parfois partie du nom entendu
+  const entier = (x: string) => clients.some((n) => neDitQue(x, n));
+  while (t !== avant && !(/^(?:le|la|les|l) /.test(t) && entier(t))) { avant = t; t = t.replace(debut, ''); }
   if (!t || t.split(' ').length > 6) return;
   const r = rapprocher(t, clients);
   const vus = r.sur ? [r.sur] : r.choix;
@@ -20,9 +23,9 @@ export function autreClient(texte: string, ouverte: Vente, clients: string[]): V
 }
 /** Le modèle redonne parfois une commande amputée. Sans chiffre, produit ni mot de retrait dans le message, toutes les lignes restent. */
 export function gardeLignes(texte: string, v: Vente, ouverte: Vente): Vente {
-  const court = /\d/.test(texte) || /\b(?:sans|enleve\w*|retire\w*|seulement|juste|supprime\w*|que l\w|uniquement|only|remove|rien que)\b/.test(plat(texte));
+  const court = /\d/.test(texte) || nombres(texte).length > 0 || /\b(?:sans|enleve\w*|retire\w*|dindi\w*|ittu\w*|seulement|juste|supprime\w*|que l\w|uniquement|only|remove|rien que)\b/.test(plat(texte));
   // « Ajoute 5 thiof » : le modèle n'a renvoyé que l'ajout, le reste de la commande est gardé
-  if (/\b(?:r?ajoute\w*|aussi|encore|en plus|also|add)\b/.test(plat(texte)) && (!v.client || v.client === ouverte.client) && !v.lignes.some((l) => ouverte.lignes.some((x) => x.sku === l.sku)))
+  if (/\b(?:r?ajoute\w*|aussi|encore|en plus|also|add|yokk\w*|beydu\w*)\b/.test(plat(texte)) && (!v.client || v.client === ouverte.client) && !v.lignes.some((l) => ouverte.lignes.some((x) => x.sku === l.sku)))
     return { ...v, lignes: [...ouverte.lignes, ...v.lignes] };
   if (court) return v;
   const cle = (l: Vente['lignes'][number]) => `${l.sku}|${l.qte}`;
@@ -63,7 +66,7 @@ export type Turn = { role: 'user' | 'model'; text: string };
 export type Product = { sku: string; name: string; unit_type: string; default_price_xof: number | null };
 export type Event =
   | { type: 'start' } | { type: 'stage'; value: string } | { type: 'text'; value: string } | { type: 'reset' }
-  | { type: 'action'; id: string; summary: string } | { type: 'ventes'; ventes: Vente[]; texte: string } | { type: 'handoff' } | { type: 'done' } | { type: 'error' };
+  | { type: 'action'; id: string; summary: string } | { type: 'ventes'; ventes: Vente[]; texte: string; voix?: string } | { type: 'choix'; question: string; choix: string[] } | { type: 'handoff' } | { type: 'done' } | { type: 'error' };
 
 const HANDOFF = 'outil_specialise';
 const stages: Record<string, string> = {
@@ -72,6 +75,26 @@ const stages: Record<string, string> = {
   clients: 'Je regarde les clients…', conteneurs: 'Je regarde les conteneurs…', chambres: 'Je regarde les chambres…', mouvements: 'Je regarde les mouvements…',
   alertes: 'Je regarde ce qui presse…', caisse: 'Je regarde la caisse…',
 };
+
+const PRECISER = 'demander_precision';
+/** À voix haute seulement : un doute devient des boutons, jamais une supposition. */
+const preciser = { [PRECISER]: tool({
+  description: 'Pose UNE question courte avec 2 à 4 réponses probables que la personne touche à l’écran. À utiliser dès qu’un client, un produit, un chiffre ou l’intention reste incertain à l’oreille. Pas pour une vente : l’outil vente règle ses doutes sur sa fiche.',
+  inputSchema: jsonSchema({ type: 'object', properties: { question: { type: 'string', description: 'Courte, reprend ce qui a été entendu' }, choix: { type: 'array', items: { type: 'string' }, description: 'Réponses complètes et courtes, la plus probable d’abord' } }, required: ['question', 'choix'] }),
+}) };
+
+/** Consignes ajoutées quand le message vient du micro. */
+export const PAROLE = `Le dernier message a été DIT au micro, puis transcrit par une machine
+- Lis-le comme il sonne, pas comme il est écrit. Homophones et mots mal coupés : "dix fois et 40 poulets" = 10 foie et 40 poulets ; "ça coûte" ou "ça tue" en début d'ordre = "facture" ; "tchof", "tyeof", "chauffe" = thiof ; "la gonne", "lagot" = Lagon ; "kar ton" = carton ; "ton fowa" = carton foie ; "Jérôme" devant un produit = juróom (5) ; "phoque", "fouque" = fukk (10).
+- Bégaiement et faux départs : un mot ou un nombre répété ne compte qu'une fois ("dix, dix cartons" = 10). Les "euh", "ben", "attends", "voilà" ne veulent rien dire.
+- La correction gagne : après "non", "pardon", "enfin", "plutôt", "je veux dire", "déedéet", "alaa", "no", garde la dernière valeur ("dix cartons, non, douze" = 12) et ne change que ce qui est corrigé. Un produit aussitôt remplacé par un autre avec le même nombre ("vingt viande, euh foie, vingt foie") est une correction : une seule ligne, le dernier produit.
+- Mots dans le désordre, sans verbe ou sans article : reconstitue l'ordre ("Lagon foie dix" = vends 10 foie à Lagon). Une liste de produits avec des quantités et un nom est une vente.
+- Langues mélangées, nombres compris. Wolof : benn 1, ñaar 2, ñett 3, ñeent 4, juróom 5, juróom benn 6, juróom ñaar 7, juróom ñett 8, juróom ñeent 9, fukk 10, ñaar fukk 20, fanweer 30, téeméer 100, junni 1000 ; "ak" = et. Pular : goo 1, ɗiɗi 2, tati 3, nay 4, jowi 5, jeegoo 6, jeeɗiɗi 7, jeetati 8, jeenay 9, sappo 10, noogay 20, capanɗe tati 30, teemedere ou keme 100, ujunere ou wuluure 1000 ; "e" = et. L'unité se glisse au milieu du nombre : "fukk carton ak juróom" et "sappo carton e jowi" = 15 cartons. Pular : "yeeyude" = vendre, "yeeyan" = vends à, "soodude" = acheter, "yoɓude" = payer, "gertogal" = poulet, "liɗɗi" = poisson, "teewu" = viande, "ñamaande" = dette, "no foti" = combien, "ɓeydu" = ajoute, "ittu" = enlève. Wolof : "jox" = donne, "yokk" = ajoute, "dindi" = enlève, "bor" = dette.
+- Un nombre dit deux fois différemment sans correction ("dix douze cartons"), une somme en wolof (comptée parfois par cinq francs), un nom qui peut être deux personnes : ne tranche pas.
+- N'invente jamais un chiffre : si une quantité ou un prix n'a pas été dit, laisse le champ vide. Pour une vente, appelle TOUJOURS l'outil vente tout de suite, même avec un doute ("dix douze cartons" : quantite vide) : sa fiche propose les réponses. Pour tout le reste, appelle ${PRECISER} si tu as des réponses probables précises à proposer ; s'il manque un chiffre jamais dit, demande-le simplement en une phrase.
+- Dans mots, mets le produit tel qu'il a été dit. Dans client, mets le nom ENTIER tel qu'il a été dit, prénom et nom, si aucun code ne l'a remplacé. Dans ta réponse, utilise le client trouvé par l'outil, pas le nom mal entendu.
+- Si la phrase n'a pas de sens même ainsi, dis ce que tu as entendu et demande de redire seulement la partie perdue. Si elle semble finir en suspens, traite ce qui est clair.
+- Ta réponse sera lue à voix haute : deux phrases courtes au plus, sans liste ni gras, sauf si la personne demande le détail. Dates comme on parle ("le 11 janvier"), montants arrondis si le détail n'est pas demandé.`;
 
 type Schema = Record<string, unknown>;
 const lower = (v: unknown): unknown => Array.isArray(v) ? v.map(lower) : v && typeof v === 'object'
@@ -174,15 +197,18 @@ async function readContainers(db: SupabaseClient, number: unknown) {
 
 export async function converse(o: {
   db: SupabaseClient; userId: string; turns: Turn[]; names: Names; clients?: string[]; system: string;
-  emit: (e: Event) => void; signal: AbortSignal; stream?: typeof streamText; products?: Product[]; /** vente affichée, pas encore confirmée */ ouverte?: Vente;
+  emit: (e: Event) => void; signal: AbortSignal; stream?: typeof streamText; products?: Product[]; /** vente affichée, pas encore confirmée */ ouverte?: Vente; /** dit au micro */ voix?: boolean;
 }): Promise<void> {
   const clients = o.clients ?? [];
   const dernier = o.turns.at(-1)?.text ?? '';
-  const montrer = (ventes: Vente[]) => { o.emit({ type: 'ventes', ventes, texte: ventes.map(direVente).join('\n') }); o.emit({ type: 'done' }); };
+  const montrer = (ventes: Vente[]) => { o.emit({ type: 'ventes', ventes, texte: ventes.map(direVente).join('\n'), ...(o.voix ? { voix: ventes.length > 1 ? `${ventes.length} ventes à l’écran, une par client. Vérifie chacune, puis touche Facturer.` : direVoix(ventes[0]) } : {}) }); o.emit({ type: 'done' }); };
+  const demander = (question: string, choix: string[]) => { o.emit({ type: 'choix', question, choix }); o.emit({ type: 'done' }); };
+  const dits = o.turns.filter((t) => t.role === 'user').slice(-5, -1).map((t) => t.text).reverse();
   // Seul le client change : aucune lecture par le modèle, la fiche se met à jour tout de suite
   const change = o.ouverte && autreClient(dernier, o.ouverte, clients);
-  if (change) return montrer([change]);
-  const system = o.ouverte ? `${o.system}\n\nVente affichée à l'écran, pas encore confirmée : ${o.names.mask(direVente(o.ouverte))}. Codes : ${o.ouverte.lignes.map((l) => l.sku || '?').join(', ')}. Pour l'enregistrer, la personne touche Facturer sur la fiche.` : o.system;
+  if (change) return montrer([o.voix ? { ...change, voix: true } : change]);
+  const base = o.voix ? `${o.system}\n\n${PAROLE}` : o.system;
+  const system = o.ouverte ? `${base}\n\nVente affichée à l'écran, pas encore confirmée : ${o.names.mask(direVente(o.ouverte))}. Codes : ${o.ouverte.lignes.map((l) => l.sku || '?').join(', ')}. Pour l'enregistrer, la personne touche Facturer sur la fiche.` : base;
   const label = (sku: unknown) => { const p = o.products?.find((x) => x.sku === sku || x.name === sku); return p && { name: p.name, unit: p.unit_type }; };
   const messages: ModelMessage[] = [];
   for (const t of o.turns) {
@@ -210,7 +236,7 @@ export async function converse(o: {
       const out = o.names.stream((value) => o.emit({ type: 'text', value: value.replace(/\s?→/g, ' :') }));
       try {
         const run = (o.stream ?? streamText)({
-          model, system, messages, tools,
+          model, system, messages, tools: o.voix ? { ...tools, ...preciser } : tools,
           toolChoice: step === 5 ? 'none' : 'auto',
           providerOptions: { anthropic: { thinking: { type: 'disabled' } }, openai: { reasoningEffort: 'none', store: false }, google: { thinkingConfig: { thinkingBudget: 0 } } },
           maxRetries: 0, maxOutputTokens: 1800, abortSignal: o.signal, onError: () => {},
@@ -242,19 +268,40 @@ export async function converse(o: {
     }
     if (calls.some((c) => c.name === HANDOFF)) return o.emit({ type: 'handoff' });
 
+    const precision = calls.find((c) => c.name === PRECISER);
+    if (precision) {
+      const { question, choix } = o.names.unmaskData(precision.input) as { question?: string; choix?: string[] };
+      const liste = [...new Set((Array.isArray(choix) ? choix : []).map((x) => String(x).trim().slice(0, 120)).filter((x) => x && !/^autre/i.test(x)))]
+        // « 1 carton, 2 cartons, 5 cartons » que personne n'a dits : la question suffit
+        .filter((x) => !/^\d[\d ]* ?(?:cartons?|kg|kilos?|sacs?|pi[eè]ces?|unit[eé]s?)?$/i.test(x) || entendu(Number(x.replace(/\D/g, '')), [dernier, ...dits])).slice(0, 4);
+      if (said) o.emit({ type: 'reset' });
+      return demander(String(question ?? 'Tu veux dire quoi ?').slice(0, 300), liste);
+    }
+
     const writes = calls.filter((c) => WRITE_TOOL_NAMES.has(c.name));
     const ops = writes.map((c) => ({ tool: c.name, args: { ...(o.names.unmaskData(c.input) as Record<string, unknown>), ...(c.name === 'vente' && typeof c.input.client === 'string' ? { client: o.names.ecrit(c.input.client) } : {}) } }));
     const early = writes.length > 0 && calls.length > writes.length; // lecture et écriture mêlées : lire d'abord
     // Uniquement des ventes : une fiche par client. Stock, prix et crédit y sont lus en direct, une lecture de plus n'apporte rien.
     if (ops.length && ops.every((x) => x.tool === 'vente')) {
       const ventes = preparerVentes(ops.map((x) => x.args), (o.products ?? []) as { sku: string; name: string; unit_type: string }[], clients, o.ouverte)
-        .map((v) => o.ouverte ? gardeLignes(dernier, v, o.ouverte) : v);
+        .map((v) => o.ouverte ? gardeLignes(dernier, v, o.ouverte) : v).map((v) => o.voix ? relire(v, dernier, dits, o.ouverte, (o.products ?? []) as { sku: string; name: string }[]) : v);
       if (ventes.length && ventes.every((v) => v.lignes.length) && !(early && ventes.some((v) => v.lignes.some((l) => !l.qte)))) {
         if (said) o.emit({ type: 'reset' });
         return montrer(ventes);
       }
     }
+    if (o.voix) {
+      // Client entendu à moitié ou chiffre jamais dit : la personne touche la bonne réponse
+      const doute = [...ops.map((x) => x.args), ...calls.filter((c) => !WRITE_TOOL_NAMES.has(c.name)).map((c) => o.names.unmaskData(c.input) as Record<string, unknown>)]
+        .map((a) => ({ dit: String(a.client ?? ''), r: a.client ? rapprocher(a.client, clients) : { choix: [] } })).find((x) => !x.r.sur && x.r.choix.length);
+      const chiffre = !doute && ops.length ? pasEntendu(ops, [dernier, ...dits]) : undefined;
+      if (doute || chiffre) {
+        if (said) o.emit({ type: 'reset' });
+        return doute ? demander(`J’ai entendu « ${doute.dit} ». C’est qui ?`, doute.r.choix.slice(0, 4)) : demander(chiffre!.question, chiffre!.choix);
+      }
+    }
     const problems = ops.length ? [...checkPeople(ops, clients), ...await checkOps(o.db, ops)] : [];
+    for (const x of ops) if (x.tool === 'inventaire' && videSansLeDire(x.args, dernier)) problems.push(`quantite_comptee ne peut pas être 0 : la personne n’a pas dit que tout est perdu. C’est ce qui RESTE, ${(x.args as Record<string, unknown>).avant ? `${(x.args as Record<string, unknown>).avant} en stock` : 'le stock lu'} moins la perte.`);
     if (ops.length && !problems.length && !early) {
       const lines = ops.map((x) => summarizeWrite(x.tool, x.args, label));
       const summary = lines.length === 1 ? lines[0] : lines.map((l, i) => `${i + 1}. ${l}`).join('\n');
@@ -271,7 +318,10 @@ export async function converse(o: {
     const results = await Promise.all(calls.map(async (c) => {
       let value: unknown;
       if (WRITE_TOOL_NAMES.has(c.name)) value = { erreur: problems.length ? 'Non proposé, à corriger : ' + problems.join(' | ') : 'Pas encore proposé : lis d’abord le résultat de tes lectures, puis rappelle cet outil si tout est bon.' };
-      else try { value = compact(c.name === 'conteneurs' ? await readContainers(o.db, c.input.numero) : c.name === 'caisse' ? await readCash(o.db, c.input.date) : await runReadTool(o.db, c.name, lire(c.name, c.input))); }
+      else try { const args = lire(c.name, c.input), champ = c.name === 'clients' ? 'recherche' : 'client';
+        value = compact(c.name === 'conteneurs' ? await readContainers(o.db, c.input.numero) : c.name === 'caisse' ? await readCash(o.db, c.input.date) : await runReadTool(o.db, c.name, args));
+        // Nom mal écrit ou mal entendu : la réponse cite le vrai
+        if (args[champ] && args[champ] !== (o.names.unmaskData(c.input) as Record<string, unknown>)[champ]) value = { client_trouve: args[champ], resultat: value }; }
       catch (e) { value = { erreur: e instanceof Error ? e.message : String(e) }; }
       return { type: 'tool-result' as const, toolCallId: c.id, toolName: c.name, output: { type: 'json' as const, value: (o.names.maskData(value) ?? null) as never } };
     }));

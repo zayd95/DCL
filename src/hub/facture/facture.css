@@ -61,6 +61,13 @@
 .fiche-vente li .choix { padding: 8px 0; }
 .fiche-vente .choix button { min-height: 46px; padding: 8px 14px; border-radius: 14px; border: 1px solid var(--color-border-strong); font-weight: 600; text-align: left; color: var(--color-brand); }
 .fiche-vente .choix .autre { border: 0; min-height: 40px; padding: 4px 2px; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+.fiche-vente .valeurs, .reponses { display: flex; flex-wrap: wrap; gap: 8px; }
+.fiche-vente .valeurs { padding: 2px 0 10px; }
+.fiche-vente .valeurs p { width: 100%; font-weight: 600; }
+.fiche-vente .valeurs button, .reponses button { min-height: 46px; min-width: 56px; padding: 8px 16px; border-radius: 14px; border: 1px solid var(--color-border-strong); font-weight: 600; text-align: left; color: var(--color-brand); font-variant-numeric: tabular-nums; }
+.fiche-vente .valeurs .autre { border-color: transparent; }
+.reponses { padding-top: 10px; }
+.reponses button:disabled { opacity: .5; }
 .fiche-vente .alerte { font-size: 14px; color: #b42318; padding-bottom: 8px; }
 .fiche-vente .alerte button { font-weight: 600; text-decoration: underline; min-height: 32px; }
 .fiche-vente .credit { display: flex; gap: 10px; padding: 12px; border-radius: 14px; background: var(--color-status-warning-bg); color: #7a4b00; }

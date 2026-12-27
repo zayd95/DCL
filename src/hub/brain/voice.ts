@@ -1,4 +1,5 @@
 import {defaults,type Preferences} from './oury';
+import {patience,recoller} from './ecoute';
 export type Phase = 'idle' | 'listening' | 'review' | 'waiting' | 'speaking';
 type Recognition = {
   lang: string; interimResults: boolean; continuous: boolean;
@@ -104,20 +105,24 @@ export class VoiceSession {
   }
   start() {
     if(this.phase!=='idle') return;
+    this.discret=false;
     this.host.speechSynthesis?.cancel();
     this.listen();
   }
-  private listen() {
+  /** Rien entendu alors que la réponse est à l'écran : le micro se coupe sans rien dire. */
+  private discret=false;
+  // Le moteur de l'appareil s'arrête parfois au milieu d'une phrase : on reprend l'écoute avec ce qui est déjà dit
+  private listen(debut='',reprises=0) {
     const id=++this.serial;
     const SR=this.host.SpeechRecognition || this.host.webkitSpeechRecognition;
     if(!SR) return this.stop('Conversation vocale indisponible. Essaie le micro du clavier.');
-    let final=false;
-    this.transcript='';
+    let final=!!debut;
+    this.transcript=debut;
     try {
       const mic=this.mic=new SR();
       mic.lang=this.prefs.lang;
       mic.interimResults=true;
-      mic.continuous=false;
+      mic.continuous=true;
       const complete=(explicit=false, ended=false)=>{
         if(id!==this.serial) return;
         ++this.serial;
@@ -125,7 +130,8 @@ export class VoiceSession {
         this.finish=undefined;
         this.mic=undefined;
         if(!ended) { try{mic.abort();}catch{/* already closed */} }
-        if(!this.transcript) return this.stop('Je n’ai pas entendu de message. Touche pour reprendre.');
+        if(!this.transcript) return this.stop(this.discret?'':'Je n’ai pas entendu de message. Touche pour reprendre.');
+        if(ended && !explicit && final && !this.manual && reprises<3 && patience(this.transcript)>1000) return this.listen(this.transcript,reprises+1);
         if(!explicit && (!final || this.manual)) {
           this.state('review',this.transcript);
           return;
@@ -137,20 +143,23 @@ export class VoiceSession {
         clearTimeout(this.timer);
         this.timer=setTimeout(()=>complete(),ms);
       };
-      mic.onstart=()=>{if(id===this.serial&&!this.transcript) arm(30000);};
+      mic.onstart=()=>{if(id===this.serial&&!this.transcript&&!this.discret) arm(30000);};
       mic.onresult=({results})=>{
         if(id!==this.serial) return;
         const parts=Array.from(results);
-        const draft=parts.map(r=>r[0].transcript.trim()).join(' ').trim();
+        // Certains téléphones renvoient toute la phrase à chaque morceau : elle ne compte qu'une fois
+        const draft=recoller([debut,...parts.map(r=>r[0].transcript)]);
         if(!draft) return;
         this.transcript=draft;
         final=parts.every(r=>r.isFinal);
         this.state('listening',draft);
         // Some mobile engines omit end. Never auto-send an interim amount.
-        arm(final?650:4500);
+        // Une hésitation ne coupe pas la phrase : 1,6 s après des mots sûrs, 4 s après « et… », « pour… », « euh… »
+        arm(final?(patience(draft)>1000?4000:1600):5000);
       };
       mic.onerror=({error})=>{
         if(id!==this.serial) return;
+        if(error==='no-speech'&&debut&&this.transcript===debut) return complete(false,false);
         if(this.transcript && error!=='not-allowed' && error!=='service-not-allowed'){
           final=false;
           return complete();
@@ -162,12 +171,13 @@ export class VoiceSession {
           :'Écoute interrompue. Touche la sphère pour reprendre.');
       };
       mic.onend=()=>complete(false,true);
-      this.state('listening');
-      arm(8000);
+      this.state('listening',debut);
+      arm(debut?4000:this.discret?12000:8000);
       mic.start();
     } catch { this.stop('Impossible de démarrer le micro. Utilise le clavier.'); }
   }
-  reply(text:string, pause=false) {
+  reply(text:string, pause=false, discret=false) {
+    this.discret=discret;
     if(this.phase==='waiting') this.say(text,pause);
   }
   private say(text:string,pause:boolean) {

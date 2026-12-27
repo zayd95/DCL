@@ -17,6 +17,8 @@ import { stockQuestion, periodOf, type Topic } from '../brain/stockQuestion';
 import { readSheet } from '../brain/studyFiles';
 import {scenarioMemory,offer,revision} from '../brain/advisor';
 import {useLive} from '../brain/useLive';
+import { recoller } from '../brain/ecoute';
+import { ditAnnule, ditOui } from '../../../backend/parole';
 import { coerceRoute, emptyConversation, focusedTurn, recordConversation, replyForTurn, safeReadQuestion, type Location } from '../brain/conversation';
 declare const __OURY_CONVERSATION_PREVIEW__: boolean;
 import { Oury } from './Oury';
@@ -51,7 +53,7 @@ type Fiche = { id: number; v: Vente; etat?: 'facturee' | 'annulee' | 'remplacee'
 let fiches = 1;
 const fiche = (v: Vente): Fiche => ({ id: fiches++, v });
 const direFiches = (f: Fiche[]) => f.map((x) => direVente(x.v) + (x.etat === 'annulee' ? ' (annulée)' : x.etat === 'remplacee' ? ' (remplacée)' : x.etat ? '' : '. À confirmer sur la fiche.')).join('\n');
-type Msg = Knowledge & { ventes?: Fiche[]; rep?:RepAnswer; work?:Work; billing?: BillingTurn; privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
+type Msg = Knowledge & { /** réponses probables à toucher */ choix?: string[]; /** à dire à voix haute à la place du texte */ voix?: string; ventes?: Fiche[]; rep?:RepAnswer; work?:Work; billing?: BillingTurn; privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
 
 const QUICK_FINANCE = ['Briefing du jour', 'Qui me doit de l’argent ?', 'Quelles chambres sont libres ?'];
 const QUICK_STOCK = ['Stock par produit', 'Quels lots expirent bientôt ?', 'Quelles chambres sont libres ?'];
@@ -138,34 +140,18 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
   });
   const directAudio=!!profile.direction && !manual && !classic;
   const understandTurn=useUnderstanding(profile,desk,reps,messages,prefs);
-  const live=useLive((next,text)=>{setPhase(next);setCaption(text);},
-    (role,text)=>{showThread();setMessages(prev=>[...prev,{role,text,privateCheck:true}]);},
-    ()=>voice.current?.start(),
-    async (text,valid,general)=>{
-      const inferred=await understandTurn(text,valid,true,undefined,general);
-      if(!valid())return '';
-      if(inferred){
-        showThread();
-        setMessages(prev=>[...prev,{role:'model',...inferred,privateCheck:true}]);
-        return inferred.text;
-      }
-      if(general)return 'Je n’ai pas pu vérifier la réponse. Ne modifie aucun dossier.';
-      if(reps.matches(text)&&(!desk.focused()||/commercial/i.test(text))){
-        const rep=await reps.turn(text,valid);
-        if(!valid())return '';
-        if(rep.plan)desk.pause();
-        showThread();
-        setMessages(prev=>[...prev,{role:'model',text:rep.text,rep,privateCheck:true}]);
-        return rep.text;
-      }
-      const result=desk.turn(text);
-      if(!result)return '';
-      showThread();
-      setMessages(prev=>[...prev,{role:'model',...result,privateCheck:true}]);
-      return result.text;
-    });
+  // Les deux voix (directe, appareil) ne font qu'écouter et lire : la phrase suit le même chemin qu'un message écrit
+  const aDire=useRef(false);
+  const live=useLive((next,text)=>{setPhase(next);setCaption(text);},text=>{aDire.current=true;turn.current(text);},()=>voice.current?.start());
+  const dire=(text:string,pause=false,attente?:number)=>{
+    if(aDire.current){aDire.current=false;if(pause)live.say(text,2500);else live.say(text,attente);}
+    else voice.current?.reply(text,pause,attente!==undefined);
+  };
+  /** Phrase dictée en cours de traitement : si la personne continue, les deux morceaux n'en font qu'une */
+  const dictee=useRef<{texte:string;arret:AbortController}|null>(null);
+  const suite=useRef('');
   const stop = () => {
-    live.stop();
+    live.stop();aDire.current=false;suite.current='';
     priorities.current=[];
     voice.current?.stop();
     context.current = {};
@@ -233,11 +219,11 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     const ventes = surFiche(m.ventes, id, change);
     return { ...m, ventes, text: direFiches(ventes) };
   }));
-  const poserVentes = (all: Msg[], ventes: Vente[], extra: Msg[]): Msg[] => {
+  const poserVentes = (all: Msg[], ventes: Vente[], extra: Msg[], voix?: string): Msg[] => {
     const suite = ouvertes.length === 1 && ventes.length === 1 && memeCommande(ventes[0], ouvertes[0].v) ? ouvertes[0].id : 0;
     const avant = suite ? all.map((m) => { if (!m.ventes?.some((f) => f.id === suite)) return m; const f = surFiche(m.ventes, suite, { etat: 'remplacee' }); return { ...m, ventes: f, text: direFiches(f) }; }) : all;
     const f = ventes.map(fiche);
-    return [...avant, ...extra, { role: 'model', text: direFiches(f), ventes: f, privateCheck: true }];
+    return [...avant, ...extra, { role: 'model', text: direFiches(f), ventes: f, voix, privateCheck: true }];
   };
 
   const byDepot = async (reference:string):Promise<Location[]> => {
@@ -249,9 +235,22 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
   };
   const send = async (text: string, files = pending, byVoice = false, shortcut = false) => {
     if (!byVoice && voice.current && voice.current.phase !== 'idle') stop();
+    if (byVoice && busy) {
+      // Phrase continuée avant la réponse : on reprend tout, sinon elle attend son tour
+      if (!dictee.current) { suite.current = recoller([suite.current, text]); return; }
+      dictee.current.arret.abort();
+      text = recoller([dictee.current.texte, text]);
+      dictee.current = null;
+    }
+    // Rien ne se valide à la voix : « oui » rappelle le geste, « annule » retire une fiche jamais enregistrée
+    if (byVoice && (ditOui(text) || ditAnnule(text))) {
+      const attend = messages.at(-1)?.action && !messages.at(-1)!.action!.state;
+      if (ouvertes.length === 1 && ditAnnule(text)) { retoucher(ouvertes[0].id, { etat: 'annulee' }); return dire('Vente annulée. Rien n’est enregistré.'); }
+      if (ouvertes.length || attend) { showPanel(false); return dire(ouvertes.length ? (ditOui(text) ? 'Touche Facturer sur la fiche.' : 'Touche Annuler sur la fiche.') : ditOui(text) ? 'Touche Confirmer à l’écran.' : 'Touche Annuler à l’écran.', false, 15000); }
+    }
     const original = (byVoice ? text.trim().replace(/[.?!]+$/, '') : text.trim()) || (files.length ? (files.length > 1 ? 'Analyse ces documents.' : 'Analyse ce document.') : '');
     const t = !files.length ? address(original) || original : original;
-    if (!t || busy || desk.checking || preparing) { if (byVoice) stop(); return; }
+    if (!t || (busy && !byVoice) || desk.checking || preparing) { if (byVoice) stop(); return; }
     if(!trial && !byVoice && mode!=='live'){
       const topic=stockQuestion(t) || (job && periodOf(t)?job.topic:null);
       if(!topic){setIssue('Choisis une analyse de stock ou reviens sur Depotek pour une autre question.');return;}
@@ -278,12 +277,17 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
     }
     const eligible = !!profile.direction && !files.length;
     // Conversation libre d'abord. Sans réponse du modèle, l'ancien circuit ci-dessous prend le relais.
-    if(eligible&&!byVoice&&!shortcut&&!saved.cash.get()&&!/\bcommercia(?:l|le|ux|les)\b/i.test(t)&&!staysLocal(t,desk.focused()||!!messages.at(-1)?.rep?.plan?.kind)){
-      setBusy(true);setInput('');echo(t);
+    if(eligible&&!shortcut&&!saved.cash.get()&&!/\bcommercia(?:l|le|ux|les)\b/i.test(t)&&!staysLocal(t,desk.focused()||!!messages.at(-1)?.rep?.plan?.kind)){
+      // Ce qui a été entendu s'affiche tel quel
+      const dit=byVoice?address(text.trim())||t:t;
+      const arret=new AbortController();
+      if(byVoice)dictee.current={texte:text,arret};
+      setBusy(true);setInput('');echo(dit);
       requestAnimationFrame(()=>endRef.current?.scrollIntoView());
       try{
         const free=await freeChat({
-          turns:chatTurns(messages,t),language:languages[prefs.lang],detailed:prefs.style==='Détaillé',
+          voix:byVoice,signal:arret.signal,patience:byVoice?12000:undefined,
+          turns:chatTurns(messages,dit),language:languages[prefs.lang],detailed:prefs.style==='Détaillé',
           token:(await supabase.auth.getSession()).data.session?.access_token,stage:setStage,vente:ouvertes.length===1?ouvertes[0].v:undefined,
           display:value=>{
             showPartial(value);
@@ -291,15 +295,16 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
             if(box&&box.scrollHeight-box.scrollTop-box.clientHeight<110)requestAnimationFrame(()=>endRef.current?.scrollIntoView());
           },
         });
+        if(arret.signal.aborted)return;
         if(free?.ventes){
-          setMessages(prev=>poserVentes(prev,free.ventes!,[{role:'user',text:t,privateCheck:true}]));
+          setMessages(prev=>poserVentes(prev,free.ventes!,[{role:'user',text:dit,privateCheck:true}],free.voix));
           return;
         }
         if(free){
-          setMessages(prev=>[...prev,{role:'user',text:t,privateCheck:true},{role:'model',text:free.text,action:free.action,privateCheck:true}]);
+          setMessages(prev=>[...prev,{role:'user',text:dit,privateCheck:true},{role:'model',text:free.text,action:free.action,choix:free.choix,privateCheck:true}]);
           return;
         }
-      }finally{echo('');showPartial('');setBusy(false);setStage('');}
+      }finally{if(!arret.signal.aborted){dictee.current=null;echo('');showPartial('');setBusy(false);setStage('');}}
     }
     if(eligible&&!shortcut&&(!saved.cash.get()||messages.at(-1)?.rep?.plan?.kind||desk.focused()||!/^\d/.test(t))){
       setBusy(true);setInput('');echo(t);
@@ -539,19 +544,22 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
   },[active]);
   useEffect(() => {
     const last = messages.at(-1);
-    if (!busy && last?.role === 'model' && voice.current?.phase === 'waiting') {
-      const fichier=last.ventes?.some((f)=>!f.etat);
-      if(last.action||fichier) showPanel(false);
-      voice.current.reply(fichier ? 'La vente est à l’écran. Vérifie-la et touche Facturer.' : last.action ? 'Vérifie les détails à l’écran et touche Confirmer ou Annuler.' : last.text,
-        !!last.action || !!fichier || last.text.startsWith('⚠️'));
+    if (!busy && last?.role === 'model' && (aDire.current || voice.current?.phase === 'waiting')) {
+      const fiche=last.ventes?.some((f)=>!f.etat);
+      // La fiche, les boutons et les réponses à toucher passent devant ; le micro reste ouvert quelques secondes pour corriger
+      if(last.action||fiche||last.choix) showPanel(false);
+      const erreur=last.text.startsWith('⚠️');
+      dire(last.voix ?? (last.action ? 'Vérifie les détails à l’écran et touche Confirmer ou Annuler.' : last.choix ? `${last.text} ${last.choix.join(', ou ')}.` : last.text),
+        !!last.action || erreur, fiche || last.choix ? 12000 : undefined);
     }
+    if (!busy && suite.current) { const encore=suite.current; suite.current=''; turn.current(encore); }
   }, [busy,messages]);
   const listen = () => {
     if(listening) { stop(); return; }
 
     if(!busy && !preparing && !pending.length) {
       showPanel(true);
-      if(directAudio&&!saved.cash.get())live.start(prefs,memory,offers);else voice.current?.start();
+      if(directAudio&&!saved.cash.get())live.start();else voice.current?.start();
     }
   };
 
@@ -623,7 +631,8 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       recognition.current=rec;setDictating(true);rec.start();
     }catch{recognition.current=null;setDictating(false);setIssue('Utilise la dictée du clavier sur ce navigateur.');}
   };
-  const locked=busy||desk.checking||listening||dictating||!!preparing||!!pending.length;
+  const occupe=busy||desk.checking||dictating||!!preparing||!!pending.length;
+  const locked=occupe||listening;
 
   return (
     <div className="hub-assistant h-full flex flex-col">
@@ -707,12 +716,13 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
                         </span>)}
                   </div>
                 )}
-                {m.role === 'user' ? m.text : m.ventes ? <div className="space-y-4">{m.ventes.map((f) => f.etat
+                {m.role === 'user' ? m.text : m.ventes ? <div className="space-y-4" onClickCapture={(e) => { if (listening && (e.target as HTMLElement).closest('.facturer')) stop(); }}>{m.ventes.map((f) => f.etat
                   ? <p key={f.id} className="fiche-pliee">{f.v.client || 'Vente'} : {f.etat === 'annulee' ? 'annulée' : f.etat === 'remplacee' ? 'mise à jour plus bas' : 'facturée'}</p>
-                  : <FicheVente key={f.id} vente={f.v} profile={profile} locked={locked} onChange={(v) => retoucher(f.id, { v })}
+                  : <FicheVente key={f.id} vente={f.v} profile={profile} locked={occupe} onChange={(v) => retoucher(f.id, { v })}
                       onCancel={() => retoucher(f.id, { etat: 'annulee' })}
                       onDone={(reply) => { retoucher(f.id, { etat: 'facturee' }); setMessages((all) => [...all, { role: 'model', text: reply }]); }} />)}</div>
                   : <RichText text={m.text} />}
+                {isLast && m.choix && <div className="reponses">{m.choix.map((c) => <button type="button" key={c} disabled={occupe} onClick={() => { stop(); void send(c, []); }}>{c}</button>)}</div>}
                 {m.sources?.length ? <details className="mt-2 border-t border-border-default pt-2 text-caption">
                   <summary className="cursor-pointer font-semibold text-brand">Sources consultées · {m.sources.length}</summary>
                   {m.sources.map(s=><a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer" className="block py-2 text-brand break-words">{s.title} ↗</a>)}

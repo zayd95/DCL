@@ -73,7 +73,7 @@ export function Oury({phase,caption,reply,busy,close,chat,toggle,prefs,change,ad
           <option value={0.85}>Posé</option><option value={1}>Naturel</option><option value={1.15}>Rapide</option></select></label></>}
         <label>Réponses IA<select value={prefs.style} onChange={e=>change({...prefs,style:e.target.value as Preferences['style']})}>
           <option value="Bref">Directes</option><option value="Détaillé">Détaillées</option></select></label>
-        {directAudio?<p>Audio et rapports demandés transmis à OpenAI via Vercel. Lecture seule. Tu peux interrompre OURY en parlant. Wolof et pulaar expérimentaux. Si la connexion échoue, tu peux choisir la voix de l’appareil ou le clavier.</p>:<><p>Après relecture, vérifie la transcription puis touche la flèche pour l’envoyer. Touche le micro pour le message suivant.</p>
+        {directAudio?<p>Ta voix et les réponses lues passent par OpenAI via Vercel. Prends ton temps : OURY attend la fin de ta phrase et tu peux te corriger. Rien n’est enregistré sans toucher l’écran. Tu peux l’interrompre en parlant. Wolof et pulaar expérimentaux. Si la connexion échoue, choisis la voix de l’appareil ou le clavier.</p>:<><p>Après relecture, vérifie la transcription puis touche la flèche pour l’envoyer. Touche le micro pour le message suivant.</p>
         <p>{!voices.length?'Aucune voix correspondante détectée. Essaie le clavier. ':''}Voix de synthèse et reconnaissance selon l’appareil. Wolof et pulaar expérimentaux.</p>
         <p>Dis « Retiens que… » pour garder une note sur cet appareil, « Mes notes » pour les écouter ou « Oublie la note 1 » pour la retirer.</p></>}
       </article>}
