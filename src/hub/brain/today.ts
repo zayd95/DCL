@@ -59,7 +59,7 @@ const DETAIL: Record<string, (t: Alert) => string> = {
     return upper(t.title.replace(/^Conteneur \S+ /, '')) + (boxes ? ` · ${boxes.toLocaleString('fr-FR')} cartons` : '');
   },
   frais: () => 'Fret et douane à saisir, coût incomplet',
-  caisse: (t) => t.title.startsWith('Écart') ? 'Écart à expliquer' : 'À clôturer · ' + (t.body.match(/^([\d\s]+FCFA)/)?.[1] ?? '') + ' en espèces',
+  caisse: (t) => t.title.startsWith('Écart') ? 'Écart à expliquer' : 'À clôturer · ' + (t.body.match(/^([\d\s]+)FCFA/)?.[1] ?? '').trim() + ' F en espèces',
   equipe: () => 'Demande un accès',
   anomalie: (t) => /^Dérogation/.test(t.title) ? 'Vente passée malgré un blocage' : 'Perte déclarée · ' + (t.body.match(/soit ([\d\s]+FCFA)/)?.[1] ?? t.body),
   credit: () => 'Crédit dépassé, ventes bloquées',

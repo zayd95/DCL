@@ -290,7 +290,7 @@ export function InvoiceView({ invoiceId, profile, onChange }: { invoiceId: strin
             {lines.map((l, i) => (
               <tr key={i} className="border-b border-[#eee] align-top">
                 <td className="py-2">{l.product}{l.lots.length > 0 && <span className="block text-[11px] text-[#777]">Lot {l.lots.join(', ')}</span>}</td>
-                <td className="py-2 text-right tabular-nums">{qty(l.qty)} {l.unit}</td>
+                <td className="py-2 text-right tabular-nums">{qty(l.qty)} {l.unit}{l.qty >= 2 && l.unit === 'carton' ? 's' : ''}</td>
                 <td className="py-2 text-right tabular-nums">{fcfa(l.price)}</td>
                 <td className="py-2 text-right tabular-nums font-semibold">{fcfa(l.total)}</td>
               </tr>
@@ -323,7 +323,7 @@ export function InvoiceView({ invoiceId, profile, onChange }: { invoiceId: strin
           <ErrorNote error={refused} />
           <div className="grid grid-cols-2 gap-2">
             <button onClick={() => { setUndo(null); setWhy(''); setRefused(null); }} className="min-h-11 rounded-xl bg-surface-card text-body font-semibold text-brand">Garder</button>
-            <button disabled={busy || !why.trim()} onClick={cancel} className="min-h-11 rounded-xl bg-status-danger text-body font-semibold text-white disabled:opacity-40">{busy ? '…' : 'Annuler'}</button>
+            <button disabled={busy || !why.trim()} onClick={cancel} className="min-h-11 rounded-xl bg-status-danger text-body font-semibold text-white disabled:opacity-40">{busy ? '…' : undo.payment ? 'Annuler le paiement' : 'Annuler la facture'}</button>
           </div>
         </div>
       )}
