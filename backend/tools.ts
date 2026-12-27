@@ -4,6 +4,8 @@
 //     et l'utilisateur doit confirmer dans l'app.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fcfa, qty } from "./format.js";
+import { plat, rapprocher } from "./rapprocher.js";
+import { trouver } from "./vente.js";
 
 // deno-lint-ignore no-explicit-any
 type Args = Record<string, any>;
@@ -100,16 +102,24 @@ export const readTools = [
 
 export const writeTools = [
   {
-    name: "sortie_vente",
-    description: "Sortie de stock pour un client selon FEFO + facture automatique. Refuse les lots expirés, les prix sous le coût de revient et le dépassement de crédit.",
+    name: "vente",
+    description: "Vente à un client : UNE facture avec une ligne par produit, sortie de stock comprise. Un seul appel par client, avec TOUS ses produits dans lignes. " +
+      "L’application affiche ensuite une seule fiche à confirmer : client, lignes, prix, total, stock et crédit y sont contrôlés, et tout doute s’y règle en un geste.",
     parameters: obj({
-      produit: S, quantite: N, client: S,
-      prix_unitaire_fcfa: { ...I, description: "Si absent : prix par défaut du produit" },
-      depot: { ...S, description: "Optionnel" },
-      delai_paiement_jours: { ...I, description: "Optionnel, sinon conditions du client" },
-      forcer_credit: { ...B, description: "Dérogation manager (crédit ou prix sous le coût)" },
-      note: S,
-    }, ["produit", "quantite", "client"]),
+      client: { ...S, description: "Le client tel que la personne l’a écrit ou désigné, même approximatif : l’application le retrouve. Vide s’il n’est pas dit." },
+      lignes: {
+        type: "ARRAY", description: "Toute la commande, une ligne par produit",
+        items: obj({
+          produit: { ...S, description: "Code du catalogue" },
+          mots: { ...S, description: "Le produit tel que la personne l’a dit, ex. poulet" },
+          quantite: { ...N, description: "Dans l’unité du catalogue (cartons le plus souvent). Vide si elle n’est pas dite." },
+          prix_unitaire_fcfa: { ...I, description: "Seulement si la personne donne un prix" },
+        }, ["produit"]),
+      },
+      depot: { ...S, description: "Seulement si la personne nomme un entrepôt" },
+      delai_paiement_jours: { ...I, description: "Seulement si la personne le dit" },
+      note: { ...S, description: "Consigne de livraison, seulement si elle est dite" },
+    }, ["lignes"]),
   },
   {
     name: "encaissement_client",
@@ -304,6 +314,12 @@ export function summarizeWrite(name: string, raw: Args, label: Label = () => und
   const how: Record<string, string> = { especes: "en espèces", wave: "par Wave", orange_money: "par Orange Money", virement: "par virement", cheque: "par chèque" };
   const paid = a.mode ? ` ${how[payMethod(a.mode)] ?? `(${a.mode})`}` : "";
   switch (name) {
+    case "vente":
+      return `Une facture pour ${a.client} :\n` + ((a.lignes ?? []) as Args[]).map((l) => {
+        const p = label(l.produit), n = Number(l.quantite), u = p?.unit === "piece" ? "pièce" : p?.unit;
+        return `- ${qty(n)} ${u ? `${u}${n >= 2 && u !== "kg" ? "s" : ""} de` : "×"} ${p?.name ?? l.nom ?? l.produit}` +
+          (l.prix_unitaire_fcfa ? ` à ${fcfa(l.prix_unitaire_fcfa)}` : "");
+      }).join("\n") + (a.depot ? `\nDepuis ${a.depot}` : "") + (a.forcer_credit ? "\nMalgré le blocage (sera signalé)" : "");
     case "sortie_vente":
       return `Vendre ${units(a.quantite)} ${a.produit} à ${a.client}` +
         (a.prix_unitaire_fcfa ? `, ${fcfa(a.prix_unitaire_fcfa)} l’unité, total ${fcfa(a.quantite * a.prix_unitaire_fcfa)}` : " au prix habituel") +
@@ -343,6 +359,13 @@ export function summarizeWrite(name: string, raw: Args, label: Label = () => und
 export function runWriteTool(db: SupabaseClient, name: string, a: Args): Promise<unknown> {
   const call = async (fn: string, params: Args) => unwrap(await db.rpc(fn, stripUndefined(params)));
   switch (name) {
+    // Toute la commande en une seule opération : si une ligne ne passe pas, rien n'est écrit
+    case "vente":
+      return call("create_sale", {
+        p_client: a.client, p_depot: a.depot, p_due_days: a.delai_paiement_jours, p_force: a.forcer_credit ?? false, p_notes: a.note,
+        p_lines: ((a.lignes ?? []) as Args[]).map((l) => stripUndefined({ product: l.produit, qty: l.quantite, price: l.prix_unitaire_fcfa })),
+      });
+    // Ventes d'un seul produit proposées avant la commande à plusieurs lignes
     case "sortie_vente":
       return call("dispatch_fefo", {
         p_product: a.produit, p_qty: a.quantite, p_client: a.client, p_depot: a.depot,
@@ -404,6 +427,8 @@ export function runWriteTool(db: SupabaseClient, name: string, a: Args): Promise
 
 export function describeResult(name: string, r: Args): string {
   switch (name) {
+    case "vente":
+      return `✅ Facture ${r.invoice_number} : ${fcfa(r.total_xof)} pour ${r.client}, stock mis à jour.`;
     case "sortie_vente":
       return `✅ Sortie enregistrée. Facture ${r.invoice_number} : ${fcfa(r.total_xof)} pour ${r.client}.\n` +
         `Lots prélevés : ${(r.picks ?? []).map((p: Args) => `${p.lot_number} (${qty(p.qty)})`).join(", ")}`;
@@ -483,7 +508,7 @@ export async function checkOps(db: SupabaseClient, ops: { tool: string; args: Ar
         o.args.chambre = match[0].room_code;
       }
     }
-    if (o.args.produit && ["reception_lot", "sortie_vente", "transfert", "inventaire", "completer_lot", "deplacer_lot"].includes(o.tool) &&
+    if (o.args.produit && ["reception_lot", "transfert", "inventaire", "completer_lot", "deplacer_lot"].includes(o.tool) &&
       !created.has(low(o.args.produit))) {
       products ??= unwrap(await db.from("products").select("sku,name").eq("active", true)) as typeof products;
       const p = low(o.args.produit);
@@ -495,20 +520,26 @@ export async function checkOps(db: SupabaseClient, ops: { tool: string; args: Ar
             "Propose de le créer avec creer_produit dans la même réponse."));
       }
     }
-    // Une vente impossible se dit avant, pas après avoir touché Confirmer
-    if (o.tool === "sortie_vente" && !problems.length && o.args.client) {
-      // Contrôle muet ou en panne : la base refusera de toute façon une vente interdite
-      const quote = async () => (await db.rpc("sale_quote", stripUndefined({ p_client: o.args.client, p_depot: o.args.depot,
-        p_lines: [{ product: o.args.produit, qty: o.args.quantite, price: o.args.prix_unitaire_fcfa ?? "" }] }))).data as Args | null;
-      const q = await quote().catch(() => null);
-      if (!q) continue;
-      const line = (q.lines ?? [])[0];
-      if (line && Number(line.available) < Number(line.qty)) problems.push(`${n}stock insuffisant pour ${line.product} : ${qty(line.available)} disponible(s), ${qty(line.qty)} demandé(s). Dis-le et propose la quantité possible.`);
-      else if (line && line.price == null) problems.push(`${n}aucun prix habituel pour ${line.product} : demande le prix.`);
-      else if (!o.args.forcer_credit && q.ok === false) {
-        const why = [q.over_limit ? `cette vente dépasse la limite de crédit du client (doit ${fcfa(q.balance ?? 0)}, limite ${fcfa(q.credit_limit ?? 0)}, vente ${fcfa(q.total)})` : "", ...(line?.warnings ?? [])].filter(Boolean).join(" ; ");
-        problems.push(`${n}vente bloquée : ${why}. Explique-le en une phrase et donne ton avis. Si la personne confirme ensuite qu’elle veut quand même, rappelle l’outil avec forcer_credit.`);
+    // Vente mêlée à d'autres opérations (créer le client puis vendre) : contrôlée ici. Seule, elle passe par preparerVentes.
+    if (o.tool === "vente") {
+      products ??= unwrap(await db.from("products").select("sku,name").eq("active", true)) as typeof products;
+      const lines = (o.args.lignes ?? []) as Args[];
+      if (!lines.length) problems.push(`${n}aucun produit dans la vente.`);
+      for (const l of lines) {
+        const p = trouver(l.produit, products!) ?? trouver(l.mots, products!);
+        if (p) l.produit = p.sku;
+        else if (!created.has(low(l.produit))) problems.push(`${n}produit « ${l.mots || l.produit} » introuvable ou ambigu : ${rapprocher(l.mots || l.produit, products!.map((x) => x.name)).choix.join(", ") || "demande lequel"}.`);
+        if (!(Number(l.quantite) > 0)) problems.push(`${n}quantité manquante pour ${p?.name ?? l.produit}.`);
       }
+      if (problems.length || !o.args.client) continue;
+      const known = !ops.some((x) => x.tool === "creer_client" && plat(x.args.nom) === plat(o.args.client));
+      const quote = async () => (await db.rpc("sale_quote", stripUndefined({ p_client: known ? o.args.client : undefined, p_depot: o.args.depot,
+        p_lines: lines.map((l) => stripUndefined({ product: l.produit, qty: l.quantite, price: l.prix_unitaire_fcfa })) }))).data as Args | null;
+      // Contrôle muet ou en panne : la base refusera de toute façon une vente interdite
+      const q = await quote().catch(() => null);
+      const why = [...((q?.lines ?? []) as Args[]).flatMap((l) => ((l.warnings ?? []) as string[]).map((w) => `${l.product} : ${w}`)),
+        ...(q?.over_limit ? [q.balance == null ? "le crédit du client doit être validé par la direction" : `crédit du client dépassé (doit ${fcfa(q.balance)}, limite ${fcfa(q.credit_limit ?? 0)}, vente ${fcfa(q.total)})`] : [])];
+      if (why.length) problems.push(`${n}${why.join(" ; ")}. Propose la vente seule, avec l’outil vente : la fiche dira quoi faire.`);
     }
   }
   return problems;

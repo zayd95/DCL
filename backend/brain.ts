@@ -1,9 +1,35 @@
 import { jsonSchema, streamText, tool, type ModelMessage, type ToolSet } from 'ai';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { checkOps, readTools, runReadTool, summarizeWrite, WRITE_TOOL_NAMES, writeTools } from './tools.js';
+import { designer, direVente, preparerVentes, type Vente } from './vente.js';
+import { neDitQue, plat, rapprocher } from './rapprocher.js';
 import type { Names } from './names.js';
 
 const flat = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+/** « Non, facture-le au supermarché Bayal », « Le lagoon » : la réponse ne change que le client, la commande affichée reste entière. */
+export function autreClient(texte: string, ouverte: Vente, clients: string[]): Vente | undefined {
+  if (/[?\d]/.test(texte)) return;
+  let t = plat(texte), avant = '';
+  const debut = /^(?:non|no|nan|nope|ok|oui|pardon|desole|plutot|finalement|en fait|en faite|alors|mets?|mettre|fais|fait|facture[rz]?|change[rz]?|vends?|c est|ce sera|sera|client|cliente|pour|chez|sur|au|aux|a|le|la|les|l|lui|du|de|d|moi|plutot|tout|ca|nom)(?: |$)/;
+  while (t !== avant) { avant = t; t = t.replace(debut, ''); }
+  if (!t || t.split(' ').length > 6) return;
+  const r = rapprocher(t, clients);
+  const vus = r.sur ? [r.sur] : r.choix;
+  if (!vus.length || !vus.every((n) => neDitQue(t, n))) return;
+  return designer(ouverte, t, clients);
+}
+/** Le modèle redonne parfois une commande amputée. Sans chiffre, produit ni mot de retrait dans le message, toutes les lignes restent. */
+export function gardeLignes(texte: string, v: Vente, ouverte: Vente): Vente {
+  const court = /\d/.test(texte) || /\b(?:sans|enleve\w*|retire\w*|seulement|juste|supprime\w*|que l\w|uniquement|only|remove|rien que)\b/.test(plat(texte));
+  // « Ajoute 5 thiof » : le modèle n'a renvoyé que l'ajout, le reste de la commande est gardé
+  if (/\b(?:r?ajoute\w*|aussi|encore|en plus|also|add)\b/.test(plat(texte)) && (!v.client || v.client === ouverte.client) && !v.lignes.some((l) => ouverte.lignes.some((x) => x.sku === l.sku)))
+    return { ...v, lignes: [...ouverte.lignes, ...v.lignes] };
+  if (court) return v;
+  const cle = (l: Vente['lignes'][number]) => `${l.sku}|${l.qte}`;
+  const anciennes = new Set(ouverte.lignes.map(cle));
+  return v.lignes.length < ouverte.lignes.length && v.lignes.every((l) => anciennes.has(cle(l))) ? { ...v, lignes: ouverte.lignes } : v;
+}
+
 /** Ce que la base refuserait après « Confirmer » est refusé avant : client inconnu, quantité ou montant nul. */
 export function checkPeople(ops: { tool: string; args: Record<string, unknown> }[], clients: string[]): string[] {
   const problems: string[] = [];
@@ -12,12 +38,12 @@ export function checkPeople(ops: { tool: string; args: Record<string, unknown> }
     for (const key of ['client', 'client_proprietaire']) {
       const wanted = flat(args[key]);
       if (!wanted || created.includes(wanted)) continue;
-      const exact = clients.filter((c) => flat(c) === wanted);
-      const near = exact.length ? exact : clients.filter((c) => flat(c).includes(wanted));
-      if (near.length === 1) args[key] = near[0];
-      else problems.push(near.length ? `plusieurs clients correspondent à « ${args[key]} » : ${near.slice(0, 5).join(', ')}. Demande lequel.`
+      const r = rapprocher(args[key], clients);
+      if (r.sur) args[key] = r.sur;
+      else problems.push(r.choix.length ? `« ${args[key]} » peut être : ${r.choix.join(', ')}. Demande lequel, en citant ces noms.`
         : `« ${args[key]} » n'est pas dans la liste des clients. Demande si c'est un nouveau client ou un autre nom ; ne le crée pas sans accord.`);
     }
+    // Vente : les quantités se contrôlent ligne par ligne, avec le stock
     for (const key of ['quantite', 'montant_fcfa', 'prix_fcfa'])
       if (key in args && !(Number(args[key]) > 0)) problems.push(`${key} doit être supérieur à zéro (${name}).`);
   }
@@ -37,7 +63,7 @@ export type Turn = { role: 'user' | 'model'; text: string };
 export type Product = { sku: string; name: string; unit_type: string; default_price_xof: number | null };
 export type Event =
   | { type: 'start' } | { type: 'stage'; value: string } | { type: 'text'; value: string } | { type: 'reset' }
-  | { type: 'action'; id: string; summary: string } | { type: 'handoff' } | { type: 'done' } | { type: 'error' };
+  | { type: 'action'; id: string; summary: string } | { type: 'ventes'; ventes: Vente[]; texte: string } | { type: 'handoff' } | { type: 'done' } | { type: 'error' };
 
 const HANDOFF = 'outil_specialise';
 const stages: Record<string, string> = {
@@ -87,6 +113,8 @@ Données et actions
 - Si la personne demande plusieurs choses, fais-les toutes. Lance plusieurs lectures en même temps si besoin.
 - Écriture (vente, encaissement, réception, transfert, inventaire, client, location…) : appelle directement l'outil. L'application affiche alors Confirmer / Annuler ; rien n'est enregistré avant. Ne dis jamais qu'une opération est faite sans message ✅ dans la conversation. Si la personne écrit "oui" ou "confirme" alors qu'une proposition attend, dis-lui de toucher Confirmer.
 - Prix non précisé : n'en demande pas, le prix habituel s'applique (laisse le champ vide).
+- Vente ou facture : appelle tout de suite l'outil vente, une fois par client, avec TOUS les produits dans lignes. Un client = une facture. N'attends rien : client approximatif ou absent, produit à préciser, quantité manquante, stock, prix, crédit dépassé, tout se règle en un geste sur la fiche que l'application affiche. Ne vérifie pas le crédit ni le stock avant, ne demande ni code client, ni téléphone, ni mot comme "force".
+- Si une vente est déjà affichée et que la personne corrige quelque chose (client, produit, quantité, prix), rappelle l'outil vente avec la commande COMPLÈTE corrigée.
 - N'écris QUE sur demande claire. Une question, une hypothèse, une promesse de paiement ou un projet n'est pas un ordre.
 - Une promesse de paiement ou une note de relance ne s'enregistre pas depuis ici : ne dis pas "je note". Dis qu'elle se note dans Créances, sur la fiche du client, au Suivi de relance, et qu'une alerte partira si la date passe.
 - Marge ou gain sur un produit : prix de vente moins prix_de_revient_unitaire_frais_compris_xof de stock_produits. C'est le bon chiffre, donne-le sans réserve.
@@ -102,7 +130,7 @@ Noms protégés
 - Les clients apparaissent sous des codes comme CLT9 et les téléphones TEL1. La personne voit les vrais noms. Recopie le code exactement, y compris dans les outils. Ne parle jamais de codes.
 - "CLT3/CLT7" veut dire que le nom tapé correspond à plusieurs clients : demande lequel, en citant les codes séparément. CLIENT_AMBIGU : demande le nom complet.
 - Les codes COM1 sont des commerciaux (vendeurs internes), jamais des clients : toute question ou opération sur eux passe par outil_specialise.
-- Un nom écrit en toutes lettres n'est PAS un client connu : dis simplement qu'il n'est pas dans la liste et propose de créer la fiche. N'invente jamais un client, un nom proche ou un code.
+- Un nom écrit en toutes lettres n'a pas été reconnu tel quel : passe-le comme il est écrit à l'outil (vente, creances, encaissement…), l'application cherche le nom proche. Dis qu'il n'est pas dans la liste seulement si l'outil le dit. N'invente jamais un client ni un code, et ne demande jamais un code à la personne.
 
 ${o.products.length && o.products.length <= 80
     ? 'Catalogue (code | nom | unité | prix par défaut FCFA). Utilise le code dans les outils :\n' + o.products.map((p) => `${p.sku} | ${p.name} | ${p.unit_type} | ${p.default_price_xof ?? '—'}`).join('\n')
@@ -146,8 +174,15 @@ async function readContainers(db: SupabaseClient, number: unknown) {
 
 export async function converse(o: {
   db: SupabaseClient; userId: string; turns: Turn[]; names: Names; clients?: string[]; system: string;
-  emit: (e: Event) => void; signal: AbortSignal; stream?: typeof streamText; products?: Product[];
+  emit: (e: Event) => void; signal: AbortSignal; stream?: typeof streamText; products?: Product[]; /** vente affichée, pas encore confirmée */ ouverte?: Vente;
 }): Promise<void> {
+  const clients = o.clients ?? [];
+  const dernier = o.turns.at(-1)?.text ?? '';
+  const montrer = (ventes: Vente[]) => { o.emit({ type: 'ventes', ventes, texte: ventes.map(direVente).join('\n') }); o.emit({ type: 'done' }); };
+  // Seul le client change : aucune lecture par le modèle, la fiche se met à jour tout de suite
+  const change = o.ouverte && autreClient(dernier, o.ouverte, clients);
+  if (change) return montrer([change]);
+  const system = o.ouverte ? `${o.system}\n\nVente affichée à l'écran, pas encore confirmée : ${o.names.mask(direVente(o.ouverte))}. Codes : ${o.ouverte.lignes.map((l) => l.sku || '?').join(', ')}. Pour l'enregistrer, la personne touche Facturer sur la fiche.` : o.system;
   const label = (sku: unknown) => { const p = o.products?.find((x) => x.sku === sku || x.name === sku); return p && { name: p.name, unit: p.unit_type }; };
   const messages: ModelMessage[] = [];
   for (const t of o.turns) {
@@ -158,6 +193,13 @@ export async function converse(o: {
     if (last?.role === role) last.content = `${last.content}\n${content}`;
     else if (messages.length || role === 'user') messages.push({ role, content } as ModelMessage);
   }
+  // Lectures par client : « Lagoon me doit combien ? » trouve Le Lagon
+  const lire = (nom: string, input: Record<string, unknown>) => {
+    const args = o.names.unmaskData(input) as Record<string, unknown>;
+    const champ = nom === 'clients' ? 'recherche' : 'client';
+    const r = args[champ] ? rapprocher(args[champ], clients) : { choix: [] };
+    return r.sur ? { ...args, [champ]: r.sur } : args;
+  };
   for (let step = 0; step < 6; step++) {
     let calls: { id: string; name: string; input: Record<string, unknown> }[] = [];
     let said = '';
@@ -168,7 +210,7 @@ export async function converse(o: {
       const out = o.names.stream((value) => o.emit({ type: 'text', value: value.replace(/\s?→/g, ' :') }));
       try {
         const run = (o.stream ?? streamText)({
-          model, system: o.system, messages, tools,
+          model, system, messages, tools,
           toolChoice: step === 5 ? 'none' : 'auto',
           providerOptions: { anthropic: { thinking: { type: 'disabled' } }, openai: { reasoningEffort: 'none', store: false }, google: { thinkingConfig: { thinkingBudget: 0 } } },
           maxRetries: 0, maxOutputTokens: 1800, abortSignal: o.signal, onError: () => {},
@@ -202,8 +244,17 @@ export async function converse(o: {
 
     const writes = calls.filter((c) => WRITE_TOOL_NAMES.has(c.name));
     const ops = writes.map((c) => ({ tool: c.name, args: o.names.unmaskData(c.input) as Record<string, unknown> }));
-    const problems = ops.length ? [...checkPeople(ops, o.clients ?? []), ...await checkOps(o.db, ops)] : [];
     const early = writes.length > 0 && calls.length > writes.length; // lecture et écriture mêlées : lire d'abord
+    // Uniquement des ventes : une fiche par client. Stock, prix et crédit y sont lus en direct, une lecture de plus n'apporte rien.
+    if (ops.length && ops.every((x) => x.tool === 'vente')) {
+      const ventes = preparerVentes(ops.map((x) => x.args), (o.products ?? []) as { sku: string; name: string; unit_type: string }[], clients, o.ouverte)
+        .map((v) => o.ouverte ? gardeLignes(dernier, v, o.ouverte) : v);
+      if (ventes.length && ventes.every((v) => v.lignes.length) && !(early && ventes.some((v) => v.lignes.some((l) => !l.qte)))) {
+        if (said) o.emit({ type: 'reset' });
+        return montrer(ventes);
+      }
+    }
+    const problems = ops.length ? [...checkPeople(ops, clients), ...await checkOps(o.db, ops)] : [];
     if (ops.length && !problems.length && !early) {
       const lines = ops.map((x) => summarizeWrite(x.tool, x.args, label));
       const summary = lines.length === 1 ? lines[0] : lines.map((l, i) => `${i + 1}. ${l}`).join('\n');
@@ -220,7 +271,7 @@ export async function converse(o: {
     const results = await Promise.all(calls.map(async (c) => {
       let value: unknown;
       if (WRITE_TOOL_NAMES.has(c.name)) value = { erreur: problems.length ? 'Non proposé, à corriger : ' + problems.join(' | ') : 'Pas encore proposé : lis d’abord le résultat de tes lectures, puis rappelle cet outil si tout est bon.' };
-      else try { value = compact(c.name === 'conteneurs' ? await readContainers(o.db, c.input.numero) : c.name === 'caisse' ? await readCash(o.db, c.input.date) : await runReadTool(o.db, c.name, o.names.unmaskData(c.input) as Record<string, unknown>)); }
+      else try { value = compact(c.name === 'conteneurs' ? await readContainers(o.db, c.input.numero) : c.name === 'caisse' ? await readCash(o.db, c.input.date) : await runReadTool(o.db, c.name, lire(c.name, c.input))); }
       catch (e) { value = { erreur: e instanceof Error ? e.message : String(e) }; }
       return { type: 'tool-result' as const, toolCallId: c.id, toolName: c.name, output: { type: 'json' as const, value: (o.names.maskData(value) ?? null) as never } };
     }));

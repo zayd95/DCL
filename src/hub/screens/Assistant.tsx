@@ -33,6 +33,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Sheet, Mic, ArrowUp, Check, X, Paperclip, Copy, Volume2, RotateCcw, Square } from 'lucide-react';
 import { Document } from '../icons';
 import { CarteFacture } from '../facture/CarteFacture';
+import { FicheVente } from '../facture/FicheVente';
+import { direVente, memeCommande, type Vente } from '../../../backend/vente';
 import { numeros } from '../facture/charger';
 import { supabase, rpc, type Profile, canSeeFinance } from '../supabase';
 import { prepareFile, MAX_TOTAL, type Attachment } from '../attach';
@@ -44,7 +46,12 @@ import { amount, createInvoiceTrial, trialExample, trialNumber, type BillingTurn
 import { invoicePdf } from '../brain/invoicePdf';
 
 type FileMeta = Pick<Attachment, 'name' | 'kind' | 'preview'>;
-type Msg = Knowledge & { rep?:RepAnswer; work?:Work; billing?: BillingTurn; privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
+/** Une vente affichée : ouverte tant qu'elle n'a ni facture, ni annulation, ni version plus récente. */
+type Fiche = { id: number; v: Vente; etat?: 'facturee' | 'annulee' | 'remplacee' };
+let fiches = 1;
+const fiche = (v: Vente): Fiche => ({ id: fiches++, v });
+const direFiches = (f: Fiche[]) => f.map((x) => direVente(x.v) + (x.etat === 'annulee' ? ' (annulée)' : x.etat === 'remplacee' ? ' (remplacée)' : x.etat ? '' : '. À confirmer sur la fiche.')).join('\n');
+type Msg = Knowledge & { ventes?: Fiche[]; rep?:RepAnswer; work?:Work; billing?: BillingTurn; privateCheck?: boolean; role: 'user' | 'model'; text: string; files?: FileMeta[]; action?: { id: string; summary: string; state?: 'done' } };
 
 const QUICK_FINANCE = ['Briefing du jour', 'Qui me doit de l’argent ?', 'Quelles chambres sont libres ?'];
 const QUICK_STOCK = ['Stock par produit', 'Quels lots expirent bientôt ?', 'Quelles chambres sont libres ?'];
@@ -216,7 +223,21 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       try { detail = (await ctx?.json())?.error ?? detail; } catch { /* corps non JSON */ }
       throw new Error(detail);
     }
-    return data as { reply: string; pending_action?: { id: string; summary: string } };
+    return data as { reply: string; pending_action?: { id: string; summary: string }; ventes?: Vente[] };
+  };
+  // Une seule vente ouverte : la suite de la conversation la retouche. Plusieurs : chacune se règle sur sa fiche.
+  const ouvertes = messages.flatMap((m) => (m.ventes ?? []).filter((f) => !f.etat));
+  const surFiche = (f: Fiche[], id: number, change: Partial<Fiche>) => f.map((x) => (x.id === id ? { ...x, ...change } : x));
+  const retoucher = (id: number, change: Partial<Fiche>) => setMessages((all) => all.map((m) => {
+    if (!m.ventes?.some((f) => f.id === id)) return m;
+    const ventes = surFiche(m.ventes, id, change);
+    return { ...m, ventes, text: direFiches(ventes) };
+  }));
+  const poserVentes = (all: Msg[], ventes: Vente[], extra: Msg[]): Msg[] => {
+    const suite = ouvertes.length === 1 && ventes.length === 1 && memeCommande(ventes[0], ouvertes[0].v) ? ouvertes[0].id : 0;
+    const avant = suite ? all.map((m) => { if (!m.ventes?.some((f) => f.id === suite)) return m; const f = surFiche(m.ventes, suite, { etat: 'remplacee' }); return { ...m, ventes: f, text: direFiches(f) }; }) : all;
+    const f = ventes.map(fiche);
+    return [...avant, ...extra, { role: 'model', text: direFiches(f), ventes: f, privateCheck: true }];
   };
 
   const byDepot = async (reference:string):Promise<Location[]> => {
@@ -263,13 +284,17 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       try{
         const free=await freeChat({
           turns:chatTurns(messages,t),language:languages[prefs.lang],detailed:prefs.style==='Détaillé',
-          token:(await supabase.auth.getSession()).data.session?.access_token,stage:setStage,
+          token:(await supabase.auth.getSession()).data.session?.access_token,stage:setStage,vente:ouvertes.length===1?ouvertes[0].v:undefined,
           display:value=>{
             showPartial(value);
             const box=page.current;
             if(box&&box.scrollHeight-box.scrollTop-box.clientHeight<110)requestAnimationFrame(()=>endRef.current?.scrollIntoView());
           },
         });
+        if(free?.ventes){
+          setMessages(prev=>poserVentes(prev,free.ventes!,[{role:'user',text:t,privateCheck:true}]));
+          return;
+        }
         if(free){
           setMessages(prev=>[...prev,{role:'user',text:t,privateCheck:true},{role:'model',text:free.text,action:free.action,privateCheck:true}]);
           return;
@@ -417,8 +442,9 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
         if (review) return answer(await audit(rpc));
         const checked = await inspectFiles(files, t, call, (tables,ai) => compareFiles(tables,rpc,ai), setStage);
         if ('privateText' in checked) return answer(checked.privateText!);
-        const res = checked.result;
+        const res = checked.result as typeof checked.result & { ventes?: Vente[] };
         // Keep the ordinary conversation and its follow-up questions for non-statements.
+        if (res.ventes?.length) { setMessages(m => poserVentes(m.map((item, i) => i === idx ? {...item, privateCheck: false} : item), res.ventes!, [])); return; }
         setMessages(m => [...m.map((item, i) => i === idx ? {...item, privateCheck: false} : item),
           {role:'model', text:res.reply, action:res.pending_action}]);
         return;
@@ -459,7 +485,8 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
         }));
       history[history.length-1].text = guidance(history[history.length-1].text) +
         '\n[' + personality(prefs,byVoice) + ']';
-      const res = await call({ messages: history });
+      const res = await call({ messages: history, cartes: true });
+      if (res.ventes?.length) { setMessages((m) => poserVentes(m, res.ventes!, [])); return; }
       setMessages((m) => [...m, { role: 'model', text: res.reply, action: res.pending_action }]);
     } catch (e) {
       setMessages((m) => [...m, { role: 'model', privateCheck, text: `⚠️ ${explainError(e)}` }]);
@@ -513,9 +540,10 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
   useEffect(() => {
     const last = messages.at(-1);
     if (!busy && last?.role === 'model' && voice.current?.phase === 'waiting') {
-      if(last.action) showPanel(false);
-      voice.current.reply(last.action ? 'Vérifie les détails à l’écran et touche Confirmer ou Annuler.' : last.text,
-        !!last.action || last.text.startsWith('⚠️'));
+      const fichier=last.ventes?.some((f)=>!f.etat);
+      if(last.action||fichier) showPanel(false);
+      voice.current.reply(fichier ? 'La vente est à l’écran. Vérifie-la et touche Facturer.' : last.action ? 'Vérifie les détails à l’écran et touche Confirmer ou Annuler.' : last.text,
+        !!last.action || !!fichier || last.text.startsWith('⚠️'));
     }
   }, [busy,messages]);
   const listen = () => {
@@ -675,7 +703,12 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
                         </span>)}
                   </div>
                 )}
-                {m.role === 'user' ? m.text : <RichText text={m.text} />}
+                {m.role === 'user' ? m.text : m.ventes ? <div className="space-y-4">{m.ventes.map((f) => f.etat
+                  ? <p key={f.id} className="fiche-pliee">{direVente(f.v).replace(', une seule facture', '')}{f.etat === 'annulee' ? '. Annulée.' : f.etat === 'remplacee' ? '. Remplacée plus bas.' : '. Facturée.'}</p>
+                  : <FicheVente key={f.id} vente={f.v} profile={profile} locked={locked} onChange={(v) => retoucher(f.id, { v })}
+                      onCancel={() => retoucher(f.id, { etat: 'annulee' })}
+                      onDone={(reply) => { retoucher(f.id, { etat: 'facturee' }); setMessages((all) => [...all, { role: 'model', text: reply, privateCheck: true }]); }} />)}</div>
+                  : <RichText text={m.text} />}
                 {m.sources?.length ? <details className="mt-2 border-t border-border-default pt-2 text-caption">
                   <summary className="cursor-pointer font-semibold text-brand">Sources consultées · {m.sources.length}</summary>
                   {m.sources.map(s=><a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer" className="block py-2 text-brand break-words">{s.title} ↗</a>)}
@@ -707,7 +740,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
                     </div>}
                   </section>;
                 })()}
-                {!trial && m.role === 'model' && !m.action && numeros(m.text).slice(0, 3).map((n) => <CarteFacture key={n} numero={n} profile={profile} />)}
+                {!trial && m.role === 'model' && !m.action && !m.ventes && numeros(m.text).slice(0, 3).map((n) => <CarteFacture key={n} numero={n} profile={profile} />)}
                 {m.billing?.bill && trial && <InvoiceDownload bill={m.billing.bill} label={trial.label(m.billing.bill.product)} />}
                 {m.action && !m.action.state && (
                   <div className="flex gap-2 mt-3">
@@ -722,7 +755,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
                   </div>
                 )}
               </div>
-              {m.role === 'model' && !m.action && (
+              {m.role === 'model' && !m.action && !m.ventes && (
                 <div className="flex gap-1 px-1 pt-1 text-text-muted">
                   {isErr ? (
                     isLast && <button onClick={retry} disabled={busy} className="flex items-center gap-1 px-2 py-1 text-caption font-semibold text-brand"><RotateCcw size={14} /> Réessayer</button>

@@ -9,9 +9,10 @@ const clients = ['Dibiterie Chez Mor', 'Moussa Traders', 'Moussa Fall', 'Marché
 const n = () => names(clients, ['Viande de buffle', 'Foie de bœuf']);
 
 test('les outils Node et Supabase restent identiques', () => {
-  const live = fs.readFileSync('supabase/functions/assistant/tools.ts', 'utf8')
-    .replace('"npm:@supabase/supabase-js@2"', '"@supabase/supabase-js"').replace('"../_shared/format.ts"', '"./format.js"');
-  assert.equal(fs.readFileSync('backend/tools.ts', 'utf8'), live);
+  const lire = (f: string) => fs.readFileSync(f, 'utf8').replace('"npm:@supabase/supabase-js@2"', '"@supabase/supabase-js"')
+    .replace(/"(?:\.\.\/_shared|\.)\/(format|rapprocher|vente)\.(?:ts|js)"/g, '"./$1.js"');
+  assert.equal(fs.readFileSync('backend/tools.ts', 'utf8'), lire('supabase/functions/assistant/tools.ts'));
+  for (const f of ['rapprocher', 'vente']) assert.equal(fs.readFileSync(`backend/${f}.ts`, 'utf8'), lire(`supabase/functions/_shared/${f}.ts`));
   assert.ok(Object.keys(tools).length >= 24);
 });
 test('aucun nom ni téléphone de client ne part, et tout revient à l’écran', () => {
@@ -71,7 +72,7 @@ async function play(steps: Part[][], turns = [{ role: 'user' as const, text: 'Mo
   } });
   let i = 0;
   await converse({
-    db: { from: query, rpc: () => quote ? Promise.resolve({ data: quote, error: null }) : query('') } as any, userId: 'u', turns, names: n(), clients, system: 's', emit: (e) => events.push(e), signal: new AbortController().signal,
+    db: { from: query, rpc: () => quote ? Promise.resolve({ data: quote, error: null }) : query('') } as any, userId: 'u', turns, names: n(), clients, products: [{ sku: 'BUF', name: 'Viande de buffle', unit_type: 'carton', default_price_xof: 100 }], system: 's', emit: (e) => events.push(e), signal: new AbortController().signal,
     stream: ((o: any) => { sent.push(JSON.stringify(o.messages)); const parts = steps[i++] ?? []; return { fullStream: (async function* () { yield* parts; })() }; }) as any,
   });
   return { sent, inserted, events };
@@ -85,36 +86,36 @@ test('lit les données, protège les noms à chaque étape, répond avec le vrai
   assert.equal(r.events.filter((e) => e.type === 'text').map((e: any) => e.value).join(''), 'Dibiterie Chez Mor doit 185 000 FCFA.');
   assert.equal(r.inserted.length, 0);
 });
-test('une vente crée seulement une proposition à confirmer', async () => {
-  const code = n().mask('Dibiterie Chez Mor');
-  const r = await play([[call('sortie_vente', { produit: 'BUF', quantite: 5, client: code })]]);
-  assert.deepEqual(r.inserted.map((x) => [x.table, x.v.tool, x.v.args.client]), [['assistant_actions', 'sortie_vente', 'Dibiterie Chez Mor']]);
-  assert.ok(r.events.some((e) => e.type === 'action'));
-  assert.equal(r.sent.length, 1);
+const vente = (client: string, qte = 5, more = {}) => call('vente', { client, lignes: [{ produit: 'BUF', quantite: qte }], ...more });
+test('une vente ouvre seulement une fiche à confirmer, sans rien écrire', async () => {
+  const r = await play([[vente(n().mask('Dibiterie Chez Mor'))]]);
+  assert.equal(r.inserted.length, 0); assert.equal(r.sent.length, 1);
+  const v = (r.events.find((e) => e.type === 'ventes') as any).ventes;
+  assert.deepEqual(v.map((x: any) => [x.client, x.lignes[0].sku, x.lignes[0].qte]), [['Dibiterie Chez Mor', 'BUF', 5]]);
 });
-test('vente impossible : dite avant Confirmer ; dérogation demandée : proposée', async () => {
-  const sale = (more = {}) => [[call('sortie_vente', { produit: 'BUF', quantite: 50, client: 'CLT1', ...more })], [{ type: 'text-delta', text: 'Pas possible.' }]];
-  const short = await play(sale(), undefined, { ok: false, over_limit: false, total: 1, lines: [{ product: 'Buffle', available: 8, qty: 50, price: 100, warnings: [] }] });
+test('vente mêlée à autre chose : stock et crédit dits avant Confirmer', async () => {
+  const mix = (client = 'CLT1') => [[call('creer_client', { nom: 'Nouveau' }), vente(client, 50)], [{ type: 'text-delta', text: 'Pas possible.' }]];
+  const short = await play(mix(), undefined, { ok: false, over_limit: false, total: 1, lines: [{ product: 'Buffle', available: 8, qty: 50, price: 100, warnings: ['Stock insuffisant : 8 disponible(s)'] }] });
   assert.equal(short.inserted.length, 0); assert.match(short.sent[1], /8 disponible/);
-  const credit = { ok: false, over_limit: true, balance: 10, credit_limit: 20, total: 50, lines: [{ product: 'Buffle', available: 80, qty: 50, price: 100, warnings: [] }] };
-  const over = await play(sale(), undefined, credit); assert.equal(over.inserted.length, 0); assert.match(over.sent[1], /limite de crédit/);
-  assert.equal((await play(sale({ forcer_credit: true }), undefined, credit)).inserted.length, 1);
+  const over = await play(mix(), undefined, { ok: false, over_limit: true, balance: 10, credit_limit: 20, total: 50, lines: [] }); assert.equal(over.inserted.length, 0); assert.match(over.sent[1], /crédit du client dépassé/);
+  const neuf = await play(mix('Nouveau'), undefined, { ok: true, lines: [] }); assert.equal(neuf.inserted[0].v.tool, 'lot_operations'); assert.match(neuf.inserted[0].v.summary, /Une facture pour Nouveau/);
 });
-test('produit inventé : refusé et renvoyé au modèle ; lecture + écriture : lecture d’abord', async () => {
-  const bad = await play([[call('sortie_vente', { produit: 'ZZZ', quantite: 5, client: 'CLT1' })], [{ type: 'text-delta', text: 'Quel produit ?' }]]);
-  assert.equal(bad.inserted.length, 0);
-  const mixed = await play([[call('creances', {}), call('sortie_vente', { produit: 'BUF', quantite: 5, client: 'CLT1' })], [{ type: 'text-delta', text: 'ok' }]]);
-  assert.equal(mixed.inserted.length, 0);
+test('produit inconnu ou quantité absente : réglés sur la fiche, pas par une question', async () => {
+  const bad = await play([[call('vente', { client: 'CLT1', lignes: [{ produit: 'ZZZ', mots: 'crevettes' }] })]]);
+  assert.deepEqual((bad.events[0] as any).ventes[0].lignes, [{ sku: '', nom: '', unite: '', qte: 0, dit: 'crevettes', choix: [] }]);
+  const tout = await play([[call('creances', {}), call('vente', { client: 'CLT1', lignes: [{ produit: 'BUF' }] })], [{ type: 'text-delta', text: 'ok' }]]);
+  assert.equal(tout.sent.length, 2, 'quantité à lire d’abord');
 });
-test('client inconnu (Babacar) : aucune proposition vouée à l’échec', async () => {
-  const r = await play([[call('sortie_vente', { produit: 'BUF', quantite: 5, client: 'Babacar' })], [{ type: 'text-delta', text: 'Nouveau client ?' }]]);
-  assert.equal(r.inserted.length, 0);
-  assert.match(r.sent[1], /pas dans la liste des clients/);
-  const ops = [{ tool: 'sortie_vente', args: { client: 'awa sene', quantite: 2 } as Record<string, unknown> }];
+test('client inconnu : la fiche le demande ; un paiement approximatif trouve le bon nom', async () => {
+  const r = await play([[vente('Babacar')]]);
+  assert.deepEqual([(r.events[0] as any).ventes[0].client, (r.events[0] as any).ventes[0].dit], ['', 'Babacar']);
+  const ops = [{ tool: 'encaissement_client', args: { client: 'awa sene', montant_fcfa: 2 } as Record<string, unknown> }];
   assert.deepEqual(checkPeople(ops, clients), []);
   assert.equal(ops[0].args.client, 'Awa Sène');
-  assert.equal(checkPeople([{ tool: 'sortie_vente', args: { client: 'Moussa', quantite: 0 } }], clients).length, 2);
-  assert.deepEqual(checkPeople([{ tool: 'creer_client', args: { nom: 'Babacar' } }, { tool: 'sortie_vente', args: { client: 'Babacar', quantite: 1 } }], clients), []);
+  assert.match(checkPeople([{ tool: 'encaissement_client', args: { client: 'Moussa', montant_fcfa: 0 } }], clients)[0], /Moussa Traders, Moussa Fall/);
+  assert.match(checkPeople([{ tool: 'encaissement_client', args: { client: 'Zorro', montant_fcfa: 1 } }], clients)[0], /pas dans la liste/);
+  assert.deepEqual(checkPeople([{ tool: 'creer_client', args: { nom: 'Babacar' } }, { tool: 'vente', args: { client: 'Babacar' } }], clients), []);
+  const lu = await play([[call('creances', { client: 'Dibiteri mor' })], [{ type: 'text-delta', text: 'ok' }]]); assert.equal(lu.sent.length, 2);
 });
 test('commercial ou caisse : passe la main sans rien écrire', async () => {
   const r = await play([[call('outil_specialise', { sujet: 'commercial' })]]);
