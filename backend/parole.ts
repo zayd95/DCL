@@ -53,7 +53,9 @@ const DIZAINE_FF = /^(?:capande|cappande|tyapande|thiapande|capandje)$/;
 const LIEN = /^(?:et|ak|and|e|ey|i)$/;
 
 const decoupe = (texte: string) => OREILLE.reduce((x, [de, vers]) => x.replace(de, vers), oreille(String(texte).replace(/(\d)[.,](?=\d{3}(?!\d))/g, '$1 ').replace(/(\d)[.,](\d{1,2})(?!\d)/g, '$1virgule$2')
-  .replace(/(\d)([a-zA-Z])/g, (_, a, b) => (b === 'v' ? a + b : `${a} ${b}`)))).split(' ');
+  .replace(/(\d)([a-zA-Z])/g, (_, a, b) => (b === 'v' ? a + b : `${a} ${b}`))
+  // La ponctuation sépare deux nombres : « deux cent, deux cent cinquante mille »
+  .replace(/[,;:!?…]|\.(?=\s|$)/g, ' virg '))).split(' ');
 export type Nombre = { n: number; debut: number; fin: number; /** le mot qui suit : « kg », « cartons » */ apres: string; /** dit en wolof : une somme se compte alors souvent par cinq francs */ wolof?: boolean };
 /** Tous les nombres entendus, dans l'ordre. « 10 000 », « dix mille », « ñaar fukk ak juróom » et « capanɗe tati » n'en font qu'un chacun. */
 export function nombres(texte: string): Nombre[] {
@@ -77,6 +79,8 @@ export function nombres(texte: string): Nombre[] {
       const x = L[m];
       if (!x) break;
       const [s, v] = x;
+      // « deux cent deux cent cinquante mille » : le deuxième « deux » ouvre un autre nombre
+      if (s === 'c' && vu && dernier === 'u' && bloc % 1000 > 100 && L[mots[i - 1]]?.[0] === 'u' && L[mots[i - 2] ?? '']?.[0] === 'c') { bloc -= L[mots[i - 1]][1]; i--; break; }
       if (vu && !suite(dernier, s, v, bloc, '')) break;
       wolof ||= WOLOF.test(m);
       if (s === 'c') { const u = bloc % 1000; bloc = bloc - u + (u || 1) * 100; }
@@ -87,7 +91,7 @@ export function nombres(texte: string): Nombre[] {
       else bloc += v;
       vu = true; dernier = s === 'u' ? (v >= 10 ? 'D' : 'u') : s;
     }
-    if (vu) sortie.push({ n: total + bloc, debut, fin: i, apres: mots[i] ?? '', ...(wolof ? { wolof } : {}) });
+    if (vu) sortie.push({ n: total + bloc, debut, fin: i, apres: mots.slice(i).find((x) => x !== 'virg') ?? '', ...(wolof ? { wolof } : {}) });
     else i++;
   }
   // « un », « une » : le plus souvent un article
@@ -108,7 +112,7 @@ function suite(dernier: string, s: Sorte, v: number, bloc: number, lien: string)
   return (v === 10 && bas < 10) || (bas === 5 && v < 5);
 }
 
-const sauf = (mots: string[]) => mots.every((m) => !m || EUH.test(m) || /^(?:ou|or|wala|walla|maa|peut|etre|carton|cartons)$/.test(m));
+const sauf = (mots: string[]) => mots.every((m) => !m || m === 'virg' || EUH.test(m) || /^(?:ou|or|wala|walla|maa|peut|etre|carton|cartons)$/.test(m));
 /** Deux nombres dits l'un sur l'autre sans se corriger (« dix douze cartons », « dix ou douze ») : on ne tranche pas. */
 export function hesitations(texte: string): number[][] {
   const mots = decoupe(texte), ns = nombres(texte), sortie: number[][] = [];
@@ -123,7 +127,7 @@ export function hesitations(texte: string): number[][] {
 export function composes(texte: string): { a: number; b: number; sur: boolean }[] {
   const mots = decoupe(texte), ns = nombres(texte);
   return ns.slice(1).flatMap((b, i) => {
-    const a = ns[i], entre = mots.slice(a.fin, b.debut).filter((m) => !EUH.test(m));
+    const a = ns[i], entre = mots.slice(a.fin, b.debut).filter((m) => m !== 'virg' && !EUH.test(m));
     if (a.n < 10 || a.n % 10 || b.n > 9 || b.n % 1 || !/^cartons?$/.test(entre[0] ?? '') || entre.length !== 2 || !LIEN.test(entre[1])) return [];
     return [{ a: a.n, b: b.n, sur: /^(?:ak|e|ey|i)$/.test(entre[1]) }];
   });
@@ -210,6 +214,8 @@ export function pasEntendu(ops: { tool: string; args: Record<string, unknown> }[
     if (!/^(?:quantite|quantite_comptee|montant_fcfa|prix_fcfa|limite_credit_fcfa|caution_fcfa|cout_unitaire|prix_defaut_fcfa)$/.test(champ)) continue;
     const n = Number(brut);
     if (!(n > 0)) continue;
+    // Perte ou comptage : le reste se calcule sur le stock, la confirmation l'affiche. Sans aucun nombre dit, on demande.
+    if (champ === 'quantite_comptee') { if (textes.some((t) => nombres(t).length || TOUT.test(oreille(t)))) continue; return { question: 'Combien exactement ?', choix: [] }; }
     const dits = textes.flatMap(nombres), memes = dits.filter((x) => (argent.test(champ) ? sommes(x) : [x.n]).includes(n));
     const doute = argent.test(champ) ? undefined : hesitations(textes[0]).find((d) => d.includes(n));
     if (!doute && (memes.some((x) => !argent.test(champ) || !x.wolof) || (!memes.length && entendu(n, textes)))) continue;

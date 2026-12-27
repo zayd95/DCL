@@ -12,7 +12,7 @@ test('nombres dits en français, wolof, pular et anglais, mélangés ou mal tran
   for (const [t, attendu] of [
     ['facture dix fois et quarante poulets', [10, 40]], ['10 000', [10000]], ['2,5 tonnes', [2.5]], ['12.500', [12500]],
     ['quatre-vingt-dix-neuf', [99]], ['cent cinquante mille', [150000]], ['un million deux cent mille', [1200000]], ['soixante et onze', [71]], ['trois mille cinq cents', [3500]],
-    ['une facture pour un client', []], ['dix cartons, vingt-cinq mille', [10, 25000]],
+    ['une facture pour un client', []], ['encaisse Bayal deux cent, deux cent cinquante mille', [200, 250000]], ['deux cent deux cent cinquante mille', [200, 250000]], ['deux cent deux mille', [202000]], ['10,000 francs', [10000]], ['dix cartons, vingt-cinq mille', [10, 25000]],
     ['ñaar fukk ak juróom carton', [25]], ['juróom ñaar', [7]], ['téeméer', [100]], ['ñaari junni', [2000]],
     ['Jàyal moosa jok ñaar fukkar ton fowa ak juróom kar ton tyeof', [20, 5]],
     ['sappoo e ɗiɗi', [12]], ['cappanɗe tati e jowi', [35]], ['teemedere', [100]], ['sapo karton', [10]],
@@ -84,6 +84,8 @@ test('autres opérations : montant inventé ou douteux, on demande', () => {
   assert.match(r.question, /montant/); assert.deepEqual(r.choix.map((x) => x.replace(/\D/g, '')), ['15000', '150000']);
   assert.deepEqual(pasEntendu(op('transfert', { quantite: 12 }), ['envoie dix douze cartons à Foire'])!.choix, ['10', '12']);
   assert.equal(pasEntendu(op('transfert', { quantite: 12 }), ['envoie les poulets à Foire', 'douze cartons']), undefined);
+  assert.equal(pasEntendu(op('inventaire', { quantite_comptee: 995 }), ['cinq cartons de foie abîmés, enlève']), undefined);
+  assert.deepEqual(pasEntendu(op('inventaire', { quantite_comptee: 995 }), ['du foie abîmé, enlève'])!.choix, []);
   assert.equal(entendu(1, ['un carton']), true);
 });
 test('« oui » et « annule » dits n’enregistrent rien : seulement reconnus', () => {
