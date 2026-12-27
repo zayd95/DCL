@@ -4,7 +4,7 @@ import { checkOps, readTools, runReadTool, summarizeWrite, WRITE_TOOL_NAMES, wri
 import { designer, direVente, preparerVentes, type Vente } from './vente.js';
 import { neDitQue, plat, rapprocher } from './rapprocher.js';
 import type { Names } from './names.js';
-import { direVoix, nombres, pasEntendu, relire, sansBegaiement } from './parole.js';
+import { direVoix, entendu, nombres, pasEntendu, relire, sansBegaiement } from './parole.js';
 
 const flat = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 /** « Non, facture-le au supermarché Bayal », « Le lagoon » : la réponse ne change que le client, la commande affichée reste entière. */
@@ -271,7 +271,9 @@ export async function converse(o: {
     const precision = calls.find((c) => c.name === PRECISER);
     if (precision) {
       const { question, choix } = o.names.unmaskData(precision.input) as { question?: string; choix?: string[] };
-      const liste = [...new Set((Array.isArray(choix) ? choix : []).map((x) => String(x).trim().slice(0, 120)).filter((x) => x && !/^autre/i.test(x)))].slice(0, 4);
+      const liste = [...new Set((Array.isArray(choix) ? choix : []).map((x) => String(x).trim().slice(0, 120)).filter((x) => x && !/^autre/i.test(x)))]
+        // « 1 carton, 2 cartons, 5 cartons » que personne n'a dits : la question suffit
+        .filter((x) => !/^\d[\d ]* ?(?:cartons?|kg|kilos?|sacs?|pi[eè]ces?|unit[eé]s?)?$/i.test(x) || entendu(Number(x.replace(/\D/g, '')), [dernier, ...dits])).slice(0, 4);
       if (said) o.emit({ type: 'reset' });
       return demander(String(question ?? 'Tu veux dire quoi ?').slice(0, 300), liste);
     }

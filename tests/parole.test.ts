@@ -158,7 +158,7 @@ test('un produit dit n’est jamais remplacé en silence par un autre', () => {
   const catalogue = [{ sku: 'F', name: 'Foie de bœuf 20 kg' }, { sku: 'T', name: 'Filet de thiof 5 kg' }, { sku: 'P', name: 'Cuisse de poulet 10 kg' }];
   for (const [mots, nom, ok] of [
     ['crevettes', 'Filet de thiof 5 kg', false], ['queue de bœuf', 'Foie de bœuf 20 kg', false], ['foie', 'Foie de bœuf 20 kg', true], ['fowa', 'Foie de bœuf 20 kg', true], ['ton fowa', 'Foie de bœuf 20 kg', true],
-    ['dix fois', 'Foie de bœuf 20 kg', true], ['tchof', 'Filet de thiof 5 kg', true], ['chauffe', 'Filet de thiof 5 kg', true], ['poulets', 'Cuisse de poulet 10 kg', true], ['chicken', 'Cuisse de poulet 10 kg', true],
+    ['dix fois', 'Foie de bœuf 20 kg', true], ['quarante poulets', 'Cuisse de poulet 10 kg', true], ['tyeof', 'Filet de thiof 5 kg', true], ['tchof', 'Filet de thiof 5 kg', true], ['chauffe', 'Filet de thiof 5 kg', true], ['poulets', 'Cuisse de poulet 10 kg', true], ['chicken', 'Cuisse de poulet 10 kg', true],
     ['gertogal', 'Cuisse de poulet 10 kg', true], ['cartons de poulet frais', 'Cuisse de poulet 10 kg', true], ['viande', 'Foie de bœuf 20 kg', false], ['viande de buffle', 'Buffle épaule 20 kg', true], ['gros poulet', 'Cuisse de poulet 10 kg', true],
   ] as const) assert.equal(estDit(mots, nom), ok, `${mots} / ${nom}`);
   const [v] = preparerVentes([{ client: '', lignes: [{ produit: 'T', mots: 'crevettes', quantite: 10 }, { produit: 'F', mots: 'foie', quantite: 5 }] }], catalogue, []);

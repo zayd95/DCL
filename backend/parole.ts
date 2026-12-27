@@ -220,7 +220,8 @@ export function relire(v: Vente, dit: string, avant: string[] = [], ouverte?: Ve
 /** Ce qu'OURY dit après avoir compris une vente : les chiffres sont relus à voix haute, puis le geste attendu. */
 export function direVoix(v: Vente): string {
   const lignes = v.lignes.map((l) => `${l.qte ? String(l.qte).replace('.', ',') : l.quantites?.length ? l.quantites.join(' ou ') : 'quantité à préciser,'} ${l.nom || l.dit || 'produit à choisir'}${l.prix ? ` à ${fcfa(l.prix)}` : ''}`).join(', ');
-  const geste = !v.client ? 'Touche le client.' : v.lignes.some((l) => !l.sku) ? 'Touche le bon produit.' : v.lignes.some((l) => !l.qte) ? 'Touche la bonne quantité.'
+  const absent = v.lignes.find((l) => !l.sku && l.dit && (l.choix?.length ?? 0) < 2);
+  const geste = !v.client ? 'Touche le client.' : absent ? `Je ne trouve pas « ${absent.dit} » : choisis le produit ou retire la ligne.` : v.lignes.some((l) => !l.sku) ? 'Touche le bon produit.' : v.lignes.some((l) => !l.qte) ? 'Touche la bonne quantité.'
     : v.lignes.some((l) => l.prixChoix) ? 'Touche le bon prix.' : v.payeChoix ? 'Précise ce qui est payé.' : 'Vérifie, puis touche Facturer.';
   return `${v.client ? `${v.client.replace(/\s*\(.*?\)/g, '')} : ` : ''}${lignes}. ${geste}`;
 }
