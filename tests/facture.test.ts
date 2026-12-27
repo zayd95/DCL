@@ -59,7 +59,7 @@ test('lettres, téléphones, couleurs', () => {
 test('un nom de client très long reste dans son cadre', () => {
   const f = { numero: 'FAC-0000-00001', date: '2026-01-01', echeance: '2026-02-01', client: { nom: 'Groupement d’intérêt économique des femmes transformatrices de produits halieutiques de la grande côte', tel: '770000000' }, lignes: [], paiements: [], total: 1000, paye: 0 };
   for (const m of ['classique', 'moderne'] as const) {
-    const o = dessiner({ nom: 'Exemple' }, f, m)[0].ops, tel = o.find((x) => x.t === 'texte' && /77 000/.test(x.s)) as { y: number };
+    const o = dessiner({ nom: 'Exemple' }, f, m)[0].traces, tel = o.find((x) => x.t === 'texte' && /77 000/.test(x.s)) as { y: number };
     assert.ok(o.some((x) => x.t === 'rect' && x.w > 400 && x.y < tel.y - 40 && x.y + x.h > tel.y + 5 && x.y + x.h < tel.y + 20), m);
   }
 });
