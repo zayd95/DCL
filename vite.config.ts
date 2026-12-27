@@ -16,6 +16,7 @@ export default defineConfig(({mode}) => {
   ]) copyFileSync(path.resolve('node_modules', file), path.join(dir, path.basename(file)));
   const env = loadEnv(mode, '.', '');
   return {
+    build: { target: 'esnext', rollupOptions: { input: { main: 'index.html', essai: 'factures-essai.html' } } },
     plugins: [react(), tailwindcss()],
     define: {
       __OURY_CONVERSATION_PREVIEW__: 'false',
