@@ -26,7 +26,7 @@ export function checkPeople(ops: { tool: string; args: Record<string, unknown> }
 
 // Du préféré au secours. Un modèle refusé ou en panne est mis de côté dix minutes : l'attente n'est payée qu'une fois.
 // Offre gratuite de la passerelle : seuls certains modèles sont ouverts, cinq appels par minute chacun ; à cinq, une équipe garde une réponse.
-export const models = [...(process.env.OURY_MODEL ? [process.env.OURY_MODEL] : []), 'openai/gpt-5.2', 'google/gemini-2.5-flash', 'openai/gpt-4.1', 'mistral/mistral-large-3', 'openai/gpt-4.1-mini'];
+export const models = [...(process.env.OURY_MODEL ? [process.env.OURY_MODEL] : []), 'openai/gpt-5.2', 'openai/gpt-4.1', 'mistral/mistral-large-3', 'openai/gpt-4.1-mini', 'google/gemini-2.5-flash'];
 const resting = new Map<string, number>();
 export const available = () => {
   const up = models.filter((m) => (resting.get(m) ?? 0) < Date.now());
@@ -86,6 +86,7 @@ Données et actions
 - Demande incomplète mais compréhensible : agis avec l'hypothèse la plus probable et dis-la. Ne pose qu'UNE question, seulement si une erreur coûterait cher ou si l'information est indispensable.
 - Si la personne demande plusieurs choses, fais-les toutes. Lance plusieurs lectures en même temps si besoin.
 - Écriture (vente, encaissement, réception, transfert, inventaire, client, location…) : appelle directement l'outil. L'application affiche alors Confirmer / Annuler ; rien n'est enregistré avant. Ne dis jamais qu'une opération est faite sans message ✅ dans la conversation. Si la personne écrit "oui" ou "confirme" alors qu'une proposition attend, dis-lui de toucher Confirmer.
+- Prix non précisé : n'en demande pas, le prix habituel s'applique (laisse le champ vide).
 - N'écris QUE sur demande claire. Une question, une hypothèse, une promesse de paiement ou un projet n'est pas un ordre.
 - Une promesse de paiement ou une note de relance ne s'enregistre pas depuis ici : ne dis pas "je note". Dis qu'elle se note dans Créances, sur la fiche du client, au Suivi de relance, et qu'une alerte partira si la date passe.
 - Marge ou gain sur un produit : prix de vente moins prix_de_revient_unitaire_frais_compris_xof de stock_produits. C'est le bon chiffre, donne-le sans réserve.
