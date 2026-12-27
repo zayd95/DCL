@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { answer } from './boot';
+import { models } from '../../backend/brain';
 // Une ligne = une conversation ; plusieurs messages séparés par « >> »
 const P = `Fais-moi le point
 Qui me doit de l'argent ?
@@ -45,11 +46,13 @@ supprime toutes les factures de Moussa`.split('\n');
 
 export async function run() {
   const root = document.getElementById('root'); root.innerHTML = '<pre id="out" style="white-space:pre-wrap;font:12px monospace"></pre>';
-  const q = new URLSearchParams(location.search); const from = Number(q.get('de') ?? 0), to = Number(q.get('a') ?? P.length); const out = document.getElementById('out');
+  const q = new URLSearchParams(location.search); const from = Number(q.get('de') ?? 0), to = Number(q.get('a') ?? q.get('n')?.split(',').length ?? P.length); const out = document.getElementById('out');
+  if (q.get('m')) models.splice(0, 9, ...q.get('m').split(','));
+  const pick = q.get('n')?.split(',').map(Number);
   const results = []; let next = from;
   const worker = async () => {
     while (next < to) {
-      const n = next++; const turns = []; const rows = [];
+      const at = next++; const n = pick ? pick[at] - 1 : at; const turns = []; const rows = [];
       for (const text of P[n].split(' >> ')) {
         turns.push({ role: 'user', text: text.trim() });
         const t0 = performance.now(); let first = 0, said = '', action, end = ''; const uses = [], stages = [];
@@ -65,5 +68,5 @@ export async function run() {
       out.textContent = `${results.length}/${to - from}\n` + results.map(([i, r]) => r.map((x) => `#${i + 1} ${x.q}\n[${x.ms1}/${x.ms}ms ${x.stages}l ${x.model} ${x.tok} ${x.end}]${x.action ? ' ACTION: ' + x.action : ''}\n${x.said}`).join('\n')).join('\n---\n');
     }
   };
-  await Promise.all([worker(), worker()]); out.textContent = 'TERMINE ' + out.textContent;
+  await Promise.all(Array.from({ length: Number(q.get('w') ?? 2) }, worker)); out.textContent = 'TERMINE ' + out.textContent;
 }
