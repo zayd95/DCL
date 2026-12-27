@@ -690,7 +690,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
           const isLast = i === messages.length - 1;
           return (
             <div key={i} className={cn('flex flex-col', m.role === 'user' ? 'items-end' : 'items-start')}>
-              <div className={cn('max-w-[88%] rounded-[20px] px-4 py-2.5 text-[15px] leading-[1.45]',
+              <div className={cn('rounded-[20px] px-4 py-2.5 text-[15px] leading-[1.45]', m.ventes?.some((f) => !f.etat) ? 'w-full max-w-[420px] py-3.5' : 'max-w-[88%]',
                 m.role === 'user' ? 'bg-brand text-white rounded-br-md whitespace-pre-wrap'
                   : isErr ? 'bg-status-danger/10 text-status-danger rounded-bl-md'
                   : 'bg-surface-card text-text-primary rounded-bl-md shadow-sm')}>
@@ -789,7 +789,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
         <button className="rounded-full bg-surface-card border border-border-default px-3 py-1.5 text-caption" onClick={()=>send(trialExample)}>Essayer avec un nouveau client</button>
         <button className="rounded-full bg-surface-card border border-border-default px-3 py-1.5 text-caption" onClick={()=>send('PDF '+trialNumber)}>Récupérer un PDF existant</button>
       </div>}
-      {!landing && !trial && !waitingPayment && messages.length > 0 && !listening && !busy && !pending.length && !preparing && (
+      {!landing && !trial && !waitingPayment && !lastAnswer?.ventes?.some((f) => !f.etat) && messages.length > 0 && !listening && !busy && !pending.length && !preparing && (
         <div className="flex gap-2 overflow-x-auto px-3 pb-2 no-scrollbar">
           {quick.map((q) => (
             <button key={q} disabled={!!pending.length || !!preparing} onClick={() => shortcut(q)}

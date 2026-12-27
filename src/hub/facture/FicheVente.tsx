@@ -10,7 +10,7 @@ import { direVente, payMethod, venteArgs, type Article, type LigneVente, type Ve
 const num = (s: string) => Number(s.replace(/\s/g, '').replace(',', '.')) || 0;
 const mesure = (l: Pick<LigneVente, 'unite'>, n: number) => { const u = l.unite === 'piece' ? 'pièce' : l.unite; return u ? `${qty(n)} ${u}${n >= 2 && u !== 'kg' ? 's' : ''}` : qty(n); };
 const MODES: Record<string, string> = { especes: ' en espèces', wave: ' par Wave', orange_money: ' par Orange Money', virement: ' par virement', cheque: ' par chèque' };
-const date = (s: string) => new Date(`${s}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+const date = (s: string) => new Date(`${s}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 /** Pourquoi la fiche ne peut pas encore être facturée. */
 export const manque = (v: Vente) => !v.client ? 'Choisis le client' : v.lignes.some((l) => !l.sku) ? 'Choisis le produit' : v.lignes.some((l) => !(l.qte > 0)) ? 'Indique la quantité' : '';
 
