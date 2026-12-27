@@ -335,7 +335,7 @@ export function summarizeWrite(name: string, raw: Args, label: Label = () => und
         (a.date_expiration ? ` : expire le ${a.date_expiration}` : "") +
         (a.cout_unitaire != null ? `${a.date_expiration ? "," : " :"} coût ${qty(a.cout_unitaire)} ${a.devise ?? "XOF"}` : "");
     case "deplacer_lot":
-      return `Déplacer le lot ${a.numero_lot} (${a.produit}) vers la chambre ${a.chambre}`;
+      return `Déplacer tout le lot ${a.numero_lot} (${a.produit}) vers ${a.chambre}`;
   }
   return name;
 }

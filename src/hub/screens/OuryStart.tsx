@@ -39,7 +39,7 @@ export function OuryStart({
   // Petite équipe : la journée d'abord, puis des questions prêtes. Le reste est derrière « Affichage complet ».
   const asks = [
     ...(profile.direction ? ['Fais-moi le point', 'Quoi vendre en priorité ?'] : ['Stock par produit', 'Quels lots expirent bientôt ?']),
-    finance ? 'Qui me doit de l’argent ?' : 'Quelles chambres sont libres ?',
+    ...(finance ? (full ? ['Qui me doit de l’argent ?'] : []) : ['Quelles chambres sont libres ?']),
     ...(finance && full ? ['Mes commerciaux'] : []),
   ];
   return (
