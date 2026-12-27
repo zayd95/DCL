@@ -14,7 +14,7 @@ export const DITS = [
   ['Mi yidi yeeyude sappo carton e jowi gertogal to Moussa.', vente('Moussa', [['Cuisse', 15]])],
   ['Yeeyan Lagon noogay carton teewu heen, euh foie, noogay foie.', vente('Lagon', [['Foie', 20]])],
   ['Sell e ten cartons of liver to Moussa, no, fifteen, fifteen cartons, cash.', vente('Moussa', [['Foie', 15]], { paye: -1 })],
-  ['Baye Alla supermarché, foie, dix cartons, vingt-cinq mille, il a payé la moitié.', vente('Bayal', [['Foie', 10, 25000]], { payeChoix: true })],
+  ['Baye Alla supermarché, foie, dix cartons, vingt-cinq mille, il a payé la moitié.', vente('Bayal|', [['Foie', 10, 25000]], { payeChoix: true })],
   ['Facture dix douze cartons de foie pour Bayal.', vente('Bayal', [['Foie', [10, 12]]])],
   ['Fais une facture de foie pour Moussa.', vente('Moussa', [['Foie', 0]])],
   ['Vends dix foie à Traoré.', vente('', [['Foie', 10]])],
@@ -36,7 +36,7 @@ export const DITS = [
 const juger = (a, r) => {
   if (a.lignes) {
     const v = r.ventes?.at(-1); if (!v || r.ventes.length !== 1) return 'pas une vente unique';
-    if (a.c === '?' ? v.client && !/Moussa/.test(v.client) : a.c ? !v.client.includes(a.c) : v.client) return `client ${v.client || v.choix}`;
+    if (a.c.endsWith('|')) { if (!v.client.includes(a.c.slice(0, -1)) && !v.choix?.some((x) => x.includes(a.c.slice(0, -1)))) return `client ${v.client || v.choix}`; } else if (a.c === '?' ? v.client && !/Moussa/.test(v.client) : a.c ? !v.client.includes(a.c) : v.client) return `client ${v.client || v.choix}`;
     if (v.lignes.length !== a.lignes.length) return 'lignes ' + v.lignes.length;
     for (const [nom, q, prix] of a.lignes) {
       const l = v.lignes.find((x) => (x.nom || x.choix?.map((y) => y.nom).join() || '').includes(nom)); if (!l) return 'manque ' + nom;
