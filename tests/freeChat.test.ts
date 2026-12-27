@@ -43,6 +43,12 @@ test('captures du 26 décembre : nom incomplet, suite sans nom, vente proposée'
   assert.equal(names(['Moussa Fall', 'Moussa Traders']).mask('moussa fall', true), 'CLT1');
   for (const t of ['Moussa me doit combien ?', 'Moussa traders', 'Prépare lui 5 foie', 'Prepare le 5 foie']) assert.equal(staysLocal(t, false), false);
 });
+test('« Moussa Diop » n’est pas « Moussa Traders Diop »', async () => {
+  const x = names(['Moussa Traders (démo)', 'Restaurant Le Lagon (démo)']); assert.equal(x.mask('vends 10 foie à Moussa Diop', true), 'vends 10 foie à CLT1 Diop');
+  assert.equal(x.ecrit('CLT1 Diop'), 'Moussa Diop'); assert.equal(x.ecrit('CLT1'), 'Moussa Traders (démo)'); assert.equal(x.ecrit('Traore'), 'Traore');
+  const r = await play([[vente('CLT2 Diop')]], [{ role: 'user', text: 'vends 5 buffle à Moussa Diop' }]); const v = (r.events[0] as any).ventes[0];
+  assert.equal(v.client, ''); assert.equal(v.dit, 'Moussa Diop'); assert.ok(v.choix.length);
+});
 test('un code coupé en morceaux est reconstitué', () => {
   const x = n(); let out = '';
   const code = x.mask('Awa Sène');

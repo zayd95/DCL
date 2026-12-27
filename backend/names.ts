@@ -27,6 +27,8 @@ export function names(clients: string[], products: string[] = [], reps: string[]
   });
   const words = new Map(list.map((x) => [x.code, fold(x.name).split(/[^\p{L}\d]+/u).filter(Boolean)]));
   const phones: string[] = [];
+  /** Ce que la personne a tapé pour chaque code : « Moussa » pour Moussa Traders. */
+  const ecrits = new Map<string, string>();
 
   /** partial : reconnaître aussi « Mor » seul (texte de l'utilisateur, pas les données). */
   const mask = (text: string, partial = false): string => {
@@ -63,6 +65,7 @@ export function names(clients: string[], products: string[] = [], reps: string[]
       if (spans.some(([x, y]) => a < y && b > x)) continue;
       spans.push([a, b, best.length > 6 ? 'CLIENT_AMBIGU' : best.map((x) => x.code).join('/')]);
     }
+    for (const [a, b, code] of spans) if (partial) for (const c of [code, ...code.split('/')]) ecrits.set(c, out.slice(a, b));
     for (const [a, b, code] of spans.sort((x, y) => y[0] - x[0])) out = out.slice(0, a) + code + out.slice(b);
     // « Moussa Fall » : deux mots du même client voisins ne donnent qu'un code
     return out.replace(/\b((?:CLT|COM)\d+)(?:\s+\1\b)+/g, '$1');
@@ -76,6 +79,9 @@ export function names(clients: string[], products: string[] = [], reps: string[]
 
   return {
     mask, unmask,
+    /** « CLT2 Diop » : la personne a écrit « Moussa Diop », pas « Moussa Traders Diop ». Un code seul rend le vrai nom. */
+    ecrit: (text: string) => (/^\s*(?:CLT|COM)\d+(?:\/(?:CLT|COM)\d+)*\s*$/.test(text) ? unmask(text)
+      : unmask(text.replace(/\b(?:CLT|COM)\d+(?:\/(?:CLT|COM)\d+)*\b/g, (code) => ecrits.get(code) ?? code))),
     maskData: (v: unknown) => walk(v, (s) => mask(s)),
     unmaskData: <T,>(v: T) => walk(v, unmask) as T,
     /** Texte reçu par morceaux : un code coupé entre deux morceaux est retenu jusqu'à la suite. */
