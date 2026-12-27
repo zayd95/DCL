@@ -711,7 +711,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
                   ? <p key={f.id} className="fiche-pliee">{f.v.client || 'Vente'} : {f.etat === 'annulee' ? 'annulée' : f.etat === 'remplacee' ? 'mise à jour plus bas' : 'facturée'}</p>
                   : <FicheVente key={f.id} vente={f.v} profile={profile} locked={locked} onChange={(v) => retoucher(f.id, { v })}
                       onCancel={() => retoucher(f.id, { etat: 'annulee' })}
-                      onDone={(reply) => { retoucher(f.id, { etat: 'facturee' }); setMessages((all) => [...all, { role: 'model', text: reply, privateCheck: true }]); }} />)}</div>
+                      onDone={(reply) => { retoucher(f.id, { etat: 'facturee' }); setMessages((all) => [...all, { role: 'model', text: reply }]); }} />)}</div>
                   : <RichText text={m.text} />}
                 {m.sources?.length ? <details className="mt-2 border-t border-border-default pt-2 text-caption">
                   <summary className="cursor-pointer font-semibold text-brand">Sources consultées · {m.sources.length}</summary>
