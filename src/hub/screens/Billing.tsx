@@ -236,13 +236,14 @@ export function InvoiceView({ invoiceId, profile, onChange }: { invoiceId: strin
   if (error) return <ErrorNote error={error} />;
   if (!d) return <p className="text-caption text-text-muted">Chargement…</p>;
   const { inv, lines, payments, company } = d;
-  const balance = Number(inv.total_xof) - Number(inv.paid_xof);
+  const void_ = inv.status === 'annulee';
+  const balance = void_ ? 0 : Number(inv.total_xof) - Number(inv.paid_xof);
   const late = balance > 0 && new Date(inv.due_date) < new Date(new Date().toDateString());
   const st = STATUS[inv.status] ?? { label: inv.status, tone: 'muted' as const };
   const text = `${company.company_name || 'ODS'} — Facture ${inv.number} du ${shortDate(inv.issue_date)}\n` +
     lines.map((l) => `• ${l.product} : ${qty(l.qty)} × ${fcfa(l.price)} = ${fcfa(l.total)}`).join('\n') +
     `\nTotal : ${fcfa(inv.total_xof)}` + (Number(inv.paid_xof) > 0 ? `\nDéjà payé : ${fcfa(inv.paid_xof)}` : '') +
-    (balance > 0 ? `\nReste à payer : ${fcfa(balance)} avant le ${shortDate(inv.due_date)}` : '\nFacture réglée. Merci !');
+    (balance > 0 ? `\nReste à payer : ${fcfa(balance)} avant le ${shortDate(inv.due_date)}` : void_ ? '\nFacture annulée : rien à payer.' : '\nFacture réglée. Merci !');
 
   return (
     <div className="space-y-3">

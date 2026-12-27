@@ -221,7 +221,8 @@ export function Receivables({ profile,initial,consume }: { profile: Profile;init
         {invoices.length === 0 && <Empty>Aucune facture.</Empty>}
         <div className="bg-surface-card rounded-2xl overflow-hidden">
           {invoices.map((i, k) => {
-            const bal = Number(i.total_xof) - Number(i.paid_xof);
+            const void_ = i.status === 'annulee';
+            const bal = void_ ? 0 : Number(i.total_xof) - Number(i.paid_xof);
             const late = bal > 0 && i.status !== 'annulee' && new Date(i.due_date) < new Date(new Date().toDateString());
             return (
               <button key={i.id} onClick={() => setSelInvoice(i.id)} className={cx('w-full flex items-center justify-between gap-3 px-4 py-3 text-left', k > 0 && 'border-t border-border-default')}>
@@ -231,8 +232,8 @@ export function Receivables({ profile,initial,consume }: { profile: Profile;init
                 </span>
                 <span className="text-right shrink-0">
                   <span className="block text-body font-semibold tabular-nums">{fcfa(i.total_xof)}</span>
-                  <span className={cx('block text-micro font-semibold', bal <= 0 ? 'text-status-success' : late ? 'text-status-danger' : 'text-status-warning')}>
-                    {bal <= 0 ? 'Payée' : late ? `En retard · ${fcfa(bal)}` : `À payer · ${fcfa(bal)}`}
+                  <span className={cx('block text-micro font-semibold', void_ ? 'text-text-muted' : bal <= 0 ? 'text-status-success' : late ? 'text-status-danger' : 'text-status-warning')}>
+                    {void_ ? 'Annulée' : bal <= 0 ? 'Payée' : late ? `En retard · ${fcfa(bal)}` : `À payer · ${fcfa(bal)}`}
                   </span>
                 </span>
               </button>
