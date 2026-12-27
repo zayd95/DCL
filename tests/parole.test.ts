@@ -185,3 +185,13 @@ test('« cinq cartons abîmés » ne vide jamais le lot', () => {
   assert.equal(videSansLeDire(a, 'tout le lot est perdu'), false); assert.equal(videSansLeDire({ ...a, avant: 5 }, 'les cinq cartons sont abîmés'), false);
   assert.equal(videSansLeDire({ ...a, quantite_comptee: 844 }, 'cinq cartons abîmés'), false);
 });
+test('un doute sur une quantité survit à un silence, jusqu’à ce que la personne tranche', () => {
+  const F = { sku: 'F', nom: 'Foie de bœuf 20 kg', unite: '' }, P = { sku: 'P', nom: 'Cuisse de poulet 10 kg', unite: '' };
+  const deux = { client: '', lignes: [{ ...F, qte: 12 }, { ...P, qte: 40 }] } as Vente, avant = ['Vends dix-douze cartons de foie.'];
+  const ouverte = { client: '', lignes: [{ ...F, qte: 0, quantites: [10, 12] }] } as Vente;
+  for (const o of [undefined, ouverte]) assert.deepEqual(relire(deux, 'Quarante poulets.', avant, o).lignes.map((l) => [l.qte, l.quantites]), [[0, [10, 12]], [40, undefined]]);
+  // Touché à l'écran, ou dit ensuite : c'est réglé
+  assert.equal(relire(deux, 'Quarante poulets.', avant, { client: '', lignes: [{ ...F, qte: 12 }] } as Vente).lignes[0].qte, 12);
+  assert.equal(relire(deux, 'douze foie, quarante poulets', avant, ouverte).lignes[0].qte, 12);
+  const vide = relire({ client: '', lignes: [{ ...F, qte: 0 }, { ...P, qte: 40 }] } as Vente, 'Quarante poulets.', avant, ouverte).lignes; assert.deepEqual(vide.map((l) => l.quantites), [[10, 12], undefined]);
+});

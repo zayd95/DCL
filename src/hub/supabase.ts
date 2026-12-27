@@ -37,6 +37,8 @@ export const canManage = (r?: Role) => r === 'manager' || r === 'admin';
 /** Appelle une fonction métier et renvoie un message d'erreur lisible. */
 export async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
   const clean = Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+  // Le devis se lit aussi avant d'avoir choisi le client : ce champ part vide au lieu de disparaître
+  if (fn === 'sale_quote' && !clean.p_client) clean.p_client = null;
   const { data, error } = await supabase.rpc(fn, clean);
   if (error) throw new Error(error.message);
   return data as T;
