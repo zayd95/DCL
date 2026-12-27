@@ -30,16 +30,29 @@ export function Today({ profile }: { profile: Profile }) {
     if (!t.error) { setAlerts((t.data ?? []) as Alert[]); setTotal(t.count ?? t.data?.length ?? 0); }
     if (d) setDay(d);
   }, []);
+  // L'alerte tombe dès que le travail est fait : l'accueil fait repasser le moteur chaque fois qu'on y revient
+  const scanned = useRef(0);
+  const refresh = useCallback(async () => {
+    if (Date.now() - scanned.current > 5000) { scanned.current = Date.now(); await rpc('refresh_alerts', {}).catch(() => null); window.dispatchEvent(new Event('depotek:tasks')); }
+    await load();
+  }, [load]);
+  const watcher = useRef<IntersectionObserver | null>(null);
+  const seen = useCallback((el: HTMLElement | null) => {
+    watcher.current?.disconnect();
+    if (!el || !('IntersectionObserver' in window)) return;
+    watcher.current = new IntersectionObserver(([e]) => { if (e.isIntersecting) void refresh(); });
+    watcher.current.observe(el);
+  }, [refresh]);
   useEffect(() => {
     alive.current = true;
     load();
     let timer: number | undefined;
     const ping = () => { window.clearTimeout(timer); timer = window.setTimeout(load, 500); };
     const ch = supabase.channel('today').on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, ping).subscribe();
-    const back = () => { if (document.visibilityState === 'visible') ping(); };
+    const back = () => { if (document.visibilityState === 'visible') void refresh(); };
     document.addEventListener('visibilitychange', back);
     return () => { alive.current = false; window.clearTimeout(timer); document.removeEventListener('visibilitychange', back); supabase.removeChannel(ch); };
-  }, [load]);
+  }, [load, refresh]);
 
   const act = async (item: TodayItem) => {
     const a = item.act;
@@ -59,7 +72,7 @@ export function Today({ profile }: { profile: Profile }) {
   const first = (profile.full_name || '').split(' ')[0];
   const sold = day && (day.sales_count > 0 || Number(day.payments_xof ?? 0) > 0);
   return (
-    <section aria-label="Ce qui compte aujourd’hui">
+    <section ref={seen} aria-label="Ce qui compte aujourd’hui">
       <h1>{first ? `Bonjour ${first}` : 'Bonjour'}</h1>
       <p className="today-lead">{headline(total, alerts.filter((t) => t.severity === 'critical').length)}
         {sold && <> {day!.sales_count} vente{day!.sales_count > 1 ? 's' : ''} aujourd’hui{finance ? `, ${fcfa(day!.payments_xof).replace(/ /g, '\u00a0')} encaissés` : ''}.</>}</p>

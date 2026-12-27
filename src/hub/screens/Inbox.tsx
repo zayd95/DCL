@@ -179,7 +179,10 @@ export function Inbox({
       .channel('tasks')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, () => reload.current())
       .subscribe();
+    const again = () => reload.current();
+    window.addEventListener('depotek:tasks', again);
     return () => {
+      window.removeEventListener('depotek:tasks', again);
       supabase.removeChannel(ch);
     };
   }, []);

@@ -33,6 +33,13 @@ export function ContainerForm({ profile, initial, onDone }: { profile: Profile; 
   const finance = canSeeFinance(profile.role);
   const unload = profile.role !== 'cfo';
 
+  const [costs, setCosts] = useState<Record<string, number>>({}); // prix de revient d'un carton, frais compris, par lot
+  useEffect(() => {
+    if (view !== 'done' || !finance || !current?.received_at) return;
+    supabase.from('v_stock_lots').select('lot_number,cost_unit_xof').in('lot_number', current.lines.map((l) => l.lot).filter(Boolean))
+      .then(({ data }) => setCosts(Object.fromEntries((data ?? []).filter((x) => x.cost_unit_xof).map((x) => [x.lot_number, Number(x.cost_unit_xof)]))));
+  }, [view, finance, current]);
+
   const load = useCallback(async () => {
     const { data, error: e } = await supabase.from('v_containers').select('*').neq('status', 'annule').order('created_at', { ascending: false }).limit(40);
     if (e) { setError(/containers/.test(e.message) ? 'La base doit être mise à jour avant d’utiliser les conteneurs.' : e.message); setRows([]); return []; }
@@ -197,7 +204,8 @@ export function ContainerForm({ profile, initial, onDone }: { profile: Profile; 
         <p className="text-body font-semibold text-text-primary">{current.number} · {qty(stocked)} cartons en stock</p>
         <div>{current.lines.map((l, i) => { const g = gaps(l); return (
           <div key={i} className={cx('flex items-center justify-between gap-3 py-3', i > 0 && 'border-t border-border-default')}>
-            <span><span className="block text-body text-text-primary">{l.product}</span><span className="text-caption text-text-secondary">Lot {l.lot} · {(l.rooms ?? []).map((r) => rooms.find((x) => x.room_code === r.room && (!depot || x.depot_code === depot))?.room_name ?? r.room).join(', ')}</span></span>
+            <span><span className="block text-body text-text-primary">{l.product}</span><span className="text-caption text-text-secondary">Lot {l.lot} · {(l.rooms ?? []).map((r) => rooms.find((x) => x.room_code === r.room && (!depot || x.depot_code === depot))?.room_name ?? r.room).join(', ')}</span>
+              {l.lot && costs[l.lot] > 0 && <span className="block text-caption font-semibold text-text-primary">Revient à {fcfa(costs[l.lot])} l’unité</span>}</span>
             <span className="text-right text-caption">{qty(l.received)} / {qty(l.expected)}{(g.missing > 0 || g.damaged > 0) && <span className="block font-semibold text-status-danger">{[g.missing && `${qty(g.missing)} manquants`, g.damaged && `${qty(g.damaged)} abîmés`].filter(Boolean).join(', ')}</span>}</span>
           </div>); })}</div>
         {letter && manage && <a href={`https://wa.me/?text=${encodeURIComponent(letter)}`} target="_blank" rel="noreferrer" className="hub-button w-full flex items-center justify-center gap-2 rounded-xl bg-surface-subtle px-4 py-3 text-body font-semibold text-brand"><MessageCircle size={18} /> Réclamer au fournisseur</a>}

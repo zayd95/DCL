@@ -25,7 +25,8 @@ export function checkPeople(ops: { tool: string; args: Record<string, unknown> }
 }
 
 // Du préféré au secours. Un modèle refusé ou en panne est mis de côté dix minutes : l'attente n'est payée qu'une fois.
-export const models = [process.env.OURY_MODEL || 'anthropic/claude-haiku-5.5', 'openai/gpt-5.2', 'openai/gpt-4.1-mini'];
+// Offre gratuite de la passerelle : seuls certains modèles sont ouverts, cinq appels par minute chacun ; à cinq, une équipe garde une réponse.
+export const models = [...(process.env.OURY_MODEL ? [process.env.OURY_MODEL] : []), 'openai/gpt-5.2', 'openai/gpt-4.1', 'google/gemini-2.5-flash', 'mistral/mistral-large-3', 'openai/gpt-4.1-mini'];
 const resting = new Map<string, number>();
 export const available = () => {
   const up = models.filter((m) => (resting.get(m) ?? 0) < Date.now());
@@ -162,7 +163,7 @@ export async function converse(o: {
         const run = (o.stream ?? streamText)({
           model, system: o.system, messages, tools,
           toolChoice: step === 5 ? 'none' : 'auto',
-          providerOptions: { anthropic: { thinking: { type: 'disabled' } }, openai: { reasoningEffort: 'none', store: false } },
+          providerOptions: { anthropic: { thinking: { type: 'disabled' } }, openai: { reasoningEffort: 'none', store: false }, google: { thinkingConfig: { thinkingBudget: 0 } } },
           maxRetries: 0, maxOutputTokens: 1800, abortSignal: o.signal, onError: () => {},
         });
         for await (const part of run.fullStream) {

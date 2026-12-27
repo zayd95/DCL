@@ -124,7 +124,7 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
             {q && (
               <p className="text-caption text-text-secondary">
                 {qty(q.available)} dispo · {fcfa(q.line_total)}
-                {finance && q.unit_cost != null && q.unit_cost > 0 && ` · coût ${fcfa(q.unit_cost)} · marge ${fcfa(q.margin)}`}
+                {finance && q.unit_cost != null && q.unit_cost > 0 && ` · revient à ${fcfa(q.unit_cost)} l’unité · marge ${fcfa(q.margin)}`}
               </p>
             )}
             {q?.warnings.map((w) => (
@@ -148,7 +148,7 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
         <div className="rounded-2xl bg-surface-subtle p-4 space-y-1">
           <div className="flex justify-between text-body"><span>Total</span><b className="tabular-nums">{fcfa(quote.total)}</b></div>
           {finance && <div className="flex justify-between text-caption text-text-secondary"><span>Marge estimée</span>
-            <span className={cx('tabular-nums', quote.margin < 0 && 'text-status-danger')}>{fcfa(quote.margin)}{quote.margin_pct != null ? ` (${quote.margin_pct} %)` : ''}</span></div>}
+            <span className={cx('tabular-nums', quote.margin < 0 && 'text-status-danger')}>{fcfa(quote.margin)}{quote.margin_pct != null ? ` (${String(quote.margin_pct).replace('.', ',')} %)` : ''}</span></div>}
           <div className="flex justify-between text-caption text-text-secondary"><span>Échéance</span>
             <span>{shortDate(dueDays ? new Date(Date.now() + Number(dueDays) * 864e5).toISOString() : quote.due_date)}</span></div>
           {quote.over_limit && <p className="text-caption text-status-danger font-semibold pt-1">Limite de crédit dépassée avec cette facture.</p>}

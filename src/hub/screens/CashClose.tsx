@@ -88,12 +88,12 @@ export function CashClose({ initialDay, onDone }: { initialDay?: string; onDone:
         {n(v.out) > 0 && <Field label="Sorti pour quoi ?"><Input {...field('outNote', false)} placeholder="Carburant, manutention…" /></Field>}
         <Field label="Espèces comptées ce soir (FCFA)"><Input {...field('counted')} className="text-title font-bold" /></Field>
         <div aria-live="polite" className={cx('rounded-2xl p-4 flex justify-between gap-3 text-body font-semibold', gap === null ? 'bg-surface-subtle text-text-secondary' : gap === 0 ? 'bg-status-success-bg text-status-success' : 'bg-status-warning-bg text-status-warning')}>
-          <span>{gap === null ? 'Attendu en caisse' : gapText(gap)}</span><span className="tabular-nums">{gap === null || gap !== 0 ? fcfa(expected) : ''}</span>
+          <span>{gap === null ? 'Attendu en caisse' : gapText(gap)}</span><span className="tabular-nums">{gap === null ? fcfa(expected) : gap !== 0 ? `Attendu ${fcfa(expected)}` : ''}</span>
         </div>
         {gap !== null && gap !== 0 && <Field label="Explication (facultatif)"><Input {...field('note', false)} placeholder="Monnaie rendue, versement oublié…" /></Field>}
       </>}
       <ErrorNote error={error} />
-      {data && !done && <Button className="w-full" disabled={busy || v.counted === '' || expected < 0 || (n(v.out) > 0 && !v.outNote.trim())} onClick={save}>{busy ? 'Enregistrement…' : 'Clôturer la caisse'}</Button>}
+      {data && !done && <Button className="w-full" disabled={busy || v.counted === '' || expected < 0 || (n(v.out) > 0 && !v.outNote.trim())} onClick={save}>{busy ? 'Enregistrement…' : n(v.out) > 0 && !v.outNote.trim() ? 'Dites à quoi a servi l’argent sorti' : 'Clôturer la caisse'}</Button>}
     </div>
   );
 }
