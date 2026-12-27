@@ -12,6 +12,7 @@ const commande = (): Vente => preparerVentes([{ client: 'lagoon', lignes: [ligne
 test('noms écrits vite : le bon client, ou un choix, jamais un autre', () => {
   for (const t of ['Le lagoon', 'Restaurant lagoon', 'Restaurant le Lagon', 'Restaurant Le Lagon', 'resto lagon', 'LAGON', 'laggon']) assert.equal(rapprocher(t, clients).sur, 'Restaurant Le Lagon (démo)', t);
   for (const t of ['supermarché bayal', 'bayal', 'Super marche Bayal', 'bayale']) assert.equal(rapprocher(t, clients).sur, 'Supermarché Bayal (démo)', t);
+  assert.equal(rapprocher('boutik medina', ['Boutique Médina', 'Boutique Yoff']).sur, 'Boutique Médina');
   assert.equal(rapprocher('babakar', clients).sur, 'Babacar');
   const noms = ['Moussa Fall', 'Moussa Sall', 'Awa Fall', 'Mor', 'Mory Kanté'];
   assert.deepEqual(rapprocher('Moussa', noms), { choix: ['Moussa Fall', 'Moussa Sall'] });
