@@ -62,7 +62,7 @@ export function Today({ profile }: { profile: Profile }) {
     <section aria-label="Ce qui compte aujourd’hui">
       <h1>{first ? `Bonjour ${first}` : 'Bonjour'}</h1>
       <p className="today-lead">{headline(total, alerts.filter((t) => t.severity === 'critical').length)}
-        {sold && <> {day!.sales_count} vente{day!.sales_count > 1 ? 's' : ''} aujourd’hui{finance ? `, ${fcfa(day!.payments_xof)} encaissés` : ''}.</>}</p>
+        {sold && <> {day!.sales_count} vente{day!.sales_count > 1 ? 's' : ''} aujourd’hui{finance ? `, ${fcfa(day!.payments_xof).replace(/ /g, '\u00a0')} encaissés` : ''}.</>}</p>
       {note && <p className="today-note" role="status">{note}</p>}
       {items.length > 0 && <div className="today-list">
         {items.map((i) => (

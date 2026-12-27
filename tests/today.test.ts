@@ -13,8 +13,9 @@ test('l’urgent passe devant, puis les plus gros montants, deux lignes par suje
     a({ kind: 'conteneur', title: 'Conteneur MSCU1234567 attendu demain', body: 'Buffle : 1 300 cartons.', dedupe_key: 'conteneur:id1:2026-12-28' }),
     a({ kind: 'fefo', severity: 'critical', title: 'Lot expiré à retirer : Thiof', body: 'Lot T1 : 4 cartons, expiré depuis 2 j. Il ne peut plus être vendu.', dedupe_key: 'fefo:lot1:dep1:EXPIRE' }),
   ], all);
-  assert.deepEqual(rows.map((r) => r.title), ['Thiof', 'Conteneur MSCU1234567 attendu demain', 'B', 'C', 'Lot sans chambre']);
+  assert.deepEqual(rows.map((r) => r.title), ['Thiof', 'Conteneur MSCU1234567', 'B', 'C', 'Lot sans chambre']);
   assert.equal(rows[0].urgent, true);
+  assert.equal(rows[1].detail.replace(/\s/g, ' '), 'Attendu demain · 1 300 cartons');
   assert.deepEqual(rows[2].act, { type: 'link', label: 'Relancer', href: 'https://wa.me/221770000000?text=x' });
   assert.equal(rows[2].value.replace(/\s/g, ' '), '900 000 F');
 });

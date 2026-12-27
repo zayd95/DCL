@@ -44,14 +44,22 @@ const rank = (t: Alert) => { const i = ORDER.indexOf(t.kind); return (t.severity
 const money = (t: Alert) => Number((t.body.match(/^([\d\s,.]+) FCFA en retard/)?.[1] ?? '0').replace(/\D/g, ''));
 
 const short: [RegExp, (m: RegExpMatchArray) => string][] = [
+  [/^(Conteneur \S+) .+$/, (m) => m[1]], [/^Frais à saisir : c(onteneur .+)$/, (m) => 'C' + m[1]], [/^(Caisse du \S+) .+$/, (m) => m[1]],
   [/^Commander : (.+)$/, (m) => m[1]], [/^Rupture : (.+)$/, (m) => m[1]], [/^Lot expiré à retirer : (.+)$/, (m) => m[1]],
   [/^Nouveau compte à valider : (.+)$/, (m) => m[1]], [/^Limite de crédit dépassée : (.+)$/, (m) => m[1]],
   [/^Dérogation sur une vente : (.+)$/, (m) => m[1]], [/^Perte déclarée : (.+)$/, (m) => m[1]],
   [/^Chambre presque pleine : (.+?) \(.+\)$/, (m) => m[1]], [/^Promesse non tenue : (.+)$/, (m) => m[1]],
 ];
+const upper = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 const DETAIL: Record<string, (t: Alert) => string> = {
   reappro: (t) => 'À commander · ' + (t.body.match(/soit (\d+ j) de ventes/)?.[1] ?? t.body.match(/^Stock ([^,]+?)(?: pour|,)/)?.[1] ?? 'stock bas') + (/soit/.test(t.body) ? ' de stock' : ' en stock'),
   rupture: () => 'Plus de stock',
+  conteneur: (t) => {
+    const boxes = [...t.body.matchAll(/: ([\d\s]+) cartons?/g)].reduce((n, m) => n + Number(m[1].replace(/\D/g, '')), 0);
+    return upper(t.title.replace(/^Conteneur \S+ /, '')) + (boxes ? ` · ${boxes.toLocaleString('fr-FR')} cartons` : '');
+  },
+  frais: () => 'Fret et douane à saisir, coût incomplet',
+  caisse: (t) => t.title.startsWith('Écart') ? 'Écart à expliquer' : 'À clôturer · ' + (t.body.match(/^([\d\s]+FCFA)/)?.[1] ?? '') + ' en espèces',
   equipe: () => 'Demande un accès',
   anomalie: (t) => /^Dérogation/.test(t.title) ? 'Vente passée malgré un blocage' : 'Perte déclarée · ' + (t.body.match(/soit ([\d\s]+FCFA)/)?.[1] ?? t.body),
   credit: () => 'Crédit dépassé, ventes bloquées',
@@ -66,7 +74,7 @@ export function todayItem(t: Alert, canOpen: (form: OpForm) => boolean): TodayIt
   const sc = shortcut(t);
   const act: Act = t.action && t.kind !== 'document' ? { type: 'approve', label: t.action.tool === 'bon_commande' ? 'Préparer le bon' : 'Valider' }
     : t.kind === 'creance' && t.link && /^https:\/\/wa\.me\//.test(t.link) ? { type: 'link', label: 'Relancer', href: t.link }
-    : !t.action && sc && (sc.form === 'team' || canOpen(sc.form)) ? { type: 'form', ...sc }
+    : !t.action && sc && (sc.form === 'team' || canOpen(sc.form)) ? { type: 'form', ...sc, label: sc.label === 'Vendre en priorité' ? 'Vendre' : sc.label }
     : { type: 'open', label: t.action ? 'Vérifier' : 'Voir' };
   return { id: t.id, title, detail, value: s?.value ?? '', urgent: t.severity === 'critical', act };
 }
