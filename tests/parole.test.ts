@@ -5,6 +5,7 @@ import { estDit, rapprocher } from '../backend/rapprocher';
 import { names } from '../backend/names';
 import { autreClient, converse, gardeLignes, type Event } from '../backend/brain';
 import { preparerVentes, type LigneVente, type Vente } from '../backend/vente';
+import { vocabulaire } from '../src/hub/brain/live';
 import { ecoute, recoller } from '../src/hub/brain/ecoute';
 
 const n = (t: string) => nombres(t).map((x) => x.n);
@@ -168,4 +169,8 @@ test('un produit dit n’est jamais remplacé en silence par un autre', () => {
   assert.equal(lu('fukk karton crevettes pour le Lagon', 10, 'T').sku, ''); assert.equal(lu('juróom queue de bœuf Lagon', 5, 'F').dit, 'queue de boeuf');
   for (const [d, q, s] of [['Lagon foie dix', 10, 'F'], ['poulet dix Lagon', 10, 'P'], ['facture dix fois pour la gonne', 10, 'F'], ['Jàyal moosa jok ñaar fukk karton fowa', 20, 'F'], ['give Lagon twenty chicken', 20, 'P'], ['dix pour Lagon', 10, 'F'], ['quinze cartons euh de poulet', 15, 'P'], ['vends tout le foie au Lagon', 40, 'F']] as const)
     assert.equal(lu(d, q, s).sku, s, d);
+});
+test('l’écoute connaît les produits de l’entreprise, jamais ses clients', () => {
+  const t = vocabulaire(['Riz brisé 25 kg', 'Riz brisé 50 kg', 'Huile (démo) 5 l', ...Array.from({ length: 200 }, (_, i) => `Article numéro ${'abcdefghij'[i % 10]}${'klmnopqrst'[Math.floor(i / 10) % 10]}`)]);
+  assert.match(t, /Produits : Riz brisé, Huile, Article/); assert.ok(t.length < 1300); assert.doesNotMatch(vocabulaire(), /Produits|bœuf/);
 });
