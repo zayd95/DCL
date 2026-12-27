@@ -54,7 +54,7 @@ export const tools: ToolSet = Object.fromEntries([
   ...[...readTools, ...writeTools].map((t) => [t.name, tool({ description: t.description, inputSchema: jsonSchema(lower(t.parameters) as Schema) })]),
   ['conteneurs', tool({
     description: 'Conteneurs en route ou reçus : arrivée prévue, produits attendus, reçus, manquants, abîmés, frais, fournisseur.',
-    inputSchema: jsonSchema({ type: 'object', properties: { numero: { type: 'string', description: 'Optionnel' } } }),
+    inputSchema: jsonSchema({ type: 'object', properties: { numero: { type: 'string', description: 'Numéro ou fournisseur, optionnel' } } }),
   })],
   ['caisse', tool({
     description: 'Caisse d’une journée : espèces reçues, autres modes de paiement, fond de départ, clôture et écart. Par défaut aujourd’hui.',
@@ -128,11 +128,13 @@ async function readCash(db: SupabaseClient, date: unknown) {
 }
 
 async function readContainers(db: SupabaseClient, number: unknown) {
-  let q = db.from('v_containers').select('number,supplier,status,eta,received_at,lines,fees_xof').neq('status', 'annule').order('created_at', { ascending: false }).limit(20);
-  if (number) q = q.ilike('number', `%${String(number).replace(/[^A-Za-z0-9]/g, '')}%`);
+  const q = db.from('v_containers').select('number,supplier,status,eta,received_at,lines,fees_xof').neq('status', 'annule').order('created_at', { ascending: false }).limit(20);
   const { data, error } = await q;
   if (error) throw new Error('Les fiches conteneur ne sont pas encore disponibles.');
-  return data;
+  // Numéro ou fournisseur ; si rien ne correspond, toutes les fiches valent mieux qu'un faux « introuvable »
+  const wanted = flat(number).replace(/[^a-z0-9]/g, '');
+  const found = wanted ? (data ?? []).filter((c) => [c.number, c.supplier].some((x) => { const t = flat(x).replace(/[^a-z0-9]/g, ''); return t && (t.includes(wanted) || wanted.includes(t)); })) : [];
+  return found.length ? found : data;
 }
 
 export async function converse(o: {
