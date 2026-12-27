@@ -10,23 +10,28 @@ export function socketOptions(token:string){
   return {model,api:{websocket:'wss://'+window.location.host+'/api/oury'}};
 }
 
-/** Mots du métier et nombres : la transcription les reconnaît mieux. Jamais un nom de client. */
-export const VOCABULAIRE='Dictée d’un grossiste de Dakar : français mêlé de wolof, pulaar et anglais. Facture, encaisse, vends, stock, créances, carton, FCFA. '+
-  'Foie de bœuf, foie de veau, cuisse de poulet, poulet entier, filet de thiof, capitaine, crevettes, queue de bœuf, buffle, fromage. '+
-  'Jaayal, jox, ñaata, benn, ñaar, ñett, ñeent, juróom, fukk, téeméer, junni, sappo, noogay, teemedere, gertogal.';
+/** Mots du métier, nombres et produits de l'entreprise : la transcription les reconnaît mieux. Jamais un nom de client. */
+export function vocabulaire(produits:string[]=[]){
+  const noms=[...new Set(produits.map(n=>n.replace(/\(.*?\)/g,' ').replace(/\d+([.,]\d+)? ?(kg|g|l|cl|ml|pi[eè]ces?|x)?\b/gi,' ').replace(/\s+/g,' ').trim()).filter(n=>n.length>2))];
+  let liste='';
+  for(const n of noms){if(liste.length+n.length>900)break;liste+=(liste?', ':'')+n;}
+  return 'Dictée d’un grossiste de Dakar : français mêlé de wolof, pulaar et anglais. Facture, encaisse, vends, stock, créances, carton, sac, FCFA. '+
+    (liste?`Produits : ${liste}. `:'')+
+    'Jaayal, jox, ñaata, benn, ñaar, ñett, ñeent, juróom, fukk, téeméer, junni, sappo, noogay, teemedere, gertogal.';
+}
 /** La voix IA n'est qu'une oreille et une bouche : elle ne répond jamais d'elle-même, OURY décide ailleurs. */
 export const CONFIG={
   instructions:'Tu es la voix d’OURY, à Dakar. Tu dis le texte donné, mot pour mot, dès le premier mot : jamais « d’accord », jamais « voici », aucune introduction ni commentaire. Voix chaleureuse et posée. Prononce les noms sénégalais et guinéens naturellement.',
   voice:'marin',outputModalities:['audio' as const],
   providerOptions:{audio:{input:{
     format:{type:'audio/pcm',rate:24000},noise_reduction:{type:'near_field'},
-    transcription:{model:'gpt-4o-transcribe',prompt:VOCABULAIRE},
+    transcription:{model:'gpt-4o-transcribe',prompt:vocabulaire()},
     turn_detection:{type:'server_vad',threshold:0.5,prefix_padding_ms:400,silence_duration_ms:1500,create_response:false,interrupt_response:true},
   }}},
 };
 
 export function connectLive(opts:{
-  setup:string;stream:MediaStream;
+  setup:string;stream:MediaStream;produits?:string[];
   update:(phase:Phase,text:string)=>void;
   /** Phrase entière, silences et hésitations compris */
   heard:(text:string)=>void;
@@ -79,7 +84,7 @@ export function connectLive(opts:{
   let apres=90000;
   const session=new Direct({
     ...socketOptions(opts.setup),startupTimeoutMs:12000,maxEvents:20,
-    sessionConfig:CONFIG,
+    sessionConfig:{...CONFIG,providerOptions:{audio:{input:{...CONFIG.providerOptions.audio.input,transcription:{model:'gpt-4o-transcribe',prompt:vocabulaire(opts.produits)}}}}},
     onError:()=>queueMicrotask(()=>finish(true)),
     onEvent:e=>{
       if(ended)return;

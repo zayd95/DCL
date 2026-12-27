@@ -40,9 +40,14 @@ export function useLive(update:(phase:Phase,text:string)=>void,heard:(text:strin
           else media=stream;
           return stream;
         });
-      const [stream,setup,mod]=await Promise.all([capture,ticket(),import('./live')]);
+      // Les noms du catalogue aident l'écoute ; sans eux, on écoute quand même
+      const catalogue=Promise.race([
+        Promise.resolve(supabase.from('products').select('name').eq('active',true).order('name').limit(200)).then(r=>((r.data??[]) as {name:string}[]).map(p=>p.name)),
+        new Promise<string[]>(ok=>setTimeout(ok,2500,[])),
+      ]).catch(()=>[] as string[]);
+      const [stream,setup,mod,produits]=await Promise.all([capture,ticket(),import('./live'),catalogue]);
       if(signal.aborted)return;
-      call=mod.connectLive({stream,setup,heard:text=>{if(!signal.aborted)heard(text);},end,
+      call=mod.connectLive({stream,setup,produits,heard:text=>{if(!signal.aborted)heard(text);},end,
         update:(phase,text)=>{
           if(signal.aborted)return;
           clearTimeout(timer);
