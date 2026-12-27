@@ -4,6 +4,7 @@
 // POST /functions/v1/assistant   (Authorization: Bearer <JWT utilisateur>)
 //   { "messages": [{ "role": "user" | "model", "text": "..." }, ...] }
 //     → { reply, pending_action?: { id, summary } }
+//       avec "cartes": true, une vente revient dans "ventes" : l'application affiche une fiche à confirmer
 //   { "action_id": "<uuid>", "decision": "confirm" | "cancel" }
 //     → { reply, result? }
 //
@@ -15,6 +16,7 @@ import { corsHeaders, json } from "../_shared/format.ts";
 import {
   checkOps, describeResult, readTools, runReadTool, runWriteTool, summarizeWrite, WRITE_TOOL_NAMES, writeTools,
 } from "./tools.ts";
+import { direVente, preparerVentes } from "../_shared/vente.ts";
 
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 
@@ -80,7 +82,9 @@ Règles :
 - Si la question reprend un message précédent ("et pour Sodida ?", "le même pour Moussa"), utilise le contexte de la conversation.
 - Pour toute écriture (vente, encaissement, réception, transfert, inventaire, client, location de chambre, déplacement de lot), appelle l'outil
   d'écriture correspondant : le système demandera lui-même la confirmation à l'utilisateur. Ne demande pas "voulez-vous confirmer".
-- S'il manque une information indispensable (client, quantité, prix si aucun prix par défaut…), pose UNE question courte.
+- Vente ou facture : outil vente, un seul appel par client avec TOUS ses produits dans lignes (un client = une facture). Client approximatif,
+  produit à préciser, stock et crédit se règlent sur la fiche affichée : ne les demande pas avant.
+- S'il manque une autre information indispensable (client, quantité, prix si aucun prix par défaut…), pose UNE question courte.
 - Après une lecture, donne la réponse puis, si c'est utile, UNE recommandation concrète
   (ex. relancer un client en retard, écouler un lot qui expire, lancer une commande, libérer une chambre).
 - Si un outil renvoie une erreur de droits, explique simplement que ce rôle n'y a pas accès.
@@ -114,12 +118,24 @@ async function handleDecision(db: SupabaseClient, actionId: string, decision: st
   const { data: action, error } = await db.from("assistant_actions").select("*").eq("id", actionId).maybeSingle();
   if (error) return json({ error: error.message }, 400);
   if (!action) return json({ error: "Action introuvable" }, 404);
-  if (action.status !== "en_attente") return json({ reply: `Cette action est déjà ${action.status}.` });
+  // Deuxième envoi après une coupure : on redonne le résultat, on ne refait rien
+  const redire = (a: { tool: string; status: string; result: unknown }) =>
+    a.status === "executee" && a.tool !== "lot_operations" && a.result
+      ? json({ ok: true, reply: describeResult(a.tool, a.result as Record<string, unknown>), result: a.result })
+      : json({ ok: false, reply: a.status === "echec" ? `⚠️ Impossible : ${(a.result as { error?: string })?.error ?? "opération refusée"}` : `Cette action est déjà ${a.status}.` });
+  if (action.status !== "en_attente") return redire(action);
 
   if (decision !== "confirm") {
     await db.from("assistant_actions").update({ status: "annulee", decided_at: new Date().toISOString() })
       .eq("id", actionId);
     return json({ reply: "❌ Action annulée." });
+  }
+  // Un seul envoi l'emporte : deux touches rapides ne font jamais deux factures
+  const { data: pris } = await db.from("assistant_actions").update({ decided_at: new Date().toISOString() })
+    .eq("id", actionId).eq("status", "en_attente").is("decided_at", null).select("id");
+  if (!pris?.length) {
+    const { data: a } = await db.from("assistant_actions").select("tool,status,result").eq("id", actionId).maybeSingle();
+    return a && a.status !== "en_attente" ? redire(a) : json({ ok: false, encours: true, reply: "Enregistrement en cours. Regarde dans Créances › Factures avant de recommencer." });
   }
   if (action.tool === "lot_operations") {
     // Exécution dans l'ordre (ex. créer le produit puis le réceptionner) ; on s'arrête à la première erreur
@@ -143,18 +159,18 @@ async function handleDecision(db: SupabaseClient, actionId: string, decision: st
       status: failed ? (results.length ? "executee" : "echec") : "executee",
       result: { results, partial: failed }, decided_at: new Date().toISOString(),
     }).eq("id", actionId);
-    return json({ reply: lines.join("\n"), result: results });
+    return json({ ok: !failed, reply: lines.join("\n"), result: results });
   }
   try {
     const result = await runWriteTool(db, action.tool, action.args);
     await db.from("assistant_actions").update({ status: "executee", result, decided_at: new Date().toISOString() })
       .eq("id", actionId);
-    return json({ reply: describeResult(action.tool, result as Record<string, unknown>), result });
+    return json({ ok: true, reply: describeResult(action.tool, result as Record<string, unknown>), result });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     await db.from("assistant_actions").update({ status: "echec", result: { error: msg }, decided_at: new Date().toISOString() })
       .eq("id", actionId);
-    return json({ reply: `⚠️ Impossible : ${msg}` });
+    return json({ ok: false, reply: `⚠️ Impossible : ${msg}` });
   }
 }
 
@@ -219,6 +235,13 @@ Deno.serve(async (req) => {
       const writes = calls.filter((c) => WRITE_TOOL_NAMES.has(c.functionCall.name));
       if (writes.length) {
         const ops = writes.map((c) => ({ tool: c.functionCall.name as string, args: c.functionCall.args ?? {} }));
+        // Des ventes seules : une fiche par client, où tout doute se règle en un geste
+        if (body.cartes === true && ops.every((o) => o.tool === "vente")) {
+          const [p, c] = await Promise.all([
+            db.from("products").select("sku,name,unit_type").eq("active", true).limit(1000), db.from("clients").select("name").eq("active", true).limit(2000)]);
+          const ventes = preparerVentes(ops.map((o) => o.args), p.data ?? [], (c.data ?? []).map((x) => x.name as string));
+          if (!p.error && !c.error && ventes.length && ventes.every((v) => v.lignes.length)) return json({ reply: ventes.map(direVente).join("\n"), ventes });
+        }
         const problems = await checkOps(db, ops);
         if (problems.length && step < MAX_STEPS - 2) {
           // On renvoie les erreurs au modèle : il corrige (bonne chambre, bon produit) ou pose la question

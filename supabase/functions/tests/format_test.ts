@@ -23,6 +23,8 @@ Deno.test("modes de paiement tolérants", () => {
 Deno.test("résumés et résultats", () => {
   assertStringIncludes(summarizeWrite("sortie_vente", { produit: "Foie", quantite: 10, client: "Moussa", prix_unitaire_fcfa: 32000 }),
     "total 320 000 FCFA");
+  assertStringIncludes(summarizeWrite("vente", { client: "Moussa", lignes: [{ produit: "F", nom: "Foie", quantite: 10 }, { produit: "P", nom: "Poulet", quantite: 40 }] }),
+    "Une facture pour Moussa");
   assertStringIncludes(describeResult("encaissement_client", { client: "Moussa", amount_xof: 500000, remaining_balance_xof: 150000 }),
     "Reste dû : 150 000 FCFA");
 });

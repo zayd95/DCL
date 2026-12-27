@@ -10,6 +10,17 @@ const input = z.object({
   turns: z.array(z.object({ role: z.enum(['user', 'model']), text: z.string().min(1).max(5000) })).min(1).max(20),
   language: z.string().max(30).default('Français'),
   detailed: z.boolean().default(false),
+  // Vente affichée dans la conversation : ses lignes suivent quand la personne ne change que le client
+  vente: z.object({
+    client: z.string().max(200), dit: z.string().max(200).optional(), choix: z.array(z.string().max(200)).max(10).optional(),
+    nouveau: z.boolean().optional(),
+    lignes: z.array(z.object({
+      sku: z.string().max(80), nom: z.string().max(200), unite: z.string().max(30), qte: z.number().min(0).max(1_000_000), prix: z.number().positive().max(1e10).optional(), dit: z.string().max(200).optional(),
+      choix: z.array(z.object({ sku: z.string().max(80), nom: z.string().max(200), unite: z.string().max(30) })).max(10).optional(),
+    })).min(1).max(40),
+    depot: z.string().max(80).optional(), delai: z.number().int().positive().max(3650).optional(), note: z.string().max(200).optional(),
+    paye: z.number().int().min(-1).max(1e12).optional(), mode: z.string().max(30).optional(),
+  }).optional(),
 }).refine((d) => d.turns.at(-1)?.role === 'user');
 type Known = { at: number; company: string; role: string; clients: string[]; reps: string[]; products: Product[] };
 const known = new Map<string, Known>();
@@ -68,7 +79,7 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
     await converse({
       db, userId, emit, turns: data.data.turns,
       names: names(me.clients, me.products.map((p) => p.name), me.reps),
-      clients: me.clients, products: me.products,
+      clients: me.clients, products: me.products, ouverte: data.data.vente,
       system: instructions({ company: me.company, role: me.role, language: data.data.language, detailed: data.data.detailed, products: me.products }),
       signal: AbortSignal.any([abort.signal, AbortSignal.timeout(40_000)]),
     });
