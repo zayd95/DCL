@@ -117,8 +117,8 @@ function fin(p: Crayon, e: Entreprise, f: Facture, y: number, c: string, total: 
   if (f.note) { p.t(M, ly, 'Note', 8.6, { b: true, c }); ly = p.bloc(M, ly + 12.5, f.note, lw, 8.8) + 18; }
   let yy = Math.max(ty + 10, ly);
   if (cachet) {
-    yy = Math.max(yy + 8, Math.min(yy + 40, 640));
-    for (const [x_, s] of [[M, 'Reçu par le client'], [R - 216, 'Signature et cachet']] as const) { p.r(x_, yy, 216, 76, { s: FILET, r: 5 }); p.t(x_ + 10, yy + 15, s, 8.6, { b: true, c }); } yy += 90;
+    yy = Math.max(yy + 8, Math.min(yy + 26, 640));
+    p.r(R - 216, yy, 216, 76, { s: FILET, r: 5 }); p.t(R - 206, yy + 15, 'Signature et cachet', 8.6, { b: true, c }); yy += 90;
   }
   if (e.pied) p.t(W / 2, Math.max(yy + 4, H - 74), e.pied, 9, { c: GRIS, a: 'center' });
   return yy;
@@ -133,10 +133,9 @@ function client(p: Crayon, f: Facture, x: number, y: number, w: number, c: strin
 function classique(e: Entreprise, f: Facture): Page[] {
   const c = fonce(e.couleur ?? '#1a237e'), p = new Crayon(W, H);
   const bas = entete(p, e, M, 38, 300, c);
-  const bx = R - 186; p.r(bx, 38, 186, 74, { s: c, sw: 1.1, r: 5 }); p.r(bx, 38, 186, 25, { f: c, r: 5 }); p.r(bx, 52, 186, 11, { f: c });
-  p.t(bx + 93, 55.5, titre(f), 13, { b: true, c: '#ffffff', a: 'center' });
-  p.t(bx + 93, 80, f.numero, 12, { b: true, a: 'center' }); p.t(bx + 93, 98, `Du ${jour(f.date)}`, 9.4, { a: 'center', c: GRIS });
-  let y = Math.max(bas, 112) + 22;
+  p.t(R, 58, titre(f), f.stockage ? 16 : 21, { b: true, c, a: 'right' });
+  p.t(R, 77, f.numero, 12, { b: true, a: 'right' }); p.t(R, 93, `Du ${jour(f.date)}`, 9.4, { c: GRIS, a: 'right' });
+  let y = Math.max(bas, 93) + 22;
   const h = cadre(f, 300, 43); p.r(M, y, W - 2 * M, h, { s: FILET, r: 5 }); client(p, f, M + 12, y + 16, 300, c);
   if (reste(f) && f.echeance !== f.date) { p.t(R - 12, y + 16, 'À régler avant le', 8.4, { b: true, c, a: 'right' }); p.t(R - 12, y + 32, jour(f.echeance), 11, { b: true, a: 'right' }); }
   y += h + 18;
