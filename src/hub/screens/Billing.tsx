@@ -251,7 +251,7 @@ export function InvoiceView({ invoiceId, profile, onChange }: { invoiceId: strin
         {f.lignes.map((l, i) => <p key={i} className="flex justify-between gap-3 text-body"><span>{l.nom}<span className="block text-caption text-text-secondary">{l.qte} × {fcfa(l.pu)}</span></span><span className="tabular-nums whitespace-nowrap">{fcfa(l.total)}</span></p>)}
         <p className="flex justify-between gap-3 border-t border-border-default pt-2 text-body font-bold"><span>Total</span><span className="tabular-nums whitespace-nowrap">{fcfa(f.total)}</span></p>
       </div>
-      {lack.length > 0 && <button onClick={() => openSettings('company')} className="w-full text-left rounded-2xl bg-status-warning-bg p-3 text-caption text-status-warning">
+      {lack.length > 0 && <button onClick={() => openSettings('company')} className="w-full text-left rounded-2xl bg-status-warning-bg p-3 text-caption text-text-primary">
         Il manque {lack.length > 1 ? lack.slice(0, -1).join(', ') + ' et ' + lack.at(-1) : lack[0]} sur vos factures. <b>Compléter une fois pour toutes</b></button>}
 
       <Apercu e={e} f={f} modele={modele} onModele={setModele} />
