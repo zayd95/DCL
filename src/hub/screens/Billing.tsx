@@ -77,6 +77,7 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
   };
   const short = quote ? overStock(payload, quote.lines) : null;
   const blocked = !!quote && (!quote.ok || !!short);
+  const unfinished = payload.some((l) => !(l.qty > 0));
 
   const submit = async () => {
     if (short) { setError(`Stock insuffisant pour ${short.name} : ${qty(short.asked)} demandés au total, ${qty(short.available)} disponibles.`); return; }
@@ -156,14 +157,14 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
         </div>
       )}
       {short && <ErrorNote error={`${short.name} est sur plusieurs lignes : ${qty(short.asked)} demandés au total, ${qty(short.available)} disponibles.`} />}
-      {blocked && !short && manager && (
+      {blocked && !short && !unfinished && manager && (
         <label className="flex items-center gap-2 text-caption text-text-secondary">
           <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> Dérogation manager (sera signalée)
         </label>
       )}
       {preview && <p className="text-caption text-status-warning" role="status">{preview}</p>}
       <ErrorNote error={error} />
-      <Button className="w-full" disabled={busy || !client || !payload.length || !!short || (blocked && !force)} onClick={submit}>
+      <Button className="w-full" disabled={busy || !client || !payload.length || unfinished || !!short || (blocked && !force)} onClick={submit}>
         {busy ? '…' : quote?.total ? `Créer la facture · ${fcfa(quote.total)}` : 'Créer la facture'}
       </Button>
       <p className="text-caption text-text-muted text-center">Les lots qui expirent en premier sortent d’abord (FEFO). Le stock et la créance se mettent à jour tout de suite.</p>
