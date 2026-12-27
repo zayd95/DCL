@@ -71,7 +71,7 @@
 .fiche-vente .facturer { min-height: 50px; border-radius: 14px; background: var(--color-brand); color: #fff; font-weight: 700; font-size: 16px; }
 .fiche-vente .facturer.quand-meme { background: #8a4b00; }
 .fiche-vente .annuler { min-height: 40px; margin-top: -4px; font-size: 14px; font-weight: 600; color: var(--color-text-secondary); }
-.fiche-pliee { font-size: 14px; color: var(--color-text-secondary); }
+.fiche-pliee { font-size: 13px; color: var(--color-text-secondary); padding: 0 4px; }
 .fiche-liste { display: flex; flex-direction: column; }
 .fiche-liste button { min-height: 50px; text-align: left; font-weight: 600; border-bottom: 1px solid var(--color-border-default); }
 .fiche-vente .paye { display: flex; align-items: center; gap: 10px; font-size: 15px; }

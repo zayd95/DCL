@@ -688,9 +688,13 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
         {!landing&&messages.map((m, i) => {
           const isErr = m.role === 'model' && m.text.startsWith('⚠️');
           const isLast = i === messages.length - 1;
+          // Fiche réglée : une ligne discrète suffit, la facture ou la nouvelle fiche dit le reste
+          if (m.ventes?.every((f) => f.etat)) return m.ventes.every((f) => f.etat === 'facturee') ? null
+            : <p key={i} className="fiche-pliee">{m.ventes.some((f) => f.etat === 'annulee') ? 'Vente annulée, rien n’est enregistré.' : 'Vente mise à jour ci-dessous.'}</p>;
+          const factures = !trial && m.role === 'model' && !m.action && !m.ventes ? numeros(m.text).slice(0, 3) : [];
           return (
             <div key={i} className={cn('flex flex-col', m.role === 'user' ? 'items-end' : 'items-start')}>
-              <div className={cn('rounded-[20px] px-4 py-2.5 text-[15px] leading-[1.45]', m.ventes?.some((f) => !f.etat) ? 'w-full max-w-[420px] py-3.5' : 'max-w-[88%]',
+              <div className={cn('rounded-[20px] px-4 py-2.5 text-[15px] leading-[1.45]', m.ventes || factures.length ? 'w-full max-w-[420px] py-3.5' : 'max-w-[88%]',
                 m.role === 'user' ? 'bg-brand text-white rounded-br-md whitespace-pre-wrap'
                   : isErr ? 'bg-status-danger/10 text-status-danger rounded-bl-md'
                   : 'bg-surface-card text-text-primary rounded-bl-md shadow-sm')}>
@@ -704,7 +708,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
                   </div>
                 )}
                 {m.role === 'user' ? m.text : m.ventes ? <div className="space-y-4">{m.ventes.map((f) => f.etat
-                  ? <p key={f.id} className="fiche-pliee">{direVente(f.v).replace(', une seule facture', '')}{f.etat === 'annulee' ? '. Annulée.' : f.etat === 'remplacee' ? '. Remplacée plus bas.' : '. Facturée.'}</p>
+                  ? <p key={f.id} className="fiche-pliee">{f.v.client || 'Vente'} : {f.etat === 'annulee' ? 'annulée' : f.etat === 'remplacee' ? 'mise à jour plus bas' : 'facturée'}</p>
                   : <FicheVente key={f.id} vente={f.v} profile={profile} locked={locked} onChange={(v) => retoucher(f.id, { v })}
                       onCancel={() => retoucher(f.id, { etat: 'annulee' })}
                       onDone={(reply) => { retoucher(f.id, { etat: 'facturee' }); setMessages((all) => [...all, { role: 'model', text: reply, privateCheck: true }]); }} />)}</div>
@@ -740,7 +744,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
                     </div>}
                   </section>;
                 })()}
-                {!trial && m.role === 'model' && !m.action && !m.ventes && numeros(m.text).slice(0, 3).map((n) => <CarteFacture key={n} numero={n} profile={profile} />)}
+                {factures.map((n) => <CarteFacture key={n} numero={n} profile={profile} />)}
                 {m.billing?.bill && trial && <InvoiceDownload bill={m.billing.bill} label={trial.label(m.billing.bill.product)} />}
                 {m.action && !m.action.state && (
                   <div className="flex gap-2 mt-3">
@@ -855,7 +859,9 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
 }
 
 /** Affiche le texte de l'assistant proprement : **gras**, listes à puces ou numérotées, paragraphes. */
-function RichText({ text }: { text: string }) {
+function RichText({ text: brut }: { text: string }) {
+  // Un montant ne se coupe jamais en fin de ligne
+  const text = brut.replace(/(\d) (?=\d{3}(?!\d))/g, '$1\u00a0').replace(/(\d) (?=FCFA)/g, '$1\u00a0');
   const inline = (line: string) => line.split(/(\*\*[^*]+\*\*)/g).map((part, k) =>
     part.startsWith('**') && part.endsWith('**') && part.length > 4
       ? <strong key={k} className="font-semibold">{part.slice(2, -2)}</strong>
