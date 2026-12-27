@@ -98,7 +98,7 @@ test('noms entendus à moitié ou de travers', () => {
     const r = rapprocher(t, C); assert.equal(r.sur, nom, t); assert.equal(r.approche, true, t);
   }
   // Un doute reste un choix : jamais un client à la place d'un autre
-  for (const [t, parmi] of [['moosa jok', C[2]], ['baye alla', C[1]], ['fatou', C[5]], ['djop', C[2]]]) {
+  for (const [t, parmi] of [['moosa jok', C[2]], ['baye alla', C[1]], ['Baye Alla supermarché', C[1]], ['fatou', C[5]], ['djop', C[2]]]) {
     const r = rapprocher(t, C); assert.equal(r.sur, undefined, t); assert.ok(r.choix.includes(parmi), t);
   }
   assert.deepEqual(rapprocher('Koumba', C), { choix: [] });
