@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { direVoix, ditAnnule, ditOui, enSuspens, entendu, hesitations, nombres, pasEntendu, relire, sansBegaiement } from '../backend/parole';
-import { rapprocher } from '../backend/rapprocher';
+import { estDit, rapprocher } from '../backend/rapprocher';
 import { names } from '../backend/names';
 import { autreClient, converse, gardeLignes, type Event } from '../backend/brain';
-import type { LigneVente, Vente } from '../backend/vente';
+import { preparerVentes, type LigneVente, type Vente } from '../backend/vente';
 import { ecoute, recoller } from '../src/hub/brain/ecoute';
 
 const n = (t: string) => nombres(t).map((x) => x.n);
@@ -152,4 +152,20 @@ test('écoute : pauses, morceaux dans le désordre et reprises', async () => {
   o.fin('d'); o.texte('d', 'cinq capitaine'); await pause(30);
   assert.equal(dits[1], 'dix thiof et cinq capitaine');
   o.stop();
+});
+test('un produit dit n’est jamais remplacé en silence par un autre', () => {
+  const catalogue = [{ sku: 'F', name: 'Foie de bœuf 20 kg' }, { sku: 'T', name: 'Filet de thiof 5 kg' }, { sku: 'P', name: 'Cuisse de poulet 10 kg' }];
+  for (const [mots, nom, ok] of [
+    ['crevettes', 'Filet de thiof 5 kg', false], ['queue de bœuf', 'Foie de bœuf 20 kg', false], ['foie', 'Foie de bœuf 20 kg', true], ['fowa', 'Foie de bœuf 20 kg', true], ['ton fowa', 'Foie de bœuf 20 kg', true],
+    ['dix fois', 'Foie de bœuf 20 kg', true], ['tchof', 'Filet de thiof 5 kg', true], ['chauffe', 'Filet de thiof 5 kg', true], ['poulets', 'Cuisse de poulet 10 kg', true], ['chicken', 'Cuisse de poulet 10 kg', true],
+    ['gertogal', 'Cuisse de poulet 10 kg', true], ['cartons de poulet frais', 'Cuisse de poulet 10 kg', true], ['viande', 'Foie de bœuf 20 kg', false], ['viande de buffle', 'Buffle épaule 20 kg', true], ['gros poulet', 'Cuisse de poulet 10 kg', true],
+  ] as const) assert.equal(estDit(mots, nom), ok, `${mots} / ${nom}`);
+  const [v] = preparerVentes([{ client: '', lignes: [{ produit: 'T', mots: 'crevettes', quantite: 10 }, { produit: 'F', mots: 'foie', quantite: 5 }] }], catalogue, []);
+  assert.deepEqual(v.lignes.map((l) => [l.sku, l.dit, l.choix?.map((x) => x.sku)]), [['', 'crevettes', ['T']], ['F', undefined, undefined]]);
+  // Le modèle a réécrit les mots : la phrase entendue fait foi
+  const vente = (qte: number, sku: string) => { const p = catalogue.find((x) => x.sku === sku)!; return { client: 'Restaurant Le Lagon', lignes: [{ sku, nom: p.name, unite: '', qte }] } as Vente; };
+  const lu = (dit: string, qte: number, sku: string) => relire(vente(qte, sku), dit, [], undefined, catalogue).lignes[0];
+  assert.equal(lu('fukk karton crevettes pour le Lagon', 10, 'T').sku, ''); assert.equal(lu('juróom queue de bœuf Lagon', 5, 'F').dit, 'queue de boeuf');
+  for (const [d, q, s] of [['Lagon foie dix', 10, 'F'], ['poulet dix Lagon', 10, 'P'], ['facture dix fois pour la gonne', 10, 'F'], ['Jàyal moosa jok ñaar fukk karton fowa', 20, 'F'], ['give Lagon twenty chicken', 20, 'P'], ['dix pour Lagon', 10, 'F'], ['quinze cartons euh de poulet', 15, 'P'], ['vends tout le foie au Lagon', 40, 'F']] as const)
+    assert.equal(lu(d, q, s).sku, s, d);
 });

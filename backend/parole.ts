@@ -1,8 +1,8 @@
 // Ce qui se dit au micro : hésitations, répétitions, corrections, nombres en français, wolof, pular et anglais.
 // Rien n'est deviné ici : un nombre qui n'a pas été entendu clairement devient un choix à toucher.
 import { fcfa } from './format.js';
-import { plat } from './rapprocher.js';
-import type { LigneVente, Vente } from './vente.js';
+import { estDit, nomme, plat, rapprocher } from './rapprocher.js';
+import type { LigneVente, Produit, Vente } from './vente.js';
 
 /** Sans accents, avec les lettres du wolof et du pular ramenées à l'alphabet courant. */
 export const oreille = (s: unknown) => plat(String(s ?? '').replace(/[ɗƊ]/g, 'd').replace(/[ɓƁ]/g, 'b').replace(/[ƴƳ]/g, 'y').replace(/[ŋŊñÑ]/g, 'n'));
@@ -150,11 +150,24 @@ const uniques = (l: number[]) => [...new Set(l)].slice(0, 4);
 const sommes = (x: Nombre) => (x.wolof ? [x.n * 5, x.n] : [x.n]);
 const PAYE = /\b(?:pay\w*|pey\w*|regl\w*|vers\w*|cash|comptant|especes|espece|wave|orange money|avance|acompte|donne\w*|encaiss\w*|fey\w*|yob\w*|yobbu|paid|deposit)\b/;
 
+const PETIT = /^(?:de|du|des|d|la|le|les|l|un|une|of|the|in|cartons?|kg|kilos?|sacs?|caisses?|pieces?|box|boxes)$/;
+/** Le produit retenu n'a rien à voir avec ce qui suit ou précède sa quantité : rend les mots entendus. */
+function autreProduit(l: LigneVente, dit: string, textes: string[], client: string): string {
+  const mots = decoupe(dit), x = nombres(dit).find((y) => y.n === l.qte);
+  if (!x || textes.some((t) => decoupe(t).some((m) => nomme(m, l.nom.split(' ')[0])))) return '';
+  const siens = plat(client).split(' '), arret = (m: string) => m === 'virg' || !!L[m] || /^\d/.test(m) || LIEN.test(m) || CORRIGE.test(m) || siens.includes(m) || /^(?:pour|chez|a|to|for|ngir|cash|comptant|credit)$/.test(m);
+  const suite: string[] = [];
+  for (const m of mots.slice(x.fin)) { if (EUH.test(m) || (!suite.length && (PETIT.test(m) || m === 'virg'))) continue; if (arret(m) || suite.length > 3) break; suite.push(m); }
+  const avant = mots.slice(0, x.debut).reverse().find((m) => m !== 'virg' && !EUH.test(m) && !PETIT.test(m)) ?? '';
+  if (!suite.length || suite.join('').length < 4 || estDit(suite.join(' '), l.nom) || nomme(avant, l.nom)) return '';
+  return suite.join(' ');
+}
+
 /**
  * Relit la vente que le modèle a comprise : tout chiffre qui n'a pas été entendu est retiré et remplacé par des choix à toucher.
  * dit : la dernière phrase. avant : les phrases précédentes de la personne, où un chiffre a pu être donné.
  */
-export function relire(v: Vente, dit: string, avant: string[] = [], ouverte?: Vente): Vente {
+export function relire(v: Vente, dit: string, avant: string[] = [], ouverte?: Vente, products: Produit[] = []): Vente {
   const textes = [dit, ...avant], ici = nombres(dit);
   const doutes = hesitations(dit);
   const pris = v.lignes.flatMap((l) => [l.qte, l.prix ?? 0]);
@@ -181,6 +194,11 @@ export function relire(v: Vente, dit: string, avant: string[] = [], ouverte?: Ve
         const proches = memes.length ? sommes(memes[0]) : [...ici.flatMap(sommes).filter((n) => n >= 250 && !v.lignes.some((x) => x.qte === n)), l.prix];
         delete ligne.prix; ligne.prixChoix = uniques(proches);
       }
+    }
+    const entenduAutre = l.sku && l.qte && !ancienne ? autreProduit(l, dit, textes, v.client) : '';
+    if (entenduAutre) {
+      const r = rapprocher(entenduAutre, products.map((p) => p.name)), noms = (r.sur ? [r.sur] : r.choix).filter((n) => n !== l.nom).slice(0, 3);
+      return { ...ligne, sku: '', nom: '', unite: '', dit: entenduAutre, choix: [...products.filter((p) => noms.includes(p.name)).map((p) => ({ sku: p.sku, nom: p.name, unite: p.unit_type ?? '' })), { sku: l.sku, nom: l.nom, unite: l.unite }] };
     }
     return ligne;
   });
