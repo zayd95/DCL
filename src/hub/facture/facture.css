@@ -4,7 +4,7 @@
   body:has(> .facture-print), html:has(.facture-print) { height: auto !important; overflow: visible !important; background: #fff !important; margin: 0 !important; }
   .facture-print { display: block; }
   .facture-print, .facture-print * { visibility: visible !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .facture-print svg { width: 100%; height: auto; break-after: page; }
+  .facture-print svg { display: block; width: 100%; height: auto; margin-bottom: -2px; break-after: page; break-inside: avoid; }
   .facture-print svg:last-child { break-after: auto; }
   .facture-print svg.ticket { width: 80mm; }
 }
