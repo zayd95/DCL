@@ -46,7 +46,7 @@ export function fakeFetch(input, init = {}) {
   const method = (init.method ?? req?.method ?? 'GET').toUpperCase();
   const headers = Object.fromEntries(new Headers(init.headers ?? req?.headers ?? {}));
   if (url.origin === location.origin && url.pathname === '/api/chat') return chat(JSON.parse(init.body), headers);
-  if (url.origin === location.origin && url.pathname.startsWith('/api/') && url.pathname !== '/api/modele') return Promise.resolve(reply(503, {}));
+  if (url.origin === location.origin && url.pathname.startsWith('/api/') && !['/api/modele', '/api/voix-essai'].includes(url.pathname)) return Promise.resolve(reply(503, {}));
   if (url.hostname !== 'essai.invalid') return real(input, init);
   return (async () => {
     const raw = init.body ?? (req && method !== 'GET' ? await req.text() : undefined);
