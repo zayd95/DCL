@@ -29,7 +29,7 @@ function ecart(a: string, b: string): number {
 export const son = (s: string): string => plat(s).replace(/ /g, "")
   .replace(/oeu|eu/g, "e").replace(/(?:tch|sch|ch|sh|th?i(?=[aeo])|ty(?=[aeo])|tj)/g, "S").replace(/(?:dj|di(?=[aeo])|dy(?=[aeo])|gi(?=[ao])|j)/g, "J").replace(/g(?=[eiy])/g, "J")
   .replace(/ph/g, "f").replace(/gu(?=[eiy])/g, "g").replace(/qu|ck|q|k/g, "k").replace(/c(?=[eiy])/g, "s").replace(/c/g, "k").replace(/h/g, "")
-  .replace(/oi|owa|oua/g, "wa").replace(/eau|au|oo|ou|u/g, "o").replace(/ai|ei|ay|ey/g, "e").replace(/y/g, "i").replace(/z/g, "s")
+  .replace(/oi|owa|oua/g, "wa").replace(/eau|au|oo|ou|eo|u/g, "o").replace(/ai|ei|ay|ey/g, "e").replace(/y/g, "i").replace(/z/g, "s")
   .replace(/(.)\1+/g, "$1").replace(/(?<=.{3})[estxd]+$/, "");
 /** Mots qui se ressemblent à l'oreille seulement : 2 même son, 1 un son d'écart. */
 function audible(ecrit: string, vrai: string): number {
@@ -107,10 +107,12 @@ const TRADUIT: Record<string, string> = Object.fromEntries(Object.entries({ poul
   aile: "wing wings", crevette: "shrimp shrimps prawn prawns sipax", queue: "tail tails", entier: "whole", fromage: "cheese", riz: "rice ceeb thieb maaro maro", lait: "milk", mouton: "lamb mutton xar mbaalu", agneau: "lamb", huile: "oil diw", sucre: "sugar", oignon: "onion onions soble" })
   .flatMap(([fr, autres]) => autres.split(" ").map((x) => [x, fr])));
 const VAGUE = new Set("viande viandes poisson poissons fish meat yapp tew teewu liddi jen produit produits article articles marchandise truc bon bons beau beaux bien frais fraiche congele surgele gros grosse petit petite grand grande box boxes boite boites".split(" "));
+const COMPTE = new Set(("deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize vingt trente quarante cinquante soixante cent cents mille demi two three four five seven eight nine ten twelve fifteen twenty thirty forty fifty hundred " +
+  "benn naar niar nett niett neent nient juroom diouroom fukk fuk fouk teemeer sappo noogay didi tati nay jowi jeegoo").split(" "));
 /** Le produit retenu porte-t-il les mots de la personne ? « Crevettes » n'est pas « Filet de thiof », « queue de bœuf » n'est pas « Foie de bœuf ». */
 export function estDit(dit: string, nom: string): boolean {
   const siens = mots(nom).filter((w) => !/^\d/.test(w) && !GENRE.has(w));
-  const tous = mots(dit).filter((w) => !/^\d/.test(w) && !GENRE.has(w)).map((w) => TRADUIT[w] ?? w);
+  const tous = mots(dit).filter((w) => !/^\d/.test(w) && !GENRE.has(w) && !COMPTE.has(w)).map((w) => TRADUIT[w] ?? w);
   if (!tous.length || !siens.length) return true;
   const precis = tous.filter((w) => !VAGUE.has(w)), voulus = precis.length ? precis : tous;
   const est = (w: string) => siens.some((s) => proche(w, s) > 0);
