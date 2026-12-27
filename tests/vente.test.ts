@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rapprocher, neDitQue } from '../backend/rapprocher';
 import { autreClient, gardeLignes } from '../backend/brain';
-import { direVente, memeCommande, preparerVentes, type Vente } from '../backend/vente';
+import { direVente, memeCommande, preparerVentes, venteArgs, type Vente } from '../backend/vente';
 
 const clients = ['Moussa Traders (démo)', 'Restaurant Le Lagon (démo)', 'Boucherie Ndiaye (démo)', 'Supermarché Bayal (démo)', 'Poissonnerie Soumbédioune (démo)', 'Babacar'];
 const products = [['FOI', 'Foie de bœuf 20 kg'], ['CUI', 'Cuisse de poulet 10 kg'], ['HQ', 'Buffle HQ 20 kg'], ['FQ', 'Buffle FQ 20 kg'], ['HAL', 'Buffle désossé halal 20 kg'], ['THI', 'Filet de thiof 5 kg']].map(([sku, name]) => ({ sku, name, unit_type: 'carton' }));
@@ -48,4 +48,9 @@ test('client inconnu ou absent : la fiche le demande', () => {
   const v = preparerVentes([{ client: 'Zorro', lignes: [ligne('FOI', 1)] }], products, clients)[0]; assert.deepEqual([v.client, v.dit, v.choix], ['', 'Zorro', []]);
   assert.match(direVente(preparerVentes([{ lignes: [ligne('FOI', 0)] }], products, clients)[0]), /client à préciser.*\? Foie/);
   const deux = preparerVentes([{ client: 'Moussa Traders (démo)/Babacar', lignes: [ligne('FOI', 1)] }], products, clients)[0]; assert.deepEqual(deux.choix, ['Moussa Traders (démo)', 'Babacar']);
+});
+test('payé avec la vente : gardé, dit, enregistré', () => {
+  const v = preparerVentes([{ client: 'bayal', lignes: [ligne('FOI', 10)], paye_fcfa: 100000, mode_paiement: 'cash' }], products, clients)[0];
+  assert.match(direVente(v), /100 000 FCFA payés maintenant$/); assert.equal(venteArgs(v).paye_fcfa, 100000); assert.equal(autreClient('non, le lagoon', v, clients)!.paye, 100000);
+  const tout = preparerVentes([{ client: 'bayal', lignes: [ligne('FOI', 10)], paye_fcfa: -1 }], products, clients)[0]; assert.equal(tout.paye, -1); assert.match(direVente(tout), /payée comptant/); assert.equal('paye_fcfa' in venteArgs(tout), false);
 });

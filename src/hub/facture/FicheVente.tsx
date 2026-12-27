@@ -5,10 +5,11 @@ import { ErrorNote, Input, Sheet, fcfa, qty } from '../ui';
 import { supabase, rpc, canManage, canSeeFinance, type Profile } from '../supabase';
 import type { Quote } from '../screens/Billing';
 import { rapprocher } from '../../../backend/rapprocher';
-import { direVente, venteArgs, type Article, type LigneVente, type Vente } from '../../../backend/vente';
+import { direVente, payMethod, venteArgs, type Article, type LigneVente, type Vente } from '../../../backend/vente';
 
 const num = (s: string) => Number(s.replace(/\s/g, '').replace(',', '.')) || 0;
 const mesure = (l: Pick<LigneVente, 'unite'>, n: number) => { const u = l.unite === 'piece' ? 'pièce' : l.unite; return u ? `${qty(n)} ${u}${n >= 2 && u !== 'kg' ? 's' : ''}` : qty(n); };
+const MODES: Record<string, string> = { especes: ' en espèces', wave: ' par Wave', orange_money: ' par Orange Money', virement: ' par virement', cheque: ' par chèque' };
 const date = (s: string) => new Date(`${s}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
 /** Pourquoi la fiche ne peut pas encore être facturée. */
 export const manque = (v: Vente) => !v.client ? 'Choisis le client' : v.lignes.some((l) => !l.sku) ? 'Choisis le produit' : v.lignes.some((l) => !(l.qte > 0)) ? 'Indique la quantité' : '';
@@ -53,7 +54,10 @@ export function FicheVente({ vente: v, profile, locked, onChange, onDone, onCanc
   const etat = v.lignes.map((l, i) => ({ l, r: lu(l, i) }));
   const rupture = etat.some(({ l, r }) => r && l.qte > Number(r.available));
   const sansPrix = etat.some(({ r }) => r && r.price == null);
-  const attente = manque(v);
+  const total = q && fresh ? q.total : null;
+  const paye = v.paye ? (v.paye < 0 ? total ?? 0 : v.paye) : 0;
+  const trop = total != null && paye > total;
+  const attente = manque(v) || (trop ? 'Le paiement dépasse le total' : '');
   const bloque = fresh && !q!.ok;
   const credit = !!client && q?.client === client && q.over_limit;
   const finance = canSeeFinance(profile.role) && q?.balance != null;
@@ -71,7 +75,7 @@ export function FicheVente({ vente: v, profile, locked, onChange, onDone, onCanc
     envoi.current = true; setBusy(true); setError(null);
     try {
       const { data } = await supabase.auth.getSession();
-      const args = venteArgs(v, bloque);
+      const args = venteArgs({ ...v, paye }, bloque);
       const demande = { ...(v.nouveau ? { tool: 'lot_operations', args: { ops: [{ tool: 'creer_client', args: { nom: v.client } }, { tool: 'vente', args }] } } : { tool: 'vente', args }), summary: direVente(v) + (bloque ? ' (malgré le blocage)' : '') };
       const ajout = await supabase.from('assistant_actions').insert({ id: action.current, user_id: data.session?.user.id ?? profile.id, ...demande });
       // Même fiche renvoyée après une coupure : la demande existe déjà
@@ -92,7 +96,6 @@ export function FicheVente({ vente: v, profile, locked, onChange, onDone, onCanc
     } finally { envoi.current = false; setBusy(false); }
   };
 
-  const total = q && fresh ? q.total : null;
   return (
     <section className="fiche-vente" aria-label="Vente à confirmer" aria-busy={busy}>
       {v.client ? (
@@ -143,8 +146,10 @@ export function FicheVente({ vente: v, profile, locked, onChange, onDone, onCanc
         })}
       </ul>
 
-      <div className="total"><span><b>Total</b>{v.client && echeance && <small>{echeance <= aujourdhui ? 'À payer aujourd’hui' : `À payer avant le ${date(echeance)}`}{v.depot ? `, depuis ${v.depot}` : ''}</small>}</span><b>{total == null ? '…' : fcfa(total)}</b></div>
+      <div className="total"><span><b>Total</b>{v.client && echeance && !(total != null && paye >= total) && <small>{echeance <= aujourdhui ? 'À payer aujourd’hui' : `À payer avant le ${date(echeance)}`}{v.depot ? `, depuis ${v.depot}` : ''}</small>}</span><b>{total == null ? '…' : fcfa(total)}</b></div>
 
+      {paye > 0 && <div className="paye"><span>Payé maintenant{MODES[payMethod(v.mode) ?? 'especes']}<small>{trop ? 'Plus que le total' : total == null ? '' : paye < total ? `Reste ${fcfa(total - paye)}` : 'Rien ne reste à payer'}</small></span>
+        <span className="montant">{fcfa(paye)}</span><button type="button" disabled={locked || busy} onClick={() => { const { paye: _p, mode: _m, ...r } = v; onChange(r); }}>Retirer</button></div>}
       {credit && <div className="credit" role="alert"><AlertTriangle size={18} aria-hidden="true" /><p>
         <b>Crédit dépassé</b>
         {finance ? <span>Il te doit déjà {fcfa(q!.balance)} et sa limite est {fcfa(q!.credit_limit)}. Avec cette facture : {fcfa(q!.balance + q!.total)}.</span> : <span>Voyez avec la direction avant de livrer.</span>}
