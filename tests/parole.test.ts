@@ -52,6 +52,14 @@ test('aucun chiffre deviné : ce qui n’a pas été dit devient un choix', () =
   r = relire(v([l('F', 'Foie', 45)]), 'mets tout le foie pour le lagon'); assert.equal(r.lignes[0].qte, 45);
   r = relire(v([l('F', 'Foie', 45)]), 'mets dix foie c’est tout'); assert.deepEqual(r.lignes[0].quantites, [10, 45]);
 });
+test('« sappo carton e jowi » : quinze, jamais dix en silence', () => {
+  const poulet = (q: number, t: string) => relire(v([l('P', 'Poulet', q)]), t).lignes[0];
+  assert.equal(poulet(15, 'sappo carton e jowi gertogal').qte, 15); assert.equal(poulet(15, 'fukk carton ak juróom').qte, 15);
+  assert.deepEqual(poulet(10, 'sappo carton e jowi gertogal').quantites, [15, 10, 5]);
+  assert.deepEqual(poulet(10, 'dix cartons et cinq poulets').quantites, [15, 10, 5]);
+  assert.deepEqual(relire(v([l('F', 'Foie', 10), l('P', 'Poulet', 5)]), 'dix cartons et cinq poulets').lignes.map((x) => x.qte), [10, 5]);
+  assert.deepEqual(poulet(0, 'dix douze cartons').quantites, [10, 12]);
+});
 test('prix : dit clairement, jamais dit, ou compté en wolof', () => {
   assert.equal(relire(v([l('F', 'Foie', 10, 25000)]), 'dix foie à vingt-cinq mille').lignes[0].prix, 25000);
   const invente = relire(v([l('F', 'Foie', 10, 26000)]), 'dix foie au lagon').lignes[0];

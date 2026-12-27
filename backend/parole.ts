@@ -119,6 +119,16 @@ export function hesitations(texte: string): number[][] {
   return sortie;
 }
 
+/** « fukk carton ak juróom », « sappo carton e jowi » : quinze cartons, en wolof et en pular. « dix cartons et cinq » laisse un doute. */
+export function composes(texte: string): { a: number; b: number; sur: boolean }[] {
+  const mots = decoupe(texte), ns = nombres(texte);
+  return ns.slice(1).flatMap((b, i) => {
+    const a = ns[i], entre = mots.slice(a.fin, b.debut).filter((m) => !EUH.test(m));
+    if (a.n < 10 || a.n % 10 || b.n > 9 || b.n % 1 || !/^cartons?$/.test(entre[0] ?? '') || entre.length !== 2 || !LIEN.test(entre[1])) return [];
+    return [{ a: a.n, b: b.n, sur: /^(?:ak|e|ey|i)$/.test(entre[1]) }];
+  });
+}
+
 const TOUT = /\b(?:tout|toute|tous|toutes|reste|restant|solde|entier|moitie|demi|demie|all|everything|half|yepp|yep|lepp|fof)\b/;
 const UN = /\b(?:un|une|one|a|benn|ben|goo|gooto|seul|seule)\b/;
 /** La quantité ou le montant proposé a-t-il été dit ? */
@@ -127,6 +137,7 @@ export function entendu(valeur: number, textes: string[], poids?: number): boole
     const dits = nombres(t);
     // « tout le stock » : le chiffre vient du stock. « C'est tout » après un chiffre ne couvre rien.
     if ((TOUT.test(oreille(t)) && !dits.length) || (valeur === 1 && UN.test(oreille(t)))) return true;
+    if (composes(t).some((c) => c.sur && c.a + c.b === valeur)) return true;
     return dits.some((x) => x.n === valeur || (!!poids && [1, 1000].some((k) => Math.abs((x.n * k) / poids - valeur) < 0.01)));
   });
 }
@@ -143,16 +154,20 @@ export function relire(v: Vente, dit: string, avant: string[] = [], ouverte?: Ve
   const textes = [dit, ...avant], ici = nombres(dit);
   const doutes = hesitations(dit);
   const pris = v.lignes.flatMap((l) => [l.qte, l.prix ?? 0]);
+  // « dix cartons et cinq poulets » : deux lignes. Un seul produit : dix, cinq ou quinze ?
+  const sommables = composes(dit).filter((c) => !(pris.includes(c.a) && pris.includes(c.b)) && !(c.sur && pris.includes(c.a + c.b))).map((c) => [c.a + c.b, c.a, c.b]);
   const lignes = v.lignes.map((l): LigneVente => {
     const poids = Number(l.nom.match(/(\d+(?:[.,]\d+)?) ?kg/i)?.[1]?.replace(',', '.')) || undefined;
     const ancienne = ouverte?.lignes.find((x) => x.sku === l.sku);
     const { quantites: _q, prixChoix: _p, ...garde } = l;
     const ligne: LigneVente = garde;
     // « dix douze cartons » : les deux nombres vont à deux lignes, ou la personne choisit
-    const paire = doutes.find((d) => d.includes(l.qte) && !d.every((n) => pris.includes(n)));
+    const paire = doutes.find((d) => d.includes(l.qte) && !d.every((n) => pris.includes(n))) ?? sommables.find((d) => d.includes(l.qte));
+    const libres = ici.map((x) => x.n).filter((n) => n < 5000 && !v.lignes.some((x) => x !== l && x.qte === n));
+    // Quantité laissée vide alors que des nombres ont été entendus : ils deviennent les choix
+    if (!l.qte && libres.length && !ancienne) ligne.quantites = uniques(doutes[0] ?? libres);
     const quantiteSure = !l.qte || (!paire && (ancienne?.qte === l.qte || entendu(l.qte, textes, poids) || (!!ancienne && ici.some((x) => Math.abs(ancienne.qte - l.qte) === x.n))));
     if (!quantiteSure) {
-      const libres = ici.map((x) => x.n).filter((n) => n < 5000 && !v.lignes.some((x) => x !== l && x.qte === n));
       ligne.qte = 0; ligne.quantites = uniques(paire ?? [...libres, l.qte]);
     }
     if (l.prix && l.prix !== ancienne?.prix) {
