@@ -41,6 +41,16 @@ await fails(F(t=>q(t,'select close_cash(current_date,450000,100000,50000)')),/Pr
 log(await F(t=>one(t,`select close_cash(current_date,545000,100000,50000,'Carburant')`)));
 log(await q(db,`select title,body from tasks where kind='caisse'`));
 log(await F(t=>one(t,`select close_cash(current_date,550000,100000,50000,'Carburant')`))); log(await q(db,`select status from tasks where kind='caisse'`), await one(db,'select history from cash_closings'));
+// corriger une erreur
+const before=async()=>[Number(await one(db,'select sum(quantity) from stock_balances')),Number(await one(db,`select coalesce(sum(balance_xof),0) from v_receivables`))]; const b0=await before();
+const bad=await W(t=>one(t,...sale('Moussa Traders',[{product:'BUF-20',qty:7}]))); const badId=await one(db,'select id from invoices where number=$1',[bad.invoice_number]);
+await fails(W(t=>q(t,`select cancel_sale($1,'erreur')`,[badId])),/./); await fails(O(t=>q(t,`select cancel_sale($1,' ')`,[badId])),/pourquoi/);
+await F(t=>q(t,`select record_payment($1,10000,'wave')`,[bad.invoice_number])); await fails(O(t=>q(t,`select cancel_sale($1,'erreur')`,[badId])),/encaissements/);
+const pay=await one(db,'select id from payments where invoice_id=$1',[badId]); await F(t=>q(t,`select cancel_payment($1,'mauvais client')`,[pay]));
+await O(t=>q(t,`select cancel_sale($1,'erreur de quantité')`,[badId])); assert.deepEqual(await before(),b0); await fails(O(t=>q(t,`select cancel_sale($1,'x')`,[badId])),/déjà annulée/);
+await fails(F(t=>q(t,`select cancel_payment(id,'x') from payments where method='especes' limit 1`)),/clôturée/);
+assert.equal(Number(await one(db,'select count(*) from cancellations')),2); log((await O(t=>one(t,'select operations_day()'))).journal.slice(0,5));
+await fails(W(t=>q(t,'select refresh_alerts()').then(()=>{throw new Error('ok')})),/^ok$/);
 // moteur : doublons, mise à jour, fermeture
 await db.exec(`insert into tasks(kind,title,body,dedupe_key) select 'reappro','x','y','reappro:'||id||':2026-01' from products where sku='CUI-10'`);
 await one(db,'select engine_scan()'); await one(db,'select engine_scan()');
