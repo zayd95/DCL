@@ -333,7 +333,7 @@ export function Receivables({ profile,initial,consume }: { profile: Profile;init
       </Sheet>
 
       <Sheet open={!!selInvoice} title="Facture" onClose={() => setSelInvoice(null)}>
-        {selInvoice && <InvoiceView invoiceId={selInvoice} />}
+        {selInvoice && <InvoiceView invoiceId={selInvoice} profile={profile} onChange={(m) => { setNotice(m); load(); }} />}
       </Sheet>
 
       <Sheet open={!!newInvoice} title="Nouvelle facture" onClose={() => setNewInvoice(null)}>

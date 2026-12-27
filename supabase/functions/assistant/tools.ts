@@ -25,7 +25,7 @@ export const readTools = [
   },
   {
     name: "stock_lots",
-    description: "Détail par lot (FEFO) : entrepôt, chambre froide, quantité, date d'expiration, statut FEFO, conteneur, fournisseur, propriétaire (stock tiers).",
+    description: "Détail par lot, celui qui expire le premier d’abord (sans filtre pour savoir ce qui expire bientôt) : entrepôt, chambre froide, quantité, date d'expiration, statut FEFO, conteneur, fournisseur, propriétaire (stock tiers).",
     parameters: obj({
       produit: { ...S, description: "Nom ou SKU partiel (optionnel)" },
       depot: { ...S, description: "Code entrepôt (optionnel)" },
@@ -191,7 +191,7 @@ export const writeTools = [
   },
   {
     name: "deplacer_lot",
-    description: "Range un lot dans une autre chambre froide du même entrepôt.",
+    description: "Range un lot ENTIER dans une autre chambre froide du même entrepôt. Une partie d’un lot ne se déplace pas : dis-le et propose le lot entier. Un seul lot du produit en stock : c’est celui-là, ne demande pas.",
     parameters: obj({ produit: S, numero_lot: S, chambre: S, entrepot: S }, ["produit", "numero_lot", "chambre"]),
   },
 ];
@@ -218,8 +218,11 @@ export async function runReadTool(db: SupabaseClient, name: string, a: Args): Pr
       ).order("expiry_date", { ascending: true, nullsFirst: false });
       if (a.produit) q = q.or(`product_name.ilike.${orLike(a.produit)},sku.ilike.${orLike(a.produit)}`);
       if (a.depot) q = q.ilike("depot_code", a.depot);
-      if (a.statut_fefo) q = q.eq("fefo_status", String(a.statut_fefo).toUpperCase());
-      return unwrap(await q.limit(100));
+      // Un filtre mal deviné ne doit jamais faire dire « rien n'expire » : les lots arrivent triés, le plus proche d'abord
+      const status = String(a.statut_fefo ?? "").toUpperCase();
+      const rows = unwrap(await q.limit(100)) as Args[];
+      const kept = ["EXPIRE", "CRITIQUE", "ATTENTION", "OK"].includes(status) ? rows.filter((r) => r.fefo_status === status) : rows;
+      return kept.length ? kept : rows;
     }
     case "creances": {
       if (a.client) {
@@ -304,7 +307,7 @@ export function summarizeWrite(name: string, raw: Args, label: Label = () => und
     case "sortie_vente":
       return `Vendre ${units(a.quantite)} ${a.produit} à ${a.client}` +
         (a.prix_unitaire_fcfa ? `, ${fcfa(a.prix_unitaire_fcfa)} l’unité, total ${fcfa(a.quantite * a.prix_unitaire_fcfa)}` : " au prix habituel") +
-        (a.depot ? ` depuis ${a.depot}` : "") + ", avec facture" + (a.forcer_credit ? ", malgré la limite de crédit" : "");
+        (a.depot ? ` depuis ${a.depot}` : "") + ", avec facture" + (a.forcer_credit ? ", malgré le blocage (sera signalé)" : "");
     case "encaissement_client":
       return `Encaisser ${fcfa(a.montant_fcfa)} de ${a.client}${paid}, sur ses plus anciennes factures`;
     case "encaissement_facture":
@@ -490,6 +493,19 @@ export async function checkOps(db: SupabaseClient, ops: { tool: string; args: Ar
         problems.push(`${n}produit « ${o.args.produit} » introuvable ou ambigu. ` +
           (close.length ? `Produits proches : ${close.map((x) => `${x.sku} (${x.name})`).join(", ")}. Utilise le SKU exact.` :
             "Propose de le créer avec creer_produit dans la même réponse."));
+      }
+    }
+    // Une vente impossible se dit avant, pas après avoir touché Confirmer
+    if (o.tool === "sortie_vente" && !problems.length && o.args.client) {
+      const { data: q, error } = await db.rpc("sale_quote", stripUndefined({ p_client: o.args.client, p_depot: o.args.depot,
+        p_lines: [{ product: o.args.produit, qty: o.args.quantite, price: o.args.prix_unitaire_fcfa ?? "" }] }));
+      if (error || !q) continue;
+      const line = (q.lines ?? [])[0];
+      if (line && Number(line.available) < Number(line.qty)) problems.push(`${n}stock insuffisant pour ${line.product} : ${qty(line.available)} disponible(s), ${qty(line.qty)} demandé(s). Dis-le et propose la quantité possible.`);
+      else if (line && line.price == null) problems.push(`${n}aucun prix habituel pour ${line.product} : demande le prix.`);
+      else if (!o.args.forcer_credit && !q.ok) {
+        const why = [q.over_limit ? `cette vente dépasse la limite de crédit du client (doit ${fcfa(q.balance ?? 0)}, limite ${fcfa(q.credit_limit ?? 0)}, vente ${fcfa(q.total)})` : "", ...(line?.warnings ?? [])].filter(Boolean).join(" ; ");
+        problems.push(`${n}vente bloquée : ${why}. Explique-le en une phrase et donne ton avis. Si la personne confirme ensuite qu’elle veut quand même, rappelle l’outil avec forcer_credit.`);
       }
     }
   }

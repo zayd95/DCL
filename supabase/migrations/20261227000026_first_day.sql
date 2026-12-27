@@ -203,6 +203,7 @@ sales as (
   from public.stock_movements m
   join public.lots l on l.id = m.lot_id
   where m.type = 'exit' and m.created_at >= now() - interval '30 days' and l.owner_client_id is null
+    and not exists (select 1 from public.invoices i where i.id = m.invoice_id and i.status = 'annulee')
   group by l.product_id
 )
 select
@@ -278,6 +279,7 @@ begin
   foreach r slice 1 in array array[
     ['''Encaissement '' || coalesce(method::text, '''')', '''Encaissement '' || case method::text when ''especes'' then ''en espèces'' when ''orange_money'' then ''Orange Money'' when ''wave'' then ''Wave'' when ''cheque'' then ''par chèque'' when ''virement'' then ''par virement'' else coalesce(method::text, '''') end'],
     ['qty || '' '' || unit_type || '' · lot ''', 'fr_qty(qty, unit_type::text) || '' · lot '''],
+    ['else ''Inventaire — '' || product end', 'else case when reason like ''Annulation %'' then ''Vente annulée, remise en stock — '' else ''Inventaire — '' end || product end'],
     ['number || '' · '' || qty || '' × ''', 'number || '' · '' || fr_num(qty) || '' × ''']] loop
     if position(r[1] in v_src) = 0 then raise exception 'operations_day : version inattendue'; end if;
     v_src := replace(v_src, r[1], r[2]);
@@ -423,6 +425,70 @@ begin
 end $$;
 revoke execute on function public.cash_day(date), public.close_cash(date, bigint, bigint, bigint, text, text) from public, anon;
 grant execute on function public.cash_day(date), public.close_cash(date, bigint, bigint, bigint, text, text) to authenticated;
+
+-- ─── Corriger une erreur : annuler un encaissement ou une vente ──────────────
+-- Rien ne disparaît : ce qui est annulé reste ici, avec la raison et la personne.
+create table public.cancellations (
+  id         bigint generated always as identity primary key,
+  at         timestamptz not null default now(),
+  kind       text not null check (kind in ('paiement', 'vente')),
+  invoice_id uuid references public.invoices(id) on delete cascade,
+  amount_xof bigint not null,
+  reason     text not null,
+  by_user    uuid references auth.users(id) on delete set null,
+  detail     jsonb not null default '{}'
+);
+alter table public.cancellations enable row level security;
+revoke all on public.cancellations from public, anon, authenticated;
+grant select on public.cancellations to authenticated;
+grant all on public.cancellations to service_role;
+create policy cancellations_read on public.cancellations for select to authenticated using (public.has_role('manager', 'cfo'));
+
+create or replace function public.cancel_payment(p_payment uuid, p_reason text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare v_pay payments; v_inv invoices; v_paid bigint; v_day date;
+begin
+  perform require_role('manager', 'cfo');
+  if nullif(trim(p_reason), '') is null then raise exception 'Dites pourquoi vous annulez'; end if;
+  select * into v_pay from payments where id = p_payment for update;
+  if not found then raise exception 'Encaissement introuvable'; end if;
+  v_day := (v_pay.paid_at at time zone 'Africa/Dakar')::date;
+  if v_pay.method = 'especes' and exists (select 1 from cash_closings where day >= v_day) then
+    raise exception 'La caisse du % est clôturée : corrigez la clôture, ou enregistrez la sortie d''argent aujourd''hui', to_char(v_day, 'DD/MM'); end if;
+  select * into v_inv from invoices where id = v_pay.invoice_id for update;
+  insert into cancellations (kind, invoice_id, amount_xof, reason, by_user, detail)
+  values ('paiement', v_inv.id, v_pay.amount_xof, trim(p_reason), auth.uid(), to_jsonb(v_pay));
+  delete from payments where id = v_pay.id;
+  select coalesce(sum(amount_xof), 0) into v_paid from payments where invoice_id = v_inv.id;
+  update invoices set paid_xof = v_paid, status = case when v_paid > 0 then 'partielle' else 'emise' end::invoice_status where id = v_inv.id;
+  return jsonb_build_object('invoice_number', v_inv.number, 'amount_xof', v_pay.amount_xof, 'balance_xof', v_inv.total_xof - v_paid);
+end $$;
+
+create or replace function public.cancel_sale(p_invoice uuid, p_reason text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare v_inv invoices; r record; v_qty numeric := 0;
+begin
+  perform require_role('manager');
+  if nullif(trim(p_reason), '') is null then raise exception 'Dites pourquoi vous annulez'; end if;
+  select * into v_inv from invoices where id = p_invoice for update;
+  if not found then raise exception 'Facture introuvable'; end if;
+  if v_inv.kind <> 'vente' then raise exception 'Seule une facture de vente s''annule ici'; end if;
+  if v_inv.status = 'annulee' then raise exception 'Facture % déjà annulée', v_inv.number; end if;
+  if v_inv.paid_xof > 0 then raise exception 'Annulez d''abord les encaissements de cette facture'; end if;
+  for r in select lot_id, depot_id, storage_unit_id, client_id, -sum(qty) as qty from stock_movements
+            where invoice_id = v_inv.id group by lot_id, depot_id, storage_unit_id, client_id having sum(qty) < 0 loop
+    insert into stock_movements (lot_id, depot_id, storage_unit_id, type, qty, reason, client_id, invoice_id, created_by)
+    values (r.lot_id, r.depot_id, r.storage_unit_id, 'adjustment', r.qty, 'Annulation ' || v_inv.number || ' : ' || trim(p_reason), r.client_id, v_inv.id, auth.uid());
+    v_qty := v_qty + r.qty;
+  end loop;
+  update invoices set status = 'annulee' where id = v_inv.id;
+  insert into cancellations (kind, invoice_id, amount_xof, reason, by_user, detail)
+  values ('vente', v_inv.id, v_inv.total_xof, trim(p_reason), auth.uid(), jsonb_build_object('number', v_inv.number));
+  update tasks set status = 'resolue', decided_at = now() where status = 'ouverte' and dedupe_key = 'derogation:' || v_inv.id;
+  return jsonb_build_object('invoice_number', v_inv.number, 'total_xof', v_inv.total_xof, 'quantity', v_qty);
+end $$;
+revoke execute on function public.cancel_payment(uuid, text), public.cancel_sale(uuid, text) from public, anon;
+grant execute on function public.cancel_payment(uuid, text), public.cancel_sale(uuid, text) to authenticated;
 
 -- ─── 5a. Journal des erreurs de l'app ────────────────────────────────────────
 
