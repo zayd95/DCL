@@ -1,7 +1,7 @@
 import type { Vente } from '../../../backend/vente';
 import { norm } from './work';
 
-export type FreeAnswer = { text: string; action?: { id: string; summary: string }; ventes?: Vente[] };
+export type FreeAnswer = { text: string; action?: { id: string; summary: string }; ventes?: Vente[]; /** réponses à toucher */ choix?: string[]; /** ce qui se dit à voix haute, quand l'écran montre autre chose */ voix?: string };
 type Item = { role: string; text: string };
 
 /** Toute la conversation compte, y compris les réponses des outils : c'est ce qui permet « et l'autre ? ». */
@@ -21,17 +21,18 @@ export function staysLocal(text: string, open: boolean): boolean {
 /** undefined : le modèle n'a pas répondu ou passe la main ; l'ancien circuit prend le relais. */
 export async function freeChat(o: {
   turns: ReturnType<typeof chatTurns>; token?: string; language: string; detailed: boolean;
-  vente?: Vente;
-  display: (text: string) => void; stage: (text: string) => void; patience?: number;
+  vente?: Vente; voix?: boolean;
+  display: (text: string) => void; stage: (text: string) => void; patience?: number; signal?: AbortSignal;
 }): Promise<FreeAnswer | undefined> {
   if (!o.token) return;
   const abort = new AbortController();
+  o.signal?.addEventListener('abort', () => abort.abort(), { once: true });
   let timer = setTimeout(() => abort.abort(), o.patience ?? 7000);
-  let text = '', action: FreeAnswer['action'], ventes: Vente[] | undefined;
+  let text = '', action: FreeAnswer['action'], ventes: Vente[] | undefined, choix: string[] | undefined, voix: string | undefined;
   try {
     const res = await fetch('/api/chat', {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${o.token}` },
-      body: JSON.stringify({ turns: o.turns, language: o.language, detailed: o.detailed, ...(o.vente ? { vente: o.vente } : {}) }), signal: abort.signal, redirect: 'error',
+      body: JSON.stringify({ turns: o.turns, language: o.language, detailed: o.detailed, ...(o.vente ? { vente: o.vente } : {}), ...(o.voix ? { voix: true } : {}) }), signal: abort.signal, redirect: 'error',
     });
     if (!res.ok || !res.body) return;
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -49,11 +50,13 @@ export async function freeChat(o: {
         else if (e.type === 'reset') { text = ''; o.display(''); }
         else if (e.type === 'stage') o.stage(e.value);
         else if (e.type === 'action') action = { id: e.id, summary: e.summary };
-        else if (e.type === 'ventes') { ventes = e.ventes; text = e.texte; }
+        else if (e.type === 'ventes') { ventes = e.ventes; text = e.texte; voix = e.voix; }
+        else if (e.type === 'choix') { text = e.question; choix = e.choix; }
         else if (e.type === 'handoff' || e.type === 'error') return;
         else if (e.type === 'done') {
           const body = text.trim();
-          if (ventes) return { text: body, ventes };
+          if (ventes) return { text: body, ventes, voix };
+          if (choix?.length) return { text: body, choix };
           return action ? { text: `${body ? body + '\n\n' : ''}Je m'apprête à faire :\n${action.summary}\n\nConfirmer ?`, action } : body ? { text: body } : undefined;
         }
       }

@@ -25,6 +25,20 @@ function ecart(a: string, b: string): number {
   }
   return avant[b.length];
 }
+/** Comme ça s'entend : « Tchof » et « Thiof », « Djop » et « Diop », « la gonne » et « Lagon », « foix » et « foie ». */
+export const son = (s: string): string => plat(s).replace(/ /g, "")
+  .replace(/oeu|eu/g, "e").replace(/(?:tch|sch|ch|sh|th?i(?=[aeo])|ty(?=[aeo])|tj)/g, "S").replace(/(?:dj|di(?=[aeo])|dy(?=[aeo])|gi(?=[ao])|j)/g, "J").replace(/g(?=[eiy])/g, "J")
+  .replace(/ph/g, "f").replace(/gu(?=[eiy])/g, "g").replace(/qu|ck|q|k/g, "k").replace(/c(?=[eiy])/g, "s").replace(/c/g, "k").replace(/h/g, "")
+  .replace(/oi|owa|oua/g, "wa").replace(/eau|au|oo|ou|u/g, "o").replace(/ai|ei|ay|ey/g, "e").replace(/y/g, "i").replace(/z/g, "s")
+  .replace(/(.)\1+/g, "$1").replace(/(?<=.{3})[estxd]+$/, "");
+/** Mots qui se ressemblent à l'oreille seulement : 2 même son, 1 un son d'écart. */
+function audible(ecrit: string, vrai: string): number {
+  if (/\d/.test(ecrit + vrai)) return 0;
+  const a = son(ecrit), b = son(vrai);
+  if (a.length < 3 || b.length < 3) return a === b && a.length > 1 ? 1 : 0;
+  if (a === b) return a.length > 3 ? 2 : 1;
+  return Math.min(a.length, b.length) >= 4 && ecart(a, b) === 1 ? 1 : 0;
+}
 /** 3 identique, 2 presque (accord, début du mot, une faute), 1 ressemblant : à confirmer, 0 autre mot. */
 function proche(ecrit: string, vrai: string): number {
   if (ecrit === vrai) return 3;
@@ -32,10 +46,11 @@ function proche(ecrit: string, vrai: string): number {
   if (a === b) return a.length > 2 ? 2 : 0;
   if (/\d/.test(ecrit + vrai)) return 0;
   if (a.length >= 4 && b.startsWith(a)) return 2;
-  if (a[0] !== b[0] || Math.min(a.length, b.length) < 4) return 0;
+  const oreille = audible(ecrit, vrai);
+  if (a[0] !== b[0] || Math.min(a.length, b.length) < 4) return oreille;
   const n = ecart(a, b), long = Math.min(a.length, b.length);
   // Quatre lettres : Fall et Sall, Diop et Diob sont des personnes différentes
-  return n === 1 ? (long >= 5 ? 2 : 1) : n === 2 && long >= 7 ? 1 : 0;
+  return Math.max(oreille, n === 1 ? (long >= 5 ? 2 : 1) : n === 2 && long >= 7 ? 1 : 0);
 }
 
 export function rapprocher(ecrit: unknown, noms: string[]): Rapproche {
@@ -69,11 +84,19 @@ export function rapprocher(ecrit: unknown, noms: string[]): Rapproche {
       return { sur: p[0].nom, choix: [], approche: p[0].notes.some((x) => x.note < 3) || undefined };
     if (p.length) return { choix: p.slice(0, 6).map((j) => j.nom) };
   }
-  return { choix: garder((j) => j.propre.some((x) => x.note > 0)).slice(0, 4).map((j) => j.nom) };
+  // Nom coupé ou collé à l'écoute : « la gonne », « Baye Alla », « moussadiop ». Jamais tranché sur un simple air de ressemblance.
+  const colle = (s: string) => son(s.replace(/\bdemo\b/g, ""));
+  const entier = colle(texte);
+  const colles = entier.length < 4 ? [] : noms.map((nom) => ({ nom, sons: [nu(nom), ...mots(nom).filter((w) => !GENRE.has(w)), mots(nom).filter((w) => !GENRE.has(w)).join("")].map(colle) }));
+  const pareil = colles.filter((x) => x.sons.includes(entier));
+  if (pareil.length === 1) return { sur: pareil[0].nom, choix: [], approche: true };
+  const voisins = pareil.length ? pareil : colles.filter((x) => x.sons.some((s) => s.length >= 4 && ecart(s, entier) === 1));
+  return { choix: [...new Set([...voisins.map((x) => x.nom), ...garder((j) => j.propre.some((x) => x.note > 0)).map((j) => j.nom)])].slice(0, 4) };
 }
 
 /** Vrai si tout le texte est couvert par ce nom : « le supermarché bayal », pas « bayal me doit combien ». */
 export function neDitQue(ecrit: string, nom: string): boolean {
   const siens = mots(nom);
+  if (son(ecrit).length > 3 && siens.some((s) => !GENRE.has(s) && son(s) === son(ecrit))) return true;
   return mots(ecrit).every((w) => siens.some((s) => proche(w, s) >= 2) || GENRE.has(w));
 }

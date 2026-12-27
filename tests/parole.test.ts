@@ -1,0 +1,145 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { direVoix, ditAnnule, ditOui, enSuspens, entendu, hesitations, nombres, pasEntendu, relire, sansBegaiement } from '../backend/parole';
+import { rapprocher } from '../backend/rapprocher';
+import { names } from '../backend/names';
+import { autreClient, converse, gardeLignes, type Event } from '../backend/brain';
+import type { LigneVente, Vente } from '../backend/vente';
+import { ecoute, recoller } from '../src/hub/brain/ecoute';
+
+const n = (t: string) => nombres(t).map((x) => x.n);
+test('nombres dits en français, wolof, pular et anglais, mélangés ou mal transcrits', () => {
+  for (const [t, attendu] of [
+    ['facture dix fois et quarante poulets', [10, 40]], ['10 000', [10000]], ['2,5 tonnes', [2.5]], ['12.500', [12500]],
+    ['quatre-vingt-dix-neuf', [99]], ['cent cinquante mille', [150000]], ['un million deux cent mille', [1200000]], ['soixante et onze', [71]], ['trois mille cinq cents', [3500]],
+    ['une facture pour un client', []], ['dix cartons, vingt-cinq mille', [10, 25000]],
+    ['ñaar fukk ak juróom carton', [25]], ['juróom ñaar', [7]], ['téeméer', [100]], ['ñaari junni', [2000]],
+    ['Jàyal moosa jok ñaar fukkar ton fowa ak juróom kar ton tyeof', [20, 5]],
+    ['sappoo e ɗiɗi', [12]], ['cappanɗe tati e jowi', [35]], ['teemedere', [100]], ['sapo karton', [10]],
+    ['ten cartons and forty five boxes', [10, 45]], ['two hundred thousand', [200000]],
+  ] as const) assert.deepEqual(n(t), attendu, t);
+});
+test('un mot redit ne compte qu’une fois, un nombre coupé reste entier', () => {
+  assert.equal(sansBegaiement('euh fac- facture dix dix cartons de de foie pour pour le le lagon'), 'facture dix cartons de foie pour le lagon');
+  assert.equal(sansBegaiement('dix cartons dix cartons de foie'), 'dix cartons de foie');
+  assert.equal(sansBegaiement('200 200'), '200 200');
+  assert.deepEqual(hesitations('dix, dix cartons, non, douze'), []);
+  assert.deepEqual(hesitations('dix douze cartons'), [[10, 12]]);
+  assert.deepEqual(hesitations('dix ou euh douze cartons'), [[10, 12]]);
+  assert.deepEqual(hesitations('dix cartons à 25 000'), []);
+});
+test('phrase en suspens : on attend la suite', () => {
+  for (const t of ['facture dix foie et', 'pour le', 'euh…', 'et quarante', 'Facture douze cartons de foie de bœuf et...', 'non,']) assert.equal(enSuspens(t), true, t);
+  for (const t of ['facture dix foie pour le lagon', 'combien me doit Lagon ?', 'fais le point.']) assert.equal(enSuspens(t), false, t);
+});
+
+const l = (sku: string, nom: string, qte: number, prix?: number): LigneVente => ({ sku, nom, unite: 'carton', qte, ...(prix ? { prix } : {}) });
+const v = (lignes: LigneVente[], reste: Partial<Vente> = {}): Vente => ({ client: 'Restaurant Le Lagon (démo)', lignes, ...reste });
+test('aucun chiffre deviné : ce qui n’a pas été dit devient un choix', () => {
+  let r = relire(v([l('F', 'Foie', 12), l('P', 'Poulet', 40)]), 'facture dix, dix cartons de foie, non, douze, et quarante poulets pour le lagon');
+  assert.deepEqual(r.lignes.map((x) => x.qte), [12, 40]); assert.equal(r.voix, true);
+  // Le modèle a additionné une répétition
+  r = relire(v([l('F', 'Foie', 20)]), 'dix, dix cartons de foie pour le lagon');
+  assert.equal(r.lignes[0].qte, 0); assert.deepEqual(r.lignes[0].quantites, [10, 20]);
+  r = relire(v([l('F', 'Foie', 12)]), 'dix douze cartons de foie');
+  assert.deepEqual(r.lignes[0].quantites, [10, 12]);
+  r = relire(v([l('F', 'Foie', 10), l('P', 'Poulet', 12)]), 'foie dix douze poulets');
+  assert.deepEqual(r.lignes.map((x) => x.qte), [10, 12]);
+  r = relire(v([l('F', 'Foie', 0)]), 'foie pour le lagon');
+  assert.equal(r.lignes[0].qte, 0); assert.equal(r.lignes[0].quantites, undefined);
+  r = relire(v([l('P', 'Cuisse de poulet 10 kg', 20)]), 'deux cents kilos de poulet');
+  assert.equal(r.lignes[0].qte, 20);
+  r = relire(v([l('F', 'Foie', 45)]), 'mets tout le foie pour le lagon'); assert.equal(r.lignes[0].qte, 45);
+  r = relire(v([l('F', 'Foie', 45)]), 'mets dix foie c’est tout'); assert.deepEqual(r.lignes[0].quantites, [10, 45]);
+});
+test('prix : dit clairement, jamais dit, ou compté en wolof', () => {
+  assert.equal(relire(v([l('F', 'Foie', 10, 25000)]), 'dix foie à vingt-cinq mille').lignes[0].prix, 25000);
+  const invente = relire(v([l('F', 'Foie', 10, 26000)]), 'dix foie au lagon').lignes[0];
+  assert.equal(invente.prix, undefined); assert.deepEqual(invente.prixChoix, [26000]);
+  const wolof = relire(v([l('F', 'Foie', 10, 5000)]), 'fukk carton foie, junni').lignes[0];
+  assert.equal(wolof.prix, undefined); assert.deepEqual(wolof.prixChoix, [5000, 1000]);
+  // Prix déjà sur la fiche : une correction de quantité n'y touche pas
+  const ouverte = v([l('F', 'Foie', 10, 25000)]);
+  assert.equal(relire(v([l('F', 'Foie', 15, 25000)]), 'non quinze', [], ouverte).lignes[0].prix, 25000);
+});
+test('paiement : comptant dit, moitié ou somme jamais dite', () => {
+  assert.equal(relire(v([l('F', 'Foie', 10)], { paye: -1 }), 'dix foie, il a payé cash').paye, -1);
+  assert.deepEqual(relire(v([l('F', 'Foie', 10)], { paye: -1 }), 'dix foie au lagon').payeChoix, []);
+  assert.equal(relire(v([l('F', 'Foie', 10)], { paye: 50000 }), 'dix foie, il a donné cinquante mille').paye, 50000);
+  const x = relire(v([l('F', 'Foie', 10)], { paye: 125000 }), 'dix foie, il a payé la moitié');
+  assert.equal(x.paye, undefined); assert.deepEqual(x.payeChoix, []);
+});
+test('autres opérations : montant inventé ou douteux, on demande', () => {
+  const op = (tool: string, args: Record<string, unknown>) => [{ tool, args }];
+  assert.equal(pasEntendu(op('encaissement_client', { client: 'A', montant_fcfa: 150000 }), ['Moussa a versé cent cinquante mille']), undefined);
+  const r = pasEntendu(op('encaissement_client', { client: 'A', montant_fcfa: 150000 }), ['Moussa a versé quinze mille'])!;
+  assert.match(r.question, /montant/); assert.deepEqual(r.choix.map((x) => x.replace(/\D/g, '')), ['15000', '150000']);
+  assert.deepEqual(pasEntendu(op('transfert', { quantite: 12 }), ['envoie dix douze cartons à Foire'])!.choix, ['10', '12']);
+  assert.equal(pasEntendu(op('transfert', { quantite: 12 }), ['envoie les poulets à Foire', 'douze cartons']), undefined);
+  assert.equal(entendu(1, ['un carton']), true);
+});
+test('« oui » et « annule » dits n’enregistrent rien : seulement reconnus', () => {
+  for (const t of ['Oui.', 'oui oui', 'ok c’est bon', 'waaw', 'je confirme']) assert.equal(ditOui(t), true, t);
+  for (const t of ['oui mais douze', 'oui et ajoute cinq thiof', 'facture dix foie']) assert.equal(ditOui(t), false, t);
+  for (const t of ['annule', 'annule la vente', 'laisse tomber']) assert.equal(ditAnnule(t), true, t);
+  assert.equal(ditAnnule('annule la facture douze'), false);
+});
+test('noms entendus à moitié ou de travers', () => {
+  const C = ['Restaurant Le Lagon (démo)', 'Supermarché Bayal', 'Moussa Diop', 'Moussa Traders', 'Boucherie Ndiaye', 'Fatou Sall', 'Fatou Fall', 'Mamadou Barry'];
+  for (const [t, nom] of [['la gonne', C[0]], ['le lagot', C[0]], ['la guune', C[0]], ['bayala', C[1]], ['musa jop', C[2]], ['mamadu bari', C[7]], ['fatu sal', C[5]]]) {
+    const r = rapprocher(t, C); assert.equal(r.sur, nom, t); assert.equal(r.approche, true, t);
+  }
+  // Un doute reste un choix : jamais un client à la place d'un autre
+  for (const [t, parmi] of [['moosa jok', C[2]], ['baye alla', C[1]], ['fatou', C[5]], ['djop', C[2]]]) {
+    const r = rapprocher(t, C); assert.equal(r.sur, undefined, t); assert.ok(r.choix.includes(parmi), t);
+  }
+  assert.deepEqual(rapprocher('Koumba', C), { choix: [] });
+  assert.equal(autreClient('euh non non pour pour la gonne', v([l('F', 'Foie', 10)], { client: '' }), C)?.client, C[0]);
+  assert.equal(autreClient('non quarante', v([l('F', 'Foie', 10)]), C), undefined);
+  assert.equal(gardeLignes('enlève quarante poulets', v([l('F', 'Foie', 10)]), v([l('F', 'Foie', 10), l('P', 'Poulet', 40)])).lignes.length, 1);
+});
+
+const suite = (appels: unknown[][]) => { let i = 0; return (() => ({ fullStream: (async function* () { for (const a of appels[Math.min(i++, appels.length - 1)]) yield a; })() })) as never; };
+const outil = (toolName: string, input: unknown) => ({ type: 'tool-call', toolCallId: toolName, toolName, input });
+async function dicter(phrase: string, appels: unknown[][], clients = ['Restaurant Le Lagon', 'Moussa Diop', 'Moussa Traders'], ouverte?: Vente) {
+  const events: Event[] = [];
+  const db = { from: () => { throw new Error('aucune écriture attendue'); }, rpc: async () => ({ data: [], error: null }) } as never;
+  const produits = [{ sku: 'FOIE', name: 'Foie de bœuf', unit_type: 'carton', default_price_xof: 26000 }];
+  await converse({ db, userId: 'u', turns: [{ role: 'user', text: phrase }], names: names(clients, ['Foie de bœuf']), clients, products: produits, system: 'x', ouverte, voix: true,
+    emit: (e) => events.push(e), signal: new AbortController().signal, stream: suite(appels) });
+  return events;
+}
+test('une commande dictée : une fiche, relue à voix haute, rien d’écrit', async () => {
+  const e = await dicter('facture dix dix cartons de foie non douze pour la gonne', [[outil('vente', { client: 'la gonne', lignes: [{ produit: 'FOIE', mots: 'foie', quantite: 12 }] })]]);
+  const x = e.find((y) => y.type === 'ventes') as Extract<Event, { type: 'ventes' }>;
+  assert.equal(x.ventes.length, 1); assert.equal(x.ventes[0].client, 'Restaurant Le Lagon'); assert.equal(x.ventes[0].approche, true); assert.equal(x.ventes[0].lignes[0].qte, 12);
+  assert.match(x.voix!, /Restaurant Le Lagon : 12 Foie de bœuf\. Vérifie, puis touche Facturer/);
+  assert.match(direVoix({ client: '', lignes: x.ventes[0].lignes }), /Touche le client/);
+});
+test('hors vente, un doute devient des boutons et rien n’est proposé', async () => {
+  let e = await dicter('Moussa a versé quinze mille', [[outil('encaissement_client', { client: 'CLT3', montant_fcfa: 150000 })]]);
+  assert.deepEqual(e.map((x) => x.type), ['choix', 'done']);
+  e = await dicter('moosa a payé cinquante mille', [[outil('encaissement_client', { client: 'moosa', montant_fcfa: 50000 })]]);
+  const c = e[0] as Extract<Event, { type: 'choix' }>;
+  assert.match(c.question, /moosa/); assert.deepEqual(c.choix.sort(), ['Moussa Diop', 'Moussa Traders']);
+  e = await dicter('transfère le truc là', [[outil('demander_precision', { question: 'Tu veux déplacer quel produit ?', choix: ['Foie de bœuf', 'Poulet'] })]]);
+  assert.equal(e[0].type, 'choix');
+});
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+test('écoute : pauses, morceaux dans le désordre et reprises', async () => {
+  assert.equal(recoller(['dix', 'dix cartons', 'dix cartons de foie', 'pour le lagon']), 'dix cartons de foie pour le lagon');
+  assert.equal(recoller(['Facture douze cartons de foie et...', 'quarante poulets pour le lagon.']), 'Facture douze cartons de foie et quarante poulets pour le lagon.');
+  const dits: string[] = [];
+  const o = ecoute((t) => dits.push(t), undefined, (t) => (enSuspens(t) ? 80 : 5));
+  o.debut('a'); o.fin('a'); o.debut('b'); o.fin('b');
+  o.texte('b', 'quarante poulets pour le lagon'); await pause(30); assert.deepEqual(dits, []);
+  o.texte('a', 'Facture douze foie et...'); await pause(30);
+  assert.deepEqual(dits, ['Facture douze foie et quarante poulets pour le lagon']);
+  // Longue pause après « et » : la suite rejoint la même phrase
+  o.debut('c'); o.fin('c'); o.texte('c', 'dix thiof et'); await pause(40);
+  assert.equal(o.parle(), true); o.debut('d'); await pause(90); assert.equal(dits.length, 1);
+  o.fin('d'); o.texte('d', 'cinq capitaine'); await pause(30);
+  assert.equal(dits[1], 'dix thiof et cinq capitaine');
+  o.stop();
+});

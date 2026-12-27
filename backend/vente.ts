@@ -4,12 +4,14 @@ import { fcfa, qty } from "./format.js";
 import { plat, rapprocher } from "./rapprocher.js";
 
 export type Article = { sku: string; nom: string; unite: string };
-export type LigneVente = Article & { qte: number; prix?: number; /** mots de la personne, quand le produit reste à choisir */ dit?: string; choix?: Article[] };
+export type LigneVente = Article & { qte: number; prix?: number; /** mots de la personne, quand le produit reste à choisir */ dit?: string; choix?: Article[];
+  /** dit à voix haute sans certitude : la personne touche la bonne valeur */ quantites?: number[]; prixChoix?: number[] };
 /** Commande affichée dans la conversation. Rien n'est enregistré : la base contrôle prix, stock et crédit, puis la personne confirme. */
 export type Vente = {
   /** nom exact du client, vide tant qu'il reste à choisir */ client: string; /** ce que la personne a écrit */ dit?: string;
   approche?: boolean; /** client à créer avec la facture */ nouveau?: boolean; choix?: string[]; lignes: LigneVente[]; depot?: string; delai?: number; note?: string;
   /** reçu avec la vente ; -1 : tout, le total n'étant connu qu'une fois les prix lus */ paye?: number; mode?: string;
+  /** commande dictée */ voix?: boolean; /** paiement annoncé mais somme mal entendue */ payeChoix?: number[];
 };
 // deno-lint-ignore no-explicit-any
 type Args = Record<string, any>;

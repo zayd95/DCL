@@ -1,9 +1,7 @@
-import {spokenTurn} from './continuity';
-import {Experimental_AbstractRealtimeSession as Session, type Experimental_RealtimeState as State} from 'ai';
+import {Experimental_AbstractRealtimeSession as Session,type Experimental_RealtimeState as State} from 'ai';
 import {gateway} from '@ai-sdk/gateway';
-import type {Preferences} from './oury';
-import {liveInstructions,toolsForVoice,dealTool,liveRead,workTool,generalTool} from './liveTools';
-import type {Phase} from './voice';
+import {ecoute} from './ecoute';
+import {spoken,type Phase} from './voice';
 
 export function socketOptions(token:string){
   const model=gateway.experimental_realtime('openai/gpt-realtime-mini');
@@ -12,24 +10,43 @@ export function socketOptions(token:string){
   return {model,api:{websocket:'wss://'+window.location.host+'/api/oury'}};
 }
 
+/** Mots du métier et nombres : la transcription les reconnaît mieux. Jamais un nom de client. */
+export const VOCABULAIRE='Dictée d’un grossiste de Dakar : français mêlé de wolof, pulaar et anglais. Facture, encaisse, vends, stock, créances, carton, FCFA. '+
+  'Foie de bœuf, foie de veau, cuisse de poulet, poulet entier, filet de thiof, capitaine, crevettes, queue de bœuf, buffle, fromage. '+
+  'Jaayal, jox, ñaata, benn, ñaar, ñett, ñeent, juróom, fukk, téeméer, junni, sappo, noogay, teemedere, gertogal.';
+/** La voix IA n'est qu'une oreille et une bouche : elle ne répond jamais d'elle-même, OURY décide ailleurs. */
+export const CONFIG={
+  instructions:'Tu es la voix d’OURY, à Dakar. Tu lis à voix haute le texte qu’on te donne, mot pour mot, sans rien ajouter, commenter ni corriger. Voix chaleureuse et posée. Prononce les noms sénégalais et guinéens naturellement.',
+  voice:'marin',outputModalities:['audio' as const],
+  providerOptions:{audio:{input:{
+    format:{type:'audio/pcm',rate:24000},noise_reduction:{type:'near_field'},
+    transcription:{model:'gpt-4o-transcribe',prompt:VOCABULAIRE},
+    turn_detection:{type:'server_vad',threshold:0.5,prefix_padding_ms:400,silence_duration_ms:1500,create_response:false,interrupt_response:true},
+  }}},
+};
+
 export function connectLive(opts:{
-  offers?:ReturnType<typeof import('./negotiation').negotiation>;
-  draft?:(text:string,valid:()=>boolean,general:boolean)=>string|Promise<string>;
-  memory:import('./advisor').Memory;setup:string;stream:MediaStream;prefs:Preferences;
-  read:Parameters<typeof liveRead>[2];
+  setup:string;stream:MediaStream;
   update:(phase:Phase,text:string)=>void;
-  line:(role:'user'|'model',text:string)=>void;
-  end:(failed:boolean)=>void;
+  /** Phrase entière, silences et hésitations compris */
+  heard:(text:string)=>void;
+  end:(failed:boolean,detail?:string)=>void;
 }){
-  const transcript=spokenTurn();
-  let calculation='',turn=0,drafted=-1,lastResult='';
-  let ended=false,started=false,answer='',talking=false,responding=false;
+  let ended=false,started=false,talking=false,responding=false,last='',texte='';
   let idle:ReturnType<typeof setTimeout>;
   const timeout=setTimeout(()=>finish(false),280000);
-  const reset=()=>{clearTimeout(idle);idle=setTimeout(()=>finish(false),90000);};
+  const reset=(ms=90000)=>{clearTimeout(idle);idle=setTimeout(()=>finish(false),ms);};
+  const oreille=ecoute(phrase=>{
+    if(ended)return;
+    const cmd=phrase.toLowerCase().replace(/^(?:oury|ouri)[ ,]+/,'').replace(/[.?! ]+$/,'').trim();
+    if(/^(?:stop|arrête|arrête le micro|fin de conversation|merci stop|stoppe|doy na)$/.test(cmd))return finish(false);
+    if(last&&/^(?:répète|répète la réponse|redis|répétez)$/.test(cmd))return say(last);
+    opts.update('waiting',phrase);
+    opts.heard(phrase);
+  },partiel=>{if(!ended)opts.update('listening',partiel);});
   function finish(failed:boolean){
     if(ended)return;
-    ended=true;transcript.stop();
+    ended=true;oreille.stop();
     clearTimeout(timeout);clearTimeout(idle);
     opts.stream.getTracks().forEach(track=>track.stop());
     session.disconnect();
@@ -54,83 +71,44 @@ export function connectLive(opts:{
       }
       if(key==='isPlaying'){
         talking=!!value;
-        opts.update(talking?'speaking':'listening',calculation||answer);
-        reset();
+        opts.update(talking?'speaking':'listening',texte);
+        reset(apres);
       }
     }
   }
+  let apres=90000;
   const session=new Direct({
     ...socketOptions(opts.setup),startupTimeoutMs:12000,maxEvents:20,
-    sessionConfig:{
-      instructions:liveInstructions(opts.prefs),voice:'marin',outputModalities:['audio'],
-      inputAudioTranscription:{model:'gpt-4o-mini-transcribe'},
-      turnDetection:{type:'server-vad',silenceDurationMs:680,prefixPaddingMs:350},
-      tools:toolsForVoice,
-    },
-    onToolCall:async({toolCall})=>{
-      if(ended)return;
-      const current=turn;
-      if(toolCall.toolName===workTool.name||toolCall.toolName===generalTool.name){
-        const phrase=await transcript.read();
-        if(ended||turn!==current)return;
-        if(typeof phrase!=='string'||!phrase.trim()||phrase.length>450||turn===0)return 'Précise la demande.';
-        if(drafted!==current){
-          drafted=current;lastResult='Vérification en cours.';
-          const value=await opts.draft?.(phrase,()=>!ended&&current===turn,toolCall.toolName===generalTool.name);
-          if(ended||current!==turn)return;
-          lastResult=value||'Précise le type de brouillon et la valeur à changer.';
-          calculation=lastResult;
-          opts.update('waiting',calculation);
-        }
-        return lastResult;
-      }
-      const attempt=toolCall.toolName===dealTool.name&&toolCall.args&&typeof toolCall.args==='object'?opts.offers?.spoken(toolCall.args as Record<string,unknown>):undefined;
-      if(attempt&&'question' in attempt){
-        if(opts.offers?.get())opts.memory.clear();
-        calculation=attempt.question;
-        opts.line('model',calculation);
-        opts.update('waiting',calculation);
-        return calculation;
-      }
-      const result=await liveRead(toolCall.toolName,attempt&&'args'in attempt?attempt.args:toolCall.args,opts.read,{
-        get:opts.memory.get,
-        save:deal=>{if(!ended&&current===turn)opts.memory.save(deal);},
-        clear:opts.memory.clear,
-      });
-      if(ended||current!==turn)return;
-      if(toolCall.toolName===dealTool.name){
-        calculation='Simulation · '+result;
-        opts.line('model',calculation);
-        opts.update('waiting',calculation);
-      }
-      return result;
-    },
+    sessionConfig:CONFIG,
     onError:()=>queueMicrotask(()=>finish(true)),
     onEvent:e=>{
       if(ended)return;
       switch(e.type){
-        case 'speech-started':transcript.start(e.itemId);turn++;calculation='';answer='';reset();opts.update('listening','');break;
-        case 'audio-committed':transcript.bind(e.itemId);break;
-        case 'speech-stopped':transcript.bind(e.itemId);reset();opts.update('waiting','');break;
-        case 'input-transcription-completed':
-          transcript.complete(e.itemId,e.transcript);
-          if(e.transcript)opts.line('user',e.transcript);
-          if(/^(?:(?:oury|ouri)[, ]+)?(?:stop|arrête le micro|fin de conversation|doy na)[.!? ]*$/i.test(e.transcript.trim()))finish(false);
-          break;
-        case 'response-created':responding=true;answer='';break;
-        case 'audio-transcript-delta':answer+=e.delta;opts.update('speaking',calculation||answer);break;
-        case 'audio-transcript-done':
-          answer=e.transcript||answer;
-          if(answer)opts.line('model',answer);
-          break;
-        case 'response-done':responding=false;if(!talking)opts.update('listening',calculation||answer);break;
+        case 'speech-started':texte='';oreille.debut(e.itemId);reset();opts.update('listening','');break;
+        case 'speech-stopped':oreille.fin(e.itemId);reset();break;
+        case 'input-transcription-completed':oreille.texte(e.itemId,e.transcript);break;
+        case 'response-created':responding=true;break;
+        case 'response-done':responding=false;if(!talking)opts.update('listening',texte);break;
       }
     }
   });
   opts.stream.getAudioTracks()[0]?.addEventListener('ended',()=>finish(true),{once:true});
   void session.connect().catch(()=>finish(true));
   void session.resumePlayback().catch(()=>finish(true));
+  /** attente : micro coupé après ce silence, plus court quand une fiche est à l'écran */
+  function say(text:string,attente=90000){
+    if(ended)return;
+    last=text;apres=attente;reset(attente+30000);
+    const plein=spoken(text),court=plein.length>500?plein.slice(0,480).replace(/\s+\S*$/,'')+'. La suite est à l’écran.':plein;
+    texte=text.replace(/\*\*/g,'');
+    // La personne a repris la parole : on l'écoute, la réponse reste à l'écran
+    if(oreille.parle())return opts.update('listening','');
+    opts.update('speaking',texte);
+    try{session.sendEvent({type:'response-create',options:{modalities:['audio'],instructions:CONFIG.instructions+'\nLis uniquement ce texte, dans sa langue, puis tais-toi :\n'+court}});}
+    catch{finish(true);}
+  }
   return {
+    say,
     close:()=>finish(false),
     interrupt:()=>{
       if(ended)return;
