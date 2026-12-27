@@ -5,11 +5,12 @@ import { createClient } from '@supabase/supabase-js';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const env: Record<string, string | undefined> = (import.meta as any).env ?? {};
 
-export const SUPABASE_URL = env.VITE_SUPABASE_URL || 'https://upvxglsoscvqtkdfekpi.supabase.co';
-const SUPABASE_KEY = env.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_BG7V4BDEqWZ-p0cXunFZ1w_MKlAqIKU';
+export const SUPABASE_URL = 'https://essai.invalid';
+const SUPABASE_KEY = 'essai';
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
-  auth: { persistSession: true, autoRefreshToken: true },
+  auth: { persistSession: true, autoRefreshToken: false },
+  global: { fetch: (u, i) => globalThis.fetch(u, i) },
 });
 
 export type Role = 'magasinier' | 'manager' | 'cfo' | 'admin';

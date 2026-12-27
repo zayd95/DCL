@@ -17,7 +17,10 @@ export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
   return {
     plugins: [react(), tailwindcss()],
+    optimizeDeps: { exclude: ['@electric-sql/pglite'] },
+    build: { target: 'es2022', rollupOptions: { input: ['index.html', 'telephone.html'] } },
     define: {
+      'process.env.OURY_MODEL': 'undefined',
       __OURY_CONVERSATION_PREVIEW__: 'false',
       __RECEPTION_PREVIEW__: 'false',
       __BUILD__: JSON.stringify((process.env.VERCEL_GIT_COMMIT_SHA ?? 'local').slice(0, 7)),
