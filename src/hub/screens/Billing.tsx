@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Trash2, Printer, MessageCircle, AlertTriangle } from 'lucide-react';
+import { Plus, Trash2, Printer, MessageCircle, AlertTriangle, Share } from 'lucide-react';
 import { Cash } from '../icons';
 import { supabase, rpc, type Profile, canSeeFinance, canManage } from '../supabase';
 import { Field, Input, Select, Button, ErrorNote, Badge, fcfa, qty, shortDate } from '../ui';
 import { cx } from '../cx';
 import { useNav } from '../nav';
 import { overStock } from '../brain/order';
-import { METHODS } from '../office/cash';
+import { charger, fichierPdf, partager, type Chargee } from '../facture/charger';
+import { entreprise, manque } from '../facture/entreprise';
+import { Apercu } from '../facture/Apercu';
+import type { Entreprise, Modele } from '../facture/modeles';
+import '../facture/facture.css';
 
 interface Product { sku: string; name: string; unit_type: string; default_price_xof: number | null }
 interface QuoteLine {
@@ -172,14 +176,6 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
   );
 }
 
-interface InvoiceData {
-  inv: { id: string; number: string; kind: string; issue_date: string; due_date: string; status: string; total_xof: number; paid_xof: number; notes: string | null;
-    clients: { name: string; phone: string | null } };
-  lines: { product: string; unit: string; qty: number; price: number; total: number; lots: string[] }[];
-  payments: { id: string; amount_xof: number; method: string; paid_at: string; reference: string | null }[];
-  company: Record<string, string>;
-}
-
 const STATUS: Record<string, { label: string; tone: 'ok' | 'warn' | 'danger' | 'muted' }> = {
   emise: { label: 'À payer', tone: 'warn' }, partielle: { label: 'Partiellement payée', tone: 'warn' }, payee: { label: 'Payée', tone: 'ok' },
   annulee: { label: 'Annulée', tone: 'muted' }, brouillon: { label: 'Brouillon', tone: 'muted' },
@@ -187,11 +183,13 @@ const STATUS: Record<string, { label: string; tone: 'ok' | 'warn' | 'danger' | '
 
 /** Facture : aperçu imprimable (PDF depuis l'iPhone), envoi WhatsApp, encaissement. */
 export function InvoiceView({ invoiceId, profile, onChange }: { invoiceId: string; profile: Profile; onChange?: (msg: string) => void }) {
-  const { openOp } = useNav();
-  const [d, setD] = useState<InvoiceData | null>(null);
+  const { openOp, openSettings } = useNav();
+  const [d, setD] = useState<(Chargee & { e: Entreprise }) | null>(null);
+  const [modele, setModele] = useState<Modele>('classique');
+  const [sent, setSent] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
-  const [undo, setUndo] = useState<{ payment?: InvoiceData['payments'][number] } | null>(null);
+  const [undo, setUndo] = useState<{ payment?: Chargee['payments'][number] } | null>(null);
   const [why, setWhy] = useState('');
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
@@ -207,44 +205,30 @@ export function InvoiceView({ invoiceId, profile, onChange }: { invoiceId: strin
   };
 
   useEffect(() => {
-    (async () => {
-      const [i, l, p, s] = await Promise.all([
-        supabase.from('invoices').select('id,number,kind,issue_date,due_date,status,total_xof,paid_xof,notes,clients(name,phone)').eq('id', invoiceId).single(),
-        supabase.from('invoice_lines').select('description,qty,unit_price_xof,product_id,products(name,unit_type),lots(lot_number)').eq('invoice_id', invoiceId),
-        supabase.from('payments').select('id,amount_xof,method,paid_at,reference').eq('invoice_id', invoiceId).order('paid_at'),
-        supabase.from('app_settings').select('key,value').like('key', 'company_%'),
-      ]);
-      if (i.error) { setError(i.error.message); return; }
-      // Regroupe les lignes par produit et prix (une ligne par lot côté base)
-      const map = new Map<string, InvoiceData['lines'][number]>();
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      for (const r of (l.data ?? []) as any[]) {
-        const name = r.products?.name ?? r.description;
-        const k = `${name}|${r.unit_price_xof}`;
-        const cur = map.get(k) ?? { product: name, unit: r.products?.unit_type ?? '', qty: 0, price: Number(r.unit_price_xof), total: 0, lots: [] as string[] };
-        cur.qty += Number(r.qty); cur.total += Number(r.qty) * Number(r.unit_price_xof);
-        if (r.lots?.lot_number) cur.lots.push(r.lots.lot_number);
-        map.set(k, cur);
-      }
-      const company: Record<string, string> = {};
-      for (const r of (s.data ?? []) as { key: string; value: string }[]) company[r.key] = r.value;
-      const { data: f } = await supabase.from('app_settings').select('value').eq('key', 'invoice_footer').maybeSingle();
-      company.invoice_footer = f?.value ?? '';
-      setD({ inv: i.data as unknown as InvoiceData['inv'], lines: [...map.values()], payments: (p.data ?? []) as InvoiceData['payments'], company });
-    })();
+    let on = true;
+    Promise.all([charger({ id: invoiceId }), entreprise()]).then(([c, e]) => {
+      if (!on) return;
+      if (!c) { setError('Facture introuvable.'); return; }
+      setD({ ...c, e }); setModele((m) => (version ? m : e.modele ?? 'classique'));
+    }).catch((x) => { if (on) setError((x as Error).message); });
+    return () => { on = false; };
   }, [invoiceId, version]);
 
+  const pdf = useMemo(() => (d ? fichierPdf(d.e, d.facture, modele) : null), [d, modele]);
   if (error) return <ErrorNote error={error} />;
   if (!d) return <p className="text-caption text-text-muted">Chargement…</p>;
-  const { inv, lines, payments, company } = d;
+  const { inv, payments, facture: f, e } = d;
   const void_ = inv.status === 'annulee';
-  const balance = void_ ? 0 : Number(inv.total_xof) - Number(inv.paid_xof);
+  const balance = void_ ? 0 : f.total - f.paye;
   const late = balance > 0 && new Date(inv.due_date) < new Date(new Date().toDateString());
   const st = STATUS[inv.status] ?? { label: inv.status, tone: 'muted' as const };
-  const text = `${company.company_name || 'ODS'} — Facture ${inv.number} du ${shortDate(inv.issue_date)}\n` +
-    lines.map((l) => `• ${l.product} : ${qty(l.qty)} × ${fcfa(l.price)} = ${fcfa(l.total)}`).join('\n') +
-    `\nTotal : ${fcfa(inv.total_xof)}` + (Number(inv.paid_xof) > 0 ? `\nDéjà payé : ${fcfa(inv.paid_xof)}` : '') +
+  const text = `${e.nom || 'ODS'} — Facture ${inv.number} du ${shortDate(inv.issue_date)}\n` +
+    f.lignes.map((l) => `• ${l.nom} : ${l.qte} × ${fcfa(l.pu)} = ${fcfa(l.total)}`).join('\n') +
+    `\nTotal : ${fcfa(f.total)}` + (f.paye > 0 ? `\nDéjà payé : ${fcfa(f.paye)}` : '') +
     (balance > 0 ? `\nReste à payer : ${fcfa(balance)} avant le ${shortDate(inv.due_date)}` : void_ ? '\nFacture annulée : rien à payer.' : '\nFacture réglée. Merci !');
+  const share = () => partager(pdf!).then((r) => setSent(r === 'telecharge' ? 'PDF enregistré sur cet appareil.' : null)).catch(() => setSent('Le partage n’a pas abouti. Utilisez Imprimer.'));
+  const lack = profile.role === 'admin' ? manque(e) : [];
+  const action = 'min-h-16 flex flex-col items-center justify-center gap-1 rounded-2xl text-caption font-semibold';
 
   return (
     <div className="space-y-3">
@@ -254,62 +238,27 @@ export function InvoiceView({ invoiceId, profile, onChange }: { invoiceId: strin
       </div>
 
       <div className="grid grid-cols-3 gap-2">
-        <button onClick={() => window.print()} className="flex flex-col items-center gap-1 rounded-2xl bg-surface-subtle py-3 text-caption font-semibold text-brand">
-          <Printer size={20} /> PDF / Imprimer</button>
-        <a href={`https://wa.me/${inv.clients.phone ? waNumber(inv.clients.phone) : ''}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer"
-          className="flex flex-col items-center gap-1 rounded-2xl bg-status-success-bg py-3 text-caption font-semibold text-status-success">
-          <MessageCircle size={20} /> WhatsApp</a>
+        <button onClick={share} className={cx(action, 'bg-brand text-white')}><Share size={20} aria-hidden="true" /> Envoyer le PDF</button>
+        <button onClick={() => window.print()} className={cx(action, 'bg-surface-subtle text-brand')}><Printer size={20} aria-hidden="true" /> Imprimer</button>
         <button disabled={balance <= 0} onClick={() => openOp('encaissement', { client: inv.clients.name, amount: String(balance) })}
-          className="flex flex-col items-center gap-1 rounded-2xl bg-surface-subtle py-3 text-caption font-semibold text-brand disabled:opacity-40">
-          <Cash size={20} /> Encaisser</button>
+          className={cx(action, 'bg-surface-subtle text-brand disabled:opacity-40')}><Cash size={20} /> Encaisser</button>
       </div>
+      {sent && <p role="status" className="text-caption text-text-secondary">{sent}</p>}
 
-      {/* Document imprimable */}
-      <div className="print-area bg-white rounded-2xl border border-border-default p-5 text-[13px] text-black">
-        <div className="flex justify-between gap-4">
-          <div>
-            <p className="text-[18px] font-black text-[#1a237e]">{company.company_name || 'OURY DIALLO SARL'}</p>
-            <p>{company.company_address}</p>
-            {company.company_phone && <p>Tél. {company.company_phone}</p>}
-            {(company.company_ninea || company.company_rccm) && <p>{[company.company_ninea && `NINEA ${company.company_ninea}`, company.company_rccm && `RCCM ${company.company_rccm}`].filter(Boolean).join(' · ')}</p>}
-          </div>
-          <div className="text-right">
-            <p className="text-[16px] font-black">{inv.kind === 'stockage' ? 'FACTURE STOCKAGE' : 'FACTURE'}</p>
-            <p className="font-bold">{inv.number}</p>
-            <p>Date : {shortDate(inv.issue_date)}</p>
-            <p>Échéance : {shortDate(inv.due_date)}</p>
-          </div>
-        </div>
-        <div className="mt-4 rounded-lg bg-[#f3f4f8] p-3">
-          <p className="text-[11px] uppercase tracking-wide text-[#555]">Client</p>
-          <p className="font-bold">{inv.clients.name}</p>
-          {inv.clients.phone && <p>{inv.clients.phone}</p>}
-        </div>
-        <table className="w-full mt-4">
-          <thead><tr className="text-left text-[11px] uppercase text-[#555] border-b border-[#ddd]">
-            <th className="py-1">Désignation</th><th className="py-1 text-right">Qté</th><th className="py-1 text-right">P.U.</th><th className="py-1 text-right">Montant</th></tr></thead>
-          <tbody>
-            {lines.map((l, i) => (
-              <tr key={i} className="border-b border-[#eee] align-top">
-                <td className="py-2">{l.product}{l.lots.length > 0 && <span className="block text-[11px] text-[#777]">Lot {l.lots.join(', ')}</span>}</td>
-                <td className="py-2 text-right tabular-nums">{qty(l.qty)} {l.unit}{l.qty >= 2 && l.unit === 'carton' ? 's' : ''}</td>
-                <td className="py-2 text-right tabular-nums">{fcfa(l.price)}</td>
-                <td className="py-2 text-right tabular-nums font-semibold">{fcfa(l.total)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <div className="mt-3 ml-auto w-2/3 space-y-1">
-          <div className="flex justify-between font-black text-[15px]"><span>Total</span><span className="tabular-nums">{fcfa(inv.total_xof)}</span></div>
-          {payments.map((p, i) => (
-            <div key={i} className="flex justify-between text-[12px] text-[#555]"><span>Payé le {shortDate(p.paid_at)} ({METHODS[p.method] ?? p.method})</span><span className="tabular-nums">− {fcfa(p.amount_xof)}</span></div>
-          ))}
-          <div className="flex justify-between font-bold border-t border-[#ddd] pt-1"><span>Reste à payer</span><span className="tabular-nums">{fcfa(balance)}</span></div>
-        </div>
-        {inv.notes && <p className="mt-3 text-[12px]">Note : {inv.notes}</p>}
-        {inv.status === 'annulee' && <p className="mt-3 text-center font-black text-[15px] text-[#b3261e]">FACTURE ANNULÉE</p>}
-        {company.invoice_footer && <p className="mt-4 text-center text-[11px] text-[#777]">{company.invoice_footer}</p>}
+      {/* L'essentiel, lisible d'un coup d'œil sur le téléphone */}
+      <div className="rounded-2xl bg-surface-subtle p-4 space-y-2">
+        <p className="flex justify-between gap-3 text-body"><b className="text-text-primary">{inv.clients.name}</b><span className="text-text-secondary whitespace-nowrap">{inv.number}</span></p>
+        {f.lignes.map((l, i) => <p key={i} className="flex justify-between gap-3 text-body"><span>{l.nom}<span className="block text-caption text-text-secondary">{l.qte} × {fcfa(l.pu)}</span></span><span className="tabular-nums whitespace-nowrap">{fcfa(l.total)}</span></p>)}
+        <p className="flex justify-between gap-3 border-t border-border-default pt-2 text-body font-bold"><span>Total</span><span className="tabular-nums whitespace-nowrap">{fcfa(f.total)}</span></p>
       </div>
+      {lack.length > 0 && <button onClick={() => openSettings('company')} className="w-full text-left rounded-2xl bg-status-warning-bg p-3 text-caption text-text-primary">
+        Il manque {lack.length > 1 ? lack.slice(0, -1).join(', ') + ' et ' + lack.at(-1) : lack[0]} sur vos factures. <b>Compléter une fois pour toutes</b></button>}
+
+      <Apercu e={e} f={f} modele={modele} onModele={setModele} />
+
+      <a href={`https://wa.me/${inv.clients.phone ? waNumber(inv.clients.phone) : ''}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer"
+        className="flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-status-success-bg px-3 text-caption font-semibold text-status-success">
+        <MessageCircle size={18} aria-hidden="true" /> Écrire à {inv.clients.name} sur WhatsApp</a>
 
       {/* Corriger une erreur : l'argent d'abord, la facture ensuite */}
       {!undo && canSeeFinance(profile.role) && payments.map((p) => (

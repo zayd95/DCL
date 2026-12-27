@@ -6,6 +6,7 @@ import { Screen, Sheet, Field, Input, Select, Button, ErrorNote, Badge, Avatar, 
 import type { SettingsPanel } from '../nav';
 import { cx } from '../cx';
 import { NotificationSettings } from './Notifications';
+import { Entreprise } from './Entreprise';
 import { RoomForm, RoomSheet, useRooms, type Room } from './Rooms';
 import { setFullView, useFullView } from '../prefs';
 
@@ -32,11 +33,6 @@ interface Member {
   id: string; full_name: string; role: Role; active: boolean; avatar_url: string | null; depot: string | null;
   email: string | null; last_sign_in_at: string | null; last_seen_at: string | null; created_at: string; provider: string | null;
 }
-const COMPANY_FIELDS: [string, string, string][] = [
-  ['company_name', 'Raison sociale', 'OURY DIALLO SARL'], ['company_address', 'Adresse', 'Almadies, Dakar'],
-  ['company_phone', 'Téléphone', '33 000 00 00'], ['company_ninea', 'NINEA', ''], ['company_rccm', 'RCCM', ''],
-  ['invoice_footer', 'Pied de facture', 'Merci pour votre confiance.'],
-];
 const ago = (d?: string | null) => {
   if (!d) return 'jamais';
   const m = Math.round((Date.now() - new Date(d).getTime()) / 60000);
@@ -223,14 +219,6 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
     setPanel(null); setDone('Profil mis à jour.'); onProfileChange();
   };
 
-  const saveCompany = async () => {
-    setBusy(true); setError(null);
-    try {
-      for (const [k] of COMPANY_FIELDS) await rpc('set_setting', { p_key: k, p_value: company[k] ?? '' });
-      setPanel(null); setDone('Informations de facturation enregistrées.');
-    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
-  };
-
   const pending = team.filter((t) => !t.active);
   const leads = team.filter((t) => t.active && (t.role === 'admin' || t.role === 'manager'));
   const mine = team.find((t) => t.id === profile.id);
@@ -244,7 +232,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
     { key: 'clients', icon: Clients, title: 'Clients', sub: `${clients.filter((c) => c.active).length} en activité`, show: finance },
     { key: 'team', icon: Access, title: 'Équipe et accès',
       sub: pending.length ? `${pending.length} compte${pending.length === 1 ? '' : 's'} à valider` : `${activeMembers} membre${activeMembers === 1 ? '' : 's'}`, show: true },
-    { key: 'company', icon: Office, title: 'Entreprise (factures)', sub: company.company_name || 'À compléter', show: admin },
+    { key: 'company', icon: Office, title: 'Entreprise et factures', sub: company.company_name ? (company.company_logo ? company.company_name : 'Ajouter le logo et les coordonnées') : 'À compléter', show: admin },
     { key: 'suivi', icon: Office, title: 'Sauvegarde et suivi', sub: 'Copie de vos données, erreurs, affichage', show: admin },
     { key: 'demo', icon: Preview, title: 'Démo en direct', sub: demoInstalled ? 'Installée · relancer ou supprimer' : 'Une journée type jouée en direct', show: admin && !!onStartDemo && (full || demoInstalled) },
   ];
@@ -490,13 +478,8 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
       </Sheet>
 
       {/* ── Entreprise ── */}
-      <Sheet open={panel === 'company'} title="Entreprise (factures)" onClose={() => setPanel(null)}>
-        <p className="text-caption text-text-secondary">Ces informations figurent en tête de chaque facture.</p>
-        {COMPANY_FIELDS.map(([k, label, ph]) => (
-          <Field key={k} label={label}><Input value={company[k] ?? ''} placeholder={ph} onChange={(e) => setCompany({ ...company, [k]: e.target.value })} /></Field>
-        ))}
-        <ErrorNote error={error} />
-        <Button className="w-full" disabled={busy} onClick={saveCompany}>Enregistrer</Button>
+      <Sheet open={panel === 'company'} title="Entreprise et factures" onClose={() => setPanel(null)}>
+        {panel === 'company' && <Entreprise onSaved={() => { setPanel(null); setDone('Factures à jour : logo, coordonnées et modèle.'); refresh(); }} />}
       </Sheet>
 
       <Sheet open={panel === 'notifications'} title="Notifications" onClose={() => setPanel(null)}>
