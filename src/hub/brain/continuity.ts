@@ -63,38 +63,3 @@ export function countCorrection(d: Draft, raw: string) {
   values[index] = n;
   return { ...d, values };
 }
-
-// A realtime tool call and its transcription can arrive in either order.
-// Use the person's final transcript rather than reconstructed tool arguments.
-export function spokenTurn() {
-  let item: string | undefined;
-  let finish: (value: string) => void = () => {};
-  let result = Promise.resolve('');
-  function start(id?: string) {
-    finish('');
-    item = id;
-    result = new Promise((resolve) => {
-      finish = resolve;
-    });
-  }
-  function bind(id?: string) {
-    item ??= id;
-  }
-  function complete(id: string, value: string) {
-    if (item === id) finish(value.trim());
-  }
-  async function read(ms = 1600) {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      return await Promise.race([
-        result,
-        new Promise<string>((resolve) => {
-          timer = setTimeout(() => resolve(''), ms);
-        }),
-      ]);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-  return { start, bind, complete, read, stop: () => finish('') };
-}

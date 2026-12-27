@@ -12,7 +12,8 @@ const mesure = (l: Pick<LigneVente, 'unite'>, n: number) => { const u = l.unite 
 const MODES: Record<string, string> = { especes: ' en espèces', wave: ' par Wave', orange_money: ' par Orange Money', virement: ' par virement', cheque: ' par chèque' };
 const date = (s: string) => new Date(`${s}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 /** Pourquoi la fiche ne peut pas encore être facturée. */
-export const manque = (v: Vente) => !v.client ? 'Choisis le client' : v.lignes.some((l) => !l.sku) ? 'Choisis le produit' : v.lignes.some((l) => !(l.qte > 0)) ? 'Indique la quantité' : '';
+export const manque = (v: Vente) => !v.client ? 'Choisis le client' : v.lignes.some((l) => !l.sku) ? 'Choisis le produit' : v.lignes.some((l) => !(l.qte > 0)) ? 'Indique la quantité'
+  : v.lignes.some((l) => l.prixChoix) ? 'Choisis le prix' : v.payeChoix ? 'Précise le paiement' : '';
 
 /** Une vente dans la conversation : client, lignes, total et crédit sur une seule fiche, un seul bouton, une seule facture. */
 export function FicheVente({ vente: v, profile, locked, onChange, onDone, onCancel }: {
@@ -66,7 +67,9 @@ export function FicheVente({ vente: v, profile, locked, onChange, onDone, onCanc
   const echeance = !q ? '' : v.delai ? new Date(Date.now() + v.delai * 86400000).toLocaleDateString('fr-CA', { timeZone: 'Africa/Dakar' }) : q.due_date;
   const aujourdhui = new Date().toLocaleDateString('fr-CA', { timeZone: 'Africa/Dakar' });
 
-  const ligne = (i: number, x: Partial<LigneVente> | null) => onChange({ ...v, lignes: x ? v.lignes.map((l, j) => (j === i ? { ...l, ...x } : l)) : v.lignes.filter((_, j) => j !== i) });
+  // Une valeur choisie efface le doute qu'elle règle
+  const ligne = (i: number, x: Partial<LigneVente> | null) => onChange({ ...v, lignes: x ? v.lignes.map((l, j) => (j === i ? { ...l, ...x, ...('qte' in x ? { quantites: undefined } : {}), ...('prix' in x ? { prixChoix: undefined } : {}) } : l)) : v.lignes.filter((_, j) => j !== i) });
+  const payer = (n: number) => { const { payeChoix: _c, paye: _p, ...r } = v; onChange(n ? { ...r, paye: n } : r); };
   const produit = (i: number, a: Article) => { const { dit: _d, choix: _c, prix: _p, ...l } = v.lignes[i]; setListe(null); onChange({ ...v, lignes: v.lignes.map((x, j) => (j === i ? { ...l, ...a, ...(v.lignes[i].sku ? {} : v.lignes[i].prix ? { prix: v.lignes[i].prix } : {}) } : x)) }); };
   const acheteur = (nom: string, nouveau = false) => { const { dit: _d, choix: _c, approche: _a, nouveau: _n, ...r } = v; setListe(null); onChange({ ...r, client: nom, ...(nouveau ? { nouveau: true } : {}) }); };
 
@@ -101,7 +104,7 @@ export function FicheVente({ vente: v, profile, locked, onChange, onDone, onCanc
       {v.client ? (
         <div className="acheteur">
           <span><small>{v.nouveau ? 'Nouveau client' : 'Facture pour'}</small><b>{v.client}</b>
-            {v.approche && v.dit && <small>Tu as écrit « {v.dit} »</small>}</span>
+            {v.approche && v.dit && <small>{v.voix ? 'J’ai entendu' : 'Tu as écrit'} « {v.dit} »</small>}</span>
           <button type="button" disabled={locked || busy} onClick={() => setListe('client')}>Changer</button>
         </div>
       ) : (
@@ -117,7 +120,7 @@ export function FicheVente({ vente: v, profile, locked, onChange, onDone, onCanc
         {etat.map(({ l, r }, i) => {
           const court = r && l.qte > Number(r.available);
           const alertes = (r?.warnings ?? []).filter((w) => !/^Stock insuffisant|^Prix à saisir/.test(w));
-          const edition = l.sku && (open === i || !(l.qte > 0) || (r && r.price == null));
+          const edition = l.sku && (open === i || (!(l.qte > 0) && !l.quantites?.length) || (r && r.price == null && !l.prixChoix));
           return (
             <li key={`${l.sku}-${i}`}>
               {!l.sku && !v.client ? <p className="ligne"><span><b>{l.dit ? `« ${l.dit} »` : 'Produit'}</b><small>{l.qte ? `${qty(l.qte)}, ` : ''}à préciser après le client</small></span></p>
@@ -133,11 +136,18 @@ export function FicheVente({ vente: v, profile, locked, onChange, onDone, onCanc
                   <span><b>{l.nom}</b><small>{l.qte > 0 ? mesure(l, l.qte) : 'Quantité ?'}{r?.price != null ? ` × ${fcfa(r.price)}` : ''} <ChevronDown size={14} aria-hidden="true" /></small></span>
                   <b className="montant">{r ? fcfa(r.line_total) : ''}</b>
                 </button>
+                {!(l.qte > 0) && !!l.quantites?.length && <div className="valeurs"><p>Quelle quantité ?</p>
+                  {l.quantites.map((n) => <button type="button" key={n} disabled={locked || busy} onClick={() => ligne(i, { qte: n })}>{qty(n)}</button>)}
+                  <button type="button" className="autre" disabled={locked || busy} onClick={() => setOpen(i)}>Autre</button></div>}
+                {l.qte > 0 && l.prixChoix && <div className="valeurs"><p>Quel prix ?</p>
+                  {l.prixChoix.map((n) => <button type="button" key={n} disabled={locked || busy} onClick={() => ligne(i, { prix: n })}>{fcfa(n)}</button>)}
+                  {r?.default_price != null && !l.prixChoix.includes(r.default_price) && <button type="button" disabled={locked || busy} onClick={() => ligne(i, { prix: undefined })}>Habituel, {fcfa(r.default_price)}</button>}
+                  <button type="button" className="autre" disabled={locked || busy} onClick={() => setOpen(i)}>Autre</button></div>}
                 {court && <p className="alerte" role="alert">{Number(r!.available) > 0 ? <>Il en reste {mesure(l, Number(r!.available))}. <button type="button" disabled={locked || busy} onClick={() => ligne(i, { qte: Number(r!.available) })}>Mettre {qty(Number(r!.available))}</button></> : 'Plus de stock.'}</p>}
                 {alertes.map((w) => <p key={w} className="alerte">{w}</p>)}
                 {edition && <div className="retouche">
                   <label>Quantité<Input inputMode="decimal" defaultValue={l.qte || ''} disabled={locked || busy} onBlur={(e) => { const n = num(e.target.value); if (n > 0 && n !== l.qte) ligne(i, { qte: n }); }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>
-                  <label>Prix unitaire<Input inputMode="numeric" defaultValue={l.prix ?? ''} placeholder={r?.default_price ? qty(r.default_price) : 'FCFA'} disabled={locked || busy} onBlur={(e) => { const n = Math.round(num(e.target.value)); if (n !== (l.prix ?? 0)) ligne(i, { prix: n || undefined }); }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>
+                  <label>Prix unitaire<Input inputMode="numeric" defaultValue={l.prix ?? ''} placeholder={r?.default_price ? qty(r.default_price) : 'FCFA'} disabled={locked || busy} onBlur={(e) => { const n = Math.round(num(e.target.value)); if (n !== (l.prix ?? 0) || (n > 0 && l.prixChoix)) ligne(i, { prix: n || undefined }); }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>
                   <button type="button" disabled={locked || busy} onClick={() => { setOpen(null); setListe(i); }}>Autre produit</button>
                   {v.lignes.length > 1 && <button type="button" className="retirer" disabled={locked || busy} onClick={() => { setOpen(null); ligne(i, null); }}>Retirer</button>}
                 </div>}
@@ -149,6 +159,11 @@ export function FicheVente({ vente: v, profile, locked, onChange, onDone, onCanc
 
       <div className="total"><span><b>Total</b>{v.client && echeance && !(total != null && paye >= total) && <small>{echeance <= aujourdhui ? 'À payer aujourd’hui' : `À payer avant le ${date(echeance)}`}{v.depot ? `, depuis ${v.depot}` : ''}</small>}</span><b>{total == null ? '…' : fcfa(total)}</b></div>
 
+      {v.payeChoix && !manque({ ...v, payeChoix: undefined }) && <div className="valeurs"><p>Combien a-t-il payé ?</p>
+        {v.payeChoix.map((n) => <button type="button" key={n} disabled={locked || busy} onClick={() => payer(n)}>{fcfa(n)}</button>)}
+        {total != null && <button type="button" disabled={locked || busy} onClick={() => payer(Math.round(total / 2))}>La moitié, {fcfa(Math.round(total / 2))}</button>}
+        <button type="button" disabled={locked || busy} onClick={() => payer(-1)}>Tout</button>
+        <button type="button" disabled={locked || busy} onClick={() => payer(0)}>Rien encore</button></div>}
       {paye > 0 && <div className="paye"><span>Payé maintenant{MODES[payMethod(v.mode) ?? 'especes']}<small>{trop ? 'Plus que le total' : total == null ? '' : paye < total ? `Reste ${fcfa(total - paye)}` : 'Rien ne reste à payer'}</small></span>
         <span className="montant">{fcfa(paye)}</span><button type="button" disabled={locked || busy} onClick={() => { const { paye: _p, mode: _m, ...r } = v; onChange(r); }}>Retirer</button></div>}
       {credit && <div className="credit" role="alert"><AlertTriangle size={18} aria-hidden="true" /><p>
