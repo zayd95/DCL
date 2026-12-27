@@ -46,12 +46,14 @@ const money = (t: Alert) => Number((t.body.match(/^([\d\s,.]+) FCFA en retard/)?
 const short: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^Commander : (.+)$/, (m) => m[1]], [/^Rupture : (.+)$/, (m) => m[1]], [/^Lot expiré à retirer : (.+)$/, (m) => m[1]],
   [/^Nouveau compte à valider : (.+)$/, (m) => m[1]], [/^Limite de crédit dépassée : (.+)$/, (m) => m[1]],
+  [/^Dérogation sur une vente : (.+)$/, (m) => m[1]], [/^Perte déclarée : (.+)$/, (m) => m[1]],
   [/^Chambre presque pleine : (.+?) \(.+\)$/, (m) => m[1]], [/^Promesse non tenue : (.+)$/, (m) => m[1]],
 ];
 const DETAIL: Record<string, (t: Alert) => string> = {
   reappro: (t) => 'À commander · ' + (t.body.match(/soit (\d+ j) de ventes/)?.[1] ?? t.body.match(/^Stock ([^,]+?)(?: pour|,)/)?.[1] ?? 'stock bas') + (/soit/.test(t.body) ? ' de stock' : ' en stock'),
   rupture: () => 'Plus de stock',
   equipe: () => 'Demande un accès',
+  anomalie: (t) => /^Dérogation/.test(t.title) ? 'Vente passée malgré un blocage' : 'Perte déclarée · ' + (t.body.match(/soit ([\d\s]+FCFA)/)?.[1] ?? t.body),
   credit: () => 'Crédit dépassé, ventes bloquées',
   chambre: (t) => 'Presque pleine · ' + (t.body.match(/Remplissage ([\d,]+ %)/)?.[1] ?? ''),
 };

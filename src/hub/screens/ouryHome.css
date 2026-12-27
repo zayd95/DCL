@@ -207,6 +207,11 @@
   margin-top: 2px;
   color: var(--color-text-secondary);
 }
+.oury-start .today-what span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
 .oury-start .today-what span.urgent {
   color: var(--color-status-danger);
   font-weight: 600;
