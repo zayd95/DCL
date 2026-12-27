@@ -54,6 +54,15 @@ export const AUTRES = [
   ['Moussa yobbii teemedere wuluure.', { opOuChoix: true }],
   ['Jette, enfin, cinq cartons foie sont abîmés, enlève.', { opOuChoix: true }],
 ];
+/** Troisième lot : produits absents du catalogue ou mal nommés, à voix haute. */
+export const PRODUITS = [
+  ['Jaayal Bayal fukk karton crevettes ak juróom queue de bœuf.', { absents: 2 }],
+  ['Vends vingt cartons de crevettes à Moussa.', { absents: 1 }],
+  ['Pour Lagon, dix foie et cinq agneau.', { absents: 1 }],
+  ['Facture six ailes de poulet boucherie Ndiaye.', { absents: 1 }],
+  ['Give Moussa ten chicken and four liver.', vente('Moussa', [['Cuisse', 10], ['Foie', 4]])],
+  ['Yeeyan Bayal sappo carton gertogal.', vente('Bayal', [['Cuisse', 10]])],
+];
 const juger = (a, r) => {
   if (a.lignes) {
     const v = r.ventes?.at(-1); if (!v || r.ventes.length !== 1) return 'pas une vente unique';
@@ -66,6 +75,7 @@ const juger = (a, r) => {
     }
     if (a.paye && v.paye !== a.paye) return 'paye ' + v.paye; if (a.payeChoix && !v.payeChoix) return 'moitié perdue'; return '';
   }
+  if (a.absents) { const n = r.ventes?.at(-1)?.lignes.filter((l) => !l.sku).length; return n === a.absents || (!r.ventes && !r.action) ? '' : `remplacé : ${r.voix ?? ''}`; }
   if (a.t) return r.ventes || r.action ? 'écriture non voulue' : a.t.test(r.said) ? '' : 'réponse';
   if (a.op) return r.action && Object.values(a.a).every((x) => r.action.includes(String(x).replace(/\B(?=(\d{3})+$)/g, ' ')) || r.action.replace(/\s/g, '').includes(String(x))) ? '' : 'opération';
   if (a.pasOp) return r.action || r.ventes ? 'écriture non voulue' : '';
@@ -74,7 +84,7 @@ const juger = (a, r) => {
 };
 export async function run() {
   const root = document.getElementById('root'); root.innerHTML = '<pre id="out" aria-label="resultat" style="white-space:pre-wrap;font:12px monospace"></pre>'; const out = document.getElementById('out');
-  const q = new URLSearchParams(location.search); const LOT = q.get('lot') === '2' ? AUTRES : DITS; if (q.get('m')) models.splice(0, 9, ...q.get('m').split(','));
+  const q = new URLSearchParams(location.search); const LOT = q.get('lot') === '3' ? PRODUITS : q.get('lot') === '2' ? AUTRES : DITS; if (q.get('m')) models.splice(0, 9, ...q.get('m').split(','));
   const n = q.get('n')?.split(',').map((x) => Number(x) - 1) ?? LOT.map((_, i) => i); const voix = q.get('sans') !== '1'; const res = []; let at = 0;
   const travail = async () => { while (at < n.length) {
     const i = n[at++], [dit, attendu] = LOT[i]; const turns = []; let ouverte, r, uses = []; const t0 = performance.now();

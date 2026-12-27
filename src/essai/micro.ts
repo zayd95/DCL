@@ -33,7 +33,10 @@ export function brancher() {
   window.WebSocket = new Proxy(WS, { construct: (C, a) => (String(a[0]).includes('/api/oury') ? new Tunnel(a[0]) : String(a[0]).includes('essai.invalid') ? new C('wss://essai.invalid') : new C(...a)) });
   const prets = new Map();
   let ctx, sortie;
-  const micro = () => { ctx ??= new AudioContext({ sampleRate: 24000 }); void ctx.resume(); if (!sortie) { sortie = ctx.createMediaStreamDestination(); const g = ctx.createGain(); g.gain.value = 0.0005; const o = ctx.createOscillator(); o.connect(g).connect(sortie); o.start(); } return sortie.stream.clone(); };
+  const micro = () => { ctx ??= new AudioContext({ sampleRate: 24000 }); void ctx.resume(); if (!sortie) { sortie = ctx.createMediaStreamDestination(); const g = ctx.createGain(); g.gain.value = 0.0005; const o = ctx.createOscillator(); o.connect(g).connect(sortie); o.start();
+    // &bruit=0.02 : souffle grave de chambre froide et coups, derrière la voix
+    const niveau = Number(new URLSearchParams(location.search).get('bruit')) || 0;
+    if (niveau) { const b = ctx.createBuffer(1, 24000 * 6, 24000), f = b.getChannelData(0); let l = 0; for (let i = 0; i < f.length; i++) { l = l * 0.97 + (Math.random() * 2 - 1) * 0.25; f[i] = l + (i % 40000 < 900 ? (Math.random() * 2 - 1) * 1.5 * (1 - (i % 40000) / 900) : 0); } const n = ctx.createBufferSource(); n.buffer = b; n.loop = true; const v = ctx.createGain(); v.gain.value = niveau; n.connect(v).connect(sortie); n.start(); } } return sortie.stream.clone(); };
   Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => micro(), enumerateDevices: async () => [], addEventListener() {}, removeEventListener() {} } });
   const jouer = (b64) => new Promise((ok) => { const raw = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), pcm = new Int16Array(raw.buffer, 0, raw.length >> 1), buf = ctx.createBuffer(1, pcm.length, 24000), f = buf.getChannelData(0); for (let i = 0; i < pcm.length; i++) f[i] = pcm[i] / 32768; const s = ctx.createBufferSource(); s.buffer = buf; s.connect(sortie); s.onended = ok; s.start(); });
   // « … » suivi d'un nombre entre crochets : silence en ms, ex. « facture dix foie et [2500] quarante poulets »
