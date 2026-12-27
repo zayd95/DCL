@@ -1,0 +1,15 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><title>Essai</title><style>body{font:16px system-ui;padding:24px}iframe{border:0;width:390px;height:844px;position:fixed;inset:0}</style>
+<label>Paquet d’essai <input id="f" type="file"></label><p id="s">Choisir un paquet.</p>
+<script>
+const say=(t)=>{document.getElementById('s').textContent=t};
+const T={js:'text/javascript',css:'text/css',html:'text/html; charset=utf-8',wasm:'application/wasm',json:'application/json',mjs:'text/javascript'};
+document.getElementById('f').onchange=async(e)=>{try{
+  say('Lecture…');const b=new Uint8Array(await new Response(e.target.files[0].stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  const n=new DataView(b.buffer).getUint32(0,true),head=JSON.parse(new TextDecoder().decode(b.subarray(4,4+n)));let at=4+n;
+  await caches.delete('abo');const c=await caches.open('abo');
+  for(const [f,len] of head){await c.put('/abo/'+f,new Response(b.slice(at,at+len),{headers:{'content-type':T[f.split('.').pop()]||'application/octet-stream'}}));at+=len;}
+  await navigator.serviceWorker.register('/sw-abo.js',{scope:'/abo/'});
+  for(let i=0;i<50;i++){const r=await navigator.serviceWorker.getRegistration('/abo/');if(r&&r.active)break;await new Promise(r=>setTimeout(r,100));}
+  say(head.length+' fichiers prêts.');
+}catch(x){say('Erreur : '+x.message)}};
+</script></html>
