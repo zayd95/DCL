@@ -17,7 +17,7 @@ export function brancher() {
       if (o.type !== 'input-audio-append') noter('> ' + o.type);
       this.file.push(d); this.minuteur ??= setInterval(() => this.vider(), 120);
     }
-    vider() { if (!this.pret || !this.file.length) return; const envois = this.file.splice(0); this.rangs = this.rangs.then(async () => { for (let i = 0; i < 6; i++) { const r = await this.poste({ envois }).catch(() => null); if (r?.ok) return; noter('renvoi ' + r?.status); await new Promise((x) => setTimeout(x, 60)); } }); }
+    async vider() { if (!this.pret || this.occupe || !this.file.length) return; this.occupe = true; const envois = this.file.splice(0); for (let i = 0; i < 6; i++) { const r = await this.poste({ envois }).catch(() => null); if (r?.ok) break; noter('renvoi ' + r?.status); await new Promise((x) => setTimeout(x, 60)); } this.occupe = false; }
     async lire(config) {
       try {
         const r = await this.poste({ config }); const l = r.body.pipeThrough(new TextDecoderStream()).getReader(); let b = '';
