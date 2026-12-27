@@ -10,6 +10,7 @@ const legacy = import.meta.env.VITE_LEGACY_FIREBASE === 'true';
 const Root = legacy ? lazy(() => import('./App')) : lazy(() => import('./hub/HubApp'));
 
 void import('./essai/boot').then(async (b) => {
+  if (new URLSearchParams(location.search).has('voix')) return (await import('./essai/voix')).run();
   await b.ready();
   if (new URLSearchParams(location.search).has('phrases')) return (await import('./essai/phrases')).run();
   createRoot(document.getElementById('root')!).render(<Suspense fallback={null}><Root /></Suspense>);
