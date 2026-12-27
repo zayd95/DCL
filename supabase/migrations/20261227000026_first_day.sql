@@ -808,3 +808,9 @@ begin
   delete from storage_units where depot_id');
   end if;
 end $$;
+
+-- Produit choisi, quantité pas encore tapée : l'aperçu répond « Quantité à saisir », au lieu d'une erreur affichée comme une panne de réseau
+do $$ declare v text := pg_get_functiondef('public.sale_quote_internal(text,jsonb,text)'::regprocedure); begin
+  if position('w || ''Quantité à saisir'';' in v) = 0 then raise exception 'sale_quote : version inattendue'; end if;
+  execute replace(v, 'w || ''Quantité à saisir'';', 'array_append(w, ''Quantité à saisir'');');
+end $$;

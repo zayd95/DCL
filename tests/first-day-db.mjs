@@ -27,6 +27,7 @@ assert.equal((await W(t=>q(t,'select credit_limit_xof from v_clients')))[0].cred
 await fails(W(t=>q(t,'select * from sale_quote_internal(null,null)')),/permission|function/);
 // ventes
 const sale=(c,l,f=false)=>[`select create_sale($1,$2::jsonb,null,null,$3)`,[c,JSON.stringify(l),f]];
+for(const as of [O,W]){const z=await as(t=>one(t,`select sale_quote(null,'[{"product":"BUF-20","qty":0}]')`));if(z.ok||!z.lines[0].warnings.includes('Quantité à saisir'))throw new Error(JSON.stringify(z));}
 log('devis magasinier',await W(t=>one(t,`select sale_quote('Moussa Traders','[{"product":"BUF-20","qty":10,"price":20000}]')`)));
 await fails(W(t=>q(t,...sale('Moussa Traders',[{product:'BUF-20',qty:10,price:20000}]))),/validé par la direction$/);
 await fails(W(t=>q(t,...sale('Mor Ndiaye',[{product:'BUF-20',qty:100}]))),/crédit de ce client/);
