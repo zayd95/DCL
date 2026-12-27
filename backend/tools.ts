@@ -209,7 +209,8 @@ export async function runReadTool(db: SupabaseClient, name: string, a: Args): Pr
     case "stock_produits": {
       let q = db.from("v_stock_products").select("*").order("value_xof", { ascending: false });
       if (a.recherche) q = q.or(`product_name.ilike.${orLike(a.recherche)},sku.ilike.${orLike(a.recherche)}`);
-      return unwrap(await q.limit(50));
+      const rows = unwrap(await q.limit(50)) as Args[];
+      return rows.map((r) => ({ ...r, ...(Number(r.quantity) > 0 && Number(r.value_xof) > 0 ? { prix_de_revient_unitaire_frais_compris_xof: Math.round(Number(r.value_xof) / Number(r.quantity)) } : {}) }));
     }
     case "stock_lots": {
       let q = db.from("v_stock_lots").select(
@@ -288,24 +289,34 @@ export async function runReadTool(db: SupabaseClient, name: string, a: Args): Pr
 
 // ─── Écritures : résumé humain + appel RPC ───────────────────────────────────
 
-export function summarizeWrite(name: string, a: Args): string {
+type Label = (sku: unknown) => { name: string; unit?: string } | undefined;
+/** Ce que la personne lit avant de confirmer : des noms et des quantités, jamais un code. */
+export function summarizeWrite(name: string, raw: Args, label: Label = () => undefined): string {
+  const item = label(raw.produit);
+  const a: Args = item ? { ...raw, produit: item.name } : raw;
+  const units = (n: number) => {
+    const u = item?.unit === "piece" ? "pièce" : item?.unit;
+    return u ? `${qty(n)} ${u}${Number(n) >= 2 && u !== "kg" ? "s" : ""} de` : `${qty(n)} ×`;
+  };
+  const how: Record<string, string> = { especes: "en espèces", wave: "par Wave", orange_money: "par Orange Money", virement: "par virement", cheque: "par chèque" };
+  const paid = a.mode ? ` ${how[payMethod(a.mode)] ?? `(${a.mode})`}` : "";
   switch (name) {
     case "sortie_vente":
-      return `Sortie FEFO de ${qty(a.quantite)} × ${a.produit} pour ${a.client}` +
-        (a.prix_unitaire_fcfa ? ` à ${fcfa(a.prix_unitaire_fcfa)}/unité (total ${fcfa(a.quantite * a.prix_unitaire_fcfa)})` : " au prix par défaut") +
-        (a.depot ? ` depuis ${a.depot}` : "") + ", avec facture" + (a.forcer_credit ? " — dérogation manager" : "");
+      return `Vendre ${units(a.quantite)} ${a.produit} à ${a.client}` +
+        (a.prix_unitaire_fcfa ? `, ${fcfa(a.prix_unitaire_fcfa)} l’unité, total ${fcfa(a.quantite * a.prix_unitaire_fcfa)}` : " au prix habituel") +
+        (a.depot ? ` depuis ${a.depot}` : "") + ", avec facture" + (a.forcer_credit ? ", malgré la limite de crédit" : "");
     case "encaissement_client":
-      return `Encaissement de ${fcfa(a.montant_fcfa)} de ${a.client}${a.mode ? ` (${a.mode})` : ""}, imputé sur ses plus anciennes factures`;
+      return `Encaisser ${fcfa(a.montant_fcfa)} de ${a.client}${paid}, sur ses plus anciennes factures`;
     case "encaissement_facture":
-      return `Encaissement de ${fcfa(a.montant_fcfa)} sur la facture ${a.numero_facture}`;
+      return `Encaisser ${fcfa(a.montant_fcfa)}${paid} sur la facture ${a.numero_facture}`;
     case "reception_lot":
-      return `Réception de ${qty(a.quantite)} × ${a.produit}, lot ${a.numero_lot}` +
+      return `Réception de ${units(a.quantite)} ${a.produit}, lot ${a.numero_lot}` +
         (a.date_expiration ? `, expire le ${a.date_expiration}` : "") + (a.depot ? ` à ${a.depot}` : "") +
         (a.chambre ? `, chambre ${a.chambre}` : "") + (a.client_proprietaire ? ` (marchandise de ${a.client_proprietaire})` : "");
     case "transfert":
-      return `Transfert de ${qty(a.quantite)} × ${a.produit} de ${a.depot_depart} vers ${a.depot_arrivee}${a.chambre_arrivee ? `, chambre ${a.chambre_arrivee}` : ""}`;
+      return `Transfert de ${units(a.quantite)} ${a.produit} de ${a.depot_depart} vers ${a.depot_arrivee}${a.chambre_arrivee ? `, chambre ${a.chambre_arrivee}` : ""}`;
     case "inventaire":
-      return `${a.perte ? "Perte déclarée" : "Correction d'inventaire"} : ${a.produit} lot ${a.numero_lot} → ${qty(a.quantite_comptee)} (motif : ${a.motif})`;
+      return `${a.perte ? "Perte déclarée" : "Correction d'inventaire"} : ${a.produit} lot ${a.numero_lot}, ${qty(a.quantite_comptee)} comptés (motif : ${a.motif})`;
     case "creer_client":
       return `Création du client ${a.nom}` + (a.limite_credit_fcfa ? `, limite de crédit ${fcfa(a.limite_credit_fcfa)}` : "") +
         (a.delai_paiement_jours ? `, paiement à ${a.delai_paiement_jours} j` : "");
