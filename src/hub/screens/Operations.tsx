@@ -11,6 +11,8 @@ import { ContainerForm } from './ContainerForm';
 import { CashClose } from './CashClose';
 import { useFullView } from '../prefs';
 import type { PendingOp, OpForm } from '../nav';
+import { CarteFacture } from '../facture/CarteFacture';
+import { numeros } from '../facture/charger';
 import { Screen, Sheet, Field, Input, Select, Button, ErrorNote, fcfa, qty, useDocPicker } from '../ui';
 
 interface Product { id: string; sku: string; name: string; unit_type: string; default_price_xof: number | null }
@@ -297,6 +299,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
       subtitle={new Date(Date.now() - dayOffset * 86400000).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Africa/Dakar' })}>
       {!form && <ErrorNote error={error}/>}
       {done && <p className="rounded-2xl bg-surface-card text-text-primary text-caption px-4 py-3" onClick={() => setDone(null)}><span className="text-status-success font-semibold">Fait · </span>{done}</p>}
+      {done && numeros(done).map((n) => <CarteFacture key={n} numero={n} profile={profile} />)}
 
       <div className="hub-segments">
         {[0, 1].map((o) => (
@@ -386,7 +389,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
         {form === 'vente' && (
           <InvoiceForm key={v.ouryWork} profile={profile} initialClient={v.client}
             initial={v.ouryWork?v:undefined} currentDraft={currentDraft}
-            onDone={(r) => { finishDraft(); setForm(null); setDone(`Facture ${r.invoice_number} créée : ${fcfa(r.total_xof)}. Retrouvez-la dans Créances › Factures.`); loadDay(); }} />
+            onDone={(r) => { finishDraft(); setForm(null); setDone(`Facture ${r.invoice_number} créée : ${fcfa(r.total_xof)}.`); loadDay(); }} />
         )}
 
         {form === 'reception' && <>

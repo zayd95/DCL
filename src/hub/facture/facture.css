@@ -1,0 +1,35 @@
+.facture-print { display: none; }
+@media print {
+  body:has(> .facture-print) > *:not(.facture-print) { display: none !important; }
+  body:has(> .facture-print), html:has(.facture-print) { height: auto !important; overflow: visible !important; background: #fff !important; margin: 0 !important; }
+  .facture-print { display: block; }
+  .facture-print, .facture-print * { visibility: visible !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .facture-print svg { width: 100%; height: auto; break-after: page; }
+  .facture-print svg:last-child { break-after: auto; }
+  .facture-print svg.ticket { width: 80mm; }
+}
+.facture-grand { position: fixed; inset: 0; z-index: 900; background: #41464f; }
+.facture-defile { position: absolute; inset: 0; overflow: auto; padding: calc(env(safe-area-inset-top) + 64px) 12px 32px; -webkit-overflow-scrolling: touch; }
+.facture-defile svg { width: max(100%, 720px); max-width: 960px; height: auto; margin: 0 auto 12px; }
+.facture-defile svg.ticket { width: 100%; max-width: 380px; }
+.facture-fermer { position: absolute; z-index: 1; top: calc(env(safe-area-inset-top) + 10px); right: 12px; min-height: 44px; padding: 0 18px; border-radius: 999px; background: #fff; color: #15294d; font-weight: 600; box-shadow: 0 2px 10px rgb(0 0 0 / .3); }
+
+.carte-facture { margin-top: 10px; border-radius: 16px; background: var(--color-surface-subtle); padding: 6px; min-width: min(260px, 70vw); }
+.carte-facture .voir { width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px; text-align: left; min-height: 48px; }
+.carte-facture .voir > span { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.carte-facture .voir b { font-size: 14px; white-space: nowrap; }
+.carte-facture .voir small { font-size: 12px; color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.carte-facture .voir > .montant { flex: none; align-items: flex-end; }
+.carte-facture .voir > svg { flex: none; color: var(--color-text-muted); }
+.carte-facture .gestes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.carte-facture .gestes button { min-height: 44px; border-radius: 12px; background: var(--color-surface-card); color: var(--color-brand); font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.carte-facture .gestes button:first-child { background: var(--color-brand); color: #fff; }
+
+.modeles-grille { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.modeles-grille button { border-radius: 14px; background: var(--color-surface-subtle); padding: 8px; text-align: left; border: 2px solid transparent; }
+.modeles-grille button[aria-pressed='true'] { border-color: var(--color-brand); }
+.modeles-grille .vue { height: 190px; overflow: hidden; border-radius: 8px; background: #fff; display: flex; justify-content: center; }
+.modeles-grille .vue svg { width: 100%; height: auto; align-self: flex-start; }
+.modeles-grille .vue svg.ticket { width: 62%; }
+.modeles-grille b { display: block; font-size: 14px; margin-top: 8px; }
+.modeles-grille small { font-size: 12px; color: var(--color-text-secondary); }

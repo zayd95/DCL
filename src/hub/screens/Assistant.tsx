@@ -32,6 +32,8 @@ import { understand, guidance, explainError, localRead, refersToFile, bilingual 
 import React, { useEffect, useRef, useState } from 'react';
 import { Sheet, Mic, ArrowUp, Check, X, Paperclip, Copy, Volume2, RotateCcw, Square } from 'lucide-react';
 import { Document } from '../icons';
+import { CarteFacture } from '../facture/CarteFacture';
+import { numeros } from '../facture/charger';
 import { supabase, rpc, type Profile, canSeeFinance } from '../supabase';
 import { prepareFile, MAX_TOTAL, type Attachment } from '../attach';
 import { useDocPicker } from '../ui';
@@ -705,6 +707,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
                     </div>}
                   </section>;
                 })()}
+                {!trial && m.role === 'model' && !m.action && numeros(m.text).slice(0, 3).map((n) => <CarteFacture key={n} numero={n} profile={profile} />)}
                 {m.billing?.bill && trial && <InvoiceDownload bill={m.billing.bill} label={trial.label(m.billing.bill.product)} />}
                 {m.action && !m.action.state && (
                   <div className="flex gap-2 mt-3">
