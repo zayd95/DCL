@@ -18,8 +18,8 @@ export function CarteFacture({ numero, profile }: { numero: string; profile: Pro
   // Encaisser ou compléter les réglages : la facture se ferme, l'écran voulu s'ouvre
   const nav = useNav();
   const leave = useMemo(() => ({ ...nav, openOp: (...a: Parameters<typeof nav.openOp>) => { setOpen(false); nav.openOp(...a); }, openSettings: (...a: Parameters<typeof nav.openSettings>) => { setOpen(false); nav.openSettings(...a); } }), [nav]);
-  useEffect(() => { let on = true; Promise.all([charger({ number: numero }), entreprise()]).then(([c, e]) => { if (on) setD(c && { c, e }); }).catch(() => undefined); return () => { on = false; }; }, [numero, version]);
-  if (!d) return null;
+  useEffect(() => { let on = true; Promise.all([charger({ number: numero }), entreprise()]).then(([c, e]) => { if (on) setD(c && { c, e }); }).catch((x) => { if (on) setError(`Facture ${numero} : ${(x as Error).message}`); }); return () => { on = false; }; }, [numero, version]);
+  if (!d) return error ? <ErrorNote error={error} /> : null;
   const { c, e } = d, reste = c.inv.status === 'annulee' ? 0 : c.facture.total - c.facture.paye;
   return (
     <div className="carte-facture">
