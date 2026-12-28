@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight } from 'lucide-react';
 import { rpc, type Profile } from '../supabase';
-import { ErrorNote, Sheet, fcfa } from '../ui';
+import { ErrorNote, Sheet, fcfa, qty } from '../ui';
 import { useSocietes } from '../facture/societes';
 import '../facture/facture.css';
 
@@ -10,12 +10,18 @@ type Chiffres = { stock_xof: number; sales_xof: number; due_xof: number; overdue
 export type VueGroupe = { month: string; companies: (Chiffres & { code: string; name: string; ready: boolean; cash_day: string | null })[]; total: Chiffres; between: { from: string; to: string; balance_xof: number; invoices: number }[] };
 const LIGNES: [keyof Chiffres, string][] = [['stock_xof', 'Stock'], ['sales_xof', 'Ventes du mois'], ['due_xof', 'Créances'], ['cash_xof', 'Caisse']];
 
-/** Les sociétés côte à côte, puis le total : ce qu'elles se vendent et se doivent n'y compte pas. */
+const millions = (n: number) => { const a = Math.abs(n); return a >= 1e6 ? `${(n / 1e6).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: a >= 1e8 ? 0 : 1 })} M` : a >= 1e3 ? `${Math.round(n / 1e3)} k` : qty(n); };
+
+/** Le total exact d'abord, puis les sociétés côte à côte : ce qu'elles se vendent et se doivent ne compte pas dans le total. */
 export function Groupe({ vue }: { vue: VueGroupe }) {
-  const T = ({ c }: { c: Chiffres }) => <dl>{LIGNES.map(([k, titre]) => <div key={k}><dt>{titre}</dt><dd>{fcfa(c[k])}{k === 'due_xof' && c.overdue_xof > 0 && <small>{fcfa(c.overdue_xof)} en retard</small>}</dd></div>)}</dl>;
   return <div className="vue-groupe">
-    <section className="ensemble"><h3>Groupe</h3><T c={vue.total} />{vue.between.length > 0 && <p>Sans les ventes entre tes sociétés.</p>}</section>
-    {vue.companies.map((c) => <section key={c.code}><h3>{c.code}<small>{c.name}</small></h3><T c={c} /></section>)}
+    <section className="ensemble"><h3>Toutes tes sociétés</h3>
+      <dl>{LIGNES.map(([k, titre]) => <div key={k}><dt>{titre}</dt><dd>{fcfa(vue.total[k])}{k === 'due_xof' && vue.total.overdue_xof > 0 && <small>{fcfa(vue.total.overdue_xof)} en retard</small>}</dd></div>)}</dl>
+      {vue.between.length > 0 && <p>Sans ce que tes sociétés se vendent entre elles.</p>}</section>
+    <section className="defile"><table><caption>En FCFA : M pour million, k pour mille</caption>
+      <thead><tr><td />{vue.companies.map((c) => <th key={c.code} scope="col">{c.code}</th>)}</tr></thead>
+      <tbody>{LIGNES.map(([k, titre]) => <tr key={k}><th scope="row">{titre === 'Ventes du mois' ? 'Ventes' : titre}</th>{vue.companies.map((c) => <td key={c.code}>{millions(c[k])}</td>)}</tr>)}
+        {vue.total.overdue_xof > 0 && <tr><th scope="row">En retard</th>{vue.companies.map((c) => <td key={c.code}>{millions(c.overdue_xof)}</td>)}</tr>}</tbody></table></section>
     {vue.between.length > 0 && <section><h3>Entre tes sociétés</h3>{vue.between.map((b) => <p key={b.from + b.to} className="entre"><span>{b.from} doit à {b.to}</span><b>{fcfa(b.balance_xof)}</b></p>)}</section>}
   </div>;
 }

@@ -115,6 +115,9 @@ assert.match((await O(`select bill_storage((current_date + interval '1 month')::
 
 // ─── Le moteur relance au nom de la bonne société, une alerte par société ───
 await db.exec(`update invoices set due_date=current_date-3, issue_date=current_date-9 where client_id=(select id from clients where name='Moussa Traders')`); await V('select engine_scan()');
+// Le contreplaqué n'a pas de date limite : ni alerte, ni « à saisir » dans le stock
+assert.equal((await db.query(`select count(*)::int n from tasks t join lots l on t.dedupe_key='dlc:'||l.id join products p on p.id=l.product_id where p.sku='CTP'`)).rows[0].n, 0);
+assert.deepEqual((await db.query(`select distinct fefo_status from v_stock_lots where sku='CTP'`)).rows.map((x) => x.fefo_status), ['OK']);
 const rel = (await db.query(`select c.code,t.link,t.body from tasks t join companies c on c.id=t.company_id where title='Relancer Moussa Traders' and status='ouverte' order by 1`)).rows; assert.deepEqual(rel.map((x) => x.code), ['BOXUS', 'ODS']); assert.match(rel[0].link, /Essai%20Boxus%20SARL/); assert.match(rel[1].body, /1 800 000/); await V('select engine_scan()'); assert.equal(await V(`select count(*)::int from tasks where title='Relancer Moussa Traders'`), 2); await V('select generate_alerts()');
 
 // ─── OURY : la vraie fonction du serveur ───

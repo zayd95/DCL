@@ -200,7 +200,7 @@ export const writeTools = [
     description: "Ajoute un produit au catalogue (avant de réceptionner un produit qui n'existe pas encore). Manager uniquement.",
     parameters: obj({
       sku: { ...S, description: "Code court en majuscules, ex. BUF-HQ-20" }, nom: S,
-      categorie: { ...S, description: "viande | abats | volaille | poisson | fromage | autre" },
+      categorie: { ...S, description: "viande | abats | volaille | poisson | fromage | bois | matériel | autre. Bois et matériel n’ont pas de date limite." },
       unite: { ...S, description: "carton | kg | tonne | piece | sac | litre" },
       poids_unitaire_kg: N, prix_defaut_fcfa: I, delai_reappro_jours: I,
     }, ["sku", "nom", "unite"]),

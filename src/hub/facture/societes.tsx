@@ -83,7 +83,7 @@ export function QuiFacture({ parts, vers, profile }: { parts?: PartDe[]; vers?: 
   const incomplet = parts.find((p) => !p.ready);
   return <div className="qui-facture">
     <p>{parts.length > 1 ? `${parts.length} factures, une par société` : 'Facturé par'}</p>
-    {parts.map((p) => <div key={p.code}><span><b>{p.code}</b><small>{p.name}</small></span>{parts.length > 1 && <b className="montant">{fcfa(p.total)}</b>}</div>)}
+    {parts.map((p) => <div key={p.code}><span><b>{p.code}</b>{parts.length === 1 && <small>{p.name}</small>}</span>{parts.length > 1 && <b className="montant">{fcfa(p.total)}</b>}</div>)}
     {vers && <p className="passage">La marchandise passera dans le stock de {vers}, qui devra ce montant.</p>}
     {incomplet && <p className="alerte">Le profil de {incomplet.code} est à compléter avant de facturer.{profile.role === 'admin' && <> <button type="button" onClick={() => openSettings('company')}>Compléter</button></>}</p>}
   </div>;

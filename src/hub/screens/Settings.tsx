@@ -8,7 +8,7 @@ import { cx } from '../cx';
 import { NotificationSettings } from './Notifications';
 import { Entreprise } from './Entreprise';
 import { CocherSocietes, useSocietes } from '../facture/societes';
-import { RoomForm, RoomSheet, useRooms, type Room } from './Rooms';
+import { CATEGORIES, RoomForm, RoomSheet, useRooms, type Room } from './Rooms';
 import { setFullView, useFullView } from '../prefs';
 
 type Panel = SettingsPanel | 'company' | null;
@@ -378,7 +378,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
       <Sheet open={edit?.kind === 'product'} title={edit?.id ? 'Modifier le produit' : 'Nouveau produit'} onClose={() => setEdit(null)}>
         <div className="grid grid-cols-2 gap-3">
           <Field label="SKU"><Input value={v.sku ?? ''} onChange={set('sku')} placeholder="BOE-FOI-20" /></Field>
-          <Field label="Catégorie"><Select options={['viande', 'abats', 'volaille', 'poisson', 'fromage', 'autre'].map((x) => ({ value: x, label: x }))}
+          <Field label="Catégorie"><Select options={CATEGORIES.map((x) => ({ value: x, label: x }))}
             value={v.category ?? 'viande'} onChange={set('category')} /></Field>
         </div>
         <Field label="Nom"><Input value={v.name ?? ''} onChange={set('name')} placeholder="Foie de bœuf 20 kg" /></Field>
