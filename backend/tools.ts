@@ -75,6 +75,7 @@ export const readTools = [
       client: { ...S, description: "Nom du client (optionnel)" },
       numero: { ...S, description: "Numéro exact, ex. FAC-2026-00012 (optionnel)" },
       statut: { ...S, description: "emise (non payée) | partielle | payee | annulee (optionnel)" },
+      societe: { ...S, description: "Nom court de la société qui a facturé, si la personne la nomme (optionnel)" },
       date_debut: { ...S, description: "AAAA-MM-JJ (optionnel)" },
       date_fin: { ...S, description: "AAAA-MM-JJ (optionnel)" },
     }),
@@ -122,6 +123,7 @@ export const writeTools = [
       paye_fcfa: { ...I, description: "Montant déjà reçu pour cette vente, si la personne le dit. Payé comptant sans montant : -1" },
       mode_paiement: { ...S, description: "especes | wave | orange_money | virement | cheque, si la personne le dit" },
       note: { ...S, description: "Consigne de livraison, seulement si elle est dite" },
+      societe: { ...S, description: "La société qui FACTURE (« au nom de BOXUS »), seulement si la personne la nomme. Ce n’est jamais le client." },
     }, ["lignes"]),
   },
   {
@@ -181,7 +183,7 @@ export const writeTools = [
       client: S, chambre: { ...S, description: "Code ou nom de la chambre" }, entrepot: S,
       facturation: { ...S, description: "mensuel | forfait" }, prix_fcfa: I,
       debut: { ...S, description: "AAAA-MM-JJ" }, fin: { ...S, description: "AAAA-MM-JJ" },
-      electricite_locataire: B, caution_fcfa: I,
+      electricite_locataire: B, caution_fcfa: I, societe: { ...S, description: "Société qui facture, seulement si la personne la nomme" },
     }, ["client", "chambre", "facturation", "prix_fcfa"]),
   },
   {
@@ -268,13 +270,14 @@ export async function runReadTool(db: SupabaseClient, name: string, a: Args): Pr
     case "factures": {
       if (a.numero) {
         return unwrap(await db.from("invoices").select(
-          "number,kind,issue_date,due_date,status,total_xof,paid_xof,notes,clients(name),invoice_lines(description,qty,unit_price_xof,line_total_xof),payments(amount_xof,method,reference,paid_at)",
+          "number,company,kind,issue_date,due_date,status,total_xof,paid_xof,notes,clients(name),invoice_lines(description,qty,unit_price_xof,line_total_xof),payments(amount_xof,method,reference,paid_at)",
         ).ilike("number", clean(a.numero)).limit(1));
       }
-      let q = db.from("invoices").select("number,kind,issue_date,due_date,status,total_xof,paid_xof,clients!inner(name)")
+      let q = db.from("invoices").select("number,company,kind,issue_date,due_date,status,total_xof,paid_xof,clients!inner(name)")
         .order("issue_date", { ascending: false });
       if (a.client) q = q.ilike("clients.name", like(a.client));
       if (a.statut) q = q.eq("status", a.statut);
+      if (a.societe) q = q.ilike("company", clean(a.societe));
       if (a.date_debut) q = q.gte("issue_date", a.date_debut);
       if (a.date_fin) q = q.lte("issue_date", a.date_fin);
       return unwrap(await q.limit(60));
@@ -319,7 +322,7 @@ export function summarizeWrite(name: string, raw: Args, label: Label = () => und
   const paid = a.mode ? ` ${how[payMethod(a.mode)] ?? `(${a.mode})`}` : "";
   switch (name) {
     case "vente":
-      return `Une facture pour ${a.client} :\n` + ((a.lignes ?? []) as Args[]).map((l) => {
+      return `Une facture ${a.societe ? `au nom de ${a.societe} ` : ""}pour ${a.client} :\n` + ((a.lignes ?? []) as Args[]).map((l) => {
         const p = label(l.produit), n = Number(l.quantite), u = p?.unit === "piece" ? "pièce" : p?.unit;
         return `- ${qty(n)} ${u ? `${u}${n >= 2 && u !== "kg" ? "s" : ""} de` : "×"} ${p?.name ?? l.nom ?? l.produit}` +
           (l.prix_unitaire_fcfa ? ` à ${fcfa(l.prix_unitaire_fcfa)}` : "");
@@ -347,7 +350,7 @@ export function summarizeWrite(name: string, raw: Args, label: Label = () => und
     case "louer_chambre":
       return `Location de la chambre ${a.chambre}${a.entrepot ? ` (${a.entrepot})` : ""} à ${a.client} : ` +
         (a.facturation === "forfait" ? `forfait ${fcfa(a.prix_fcfa)} jusqu'au ${a.fin}` : `${fcfa(a.prix_fcfa)} par mois`) +
-        `${a.debut ? `, à partir du ${a.debut}` : ""}, électricité ${a.electricite_locataire === false ? "incluse" : "à la charge du locataire"}`;
+        `${a.debut ? `, à partir du ${a.debut}` : ""}, électricité ${a.electricite_locataire === false ? "incluse" : "à la charge du locataire"}${a.societe ? `, au nom de ${a.societe}` : ""}`;
     case "creer_produit":
       return `Nouveau produit ${a.nom} (${a.sku}, ${a.unite}${a.poids_unitaire_kg ? `, ${qty(a.poids_unitaire_kg)} kg` : ""})` +
         (a.prix_defaut_fcfa ? `, prix ${fcfa(a.prix_defaut_fcfa)}` : "");
@@ -367,7 +370,7 @@ export function runWriteTool(db: SupabaseClient, name: string, a: Args): Promise
     // Toute la commande en une seule opération : si une ligne ne passe pas, rien n'est écrit
     case "vente": {
       const vente = call("create_sale", {
-        p_client: a.client, p_depot: a.depot, p_due_days: a.delai_paiement_jours, p_force: a.forcer_credit ?? false, p_notes: a.note,
+        p_client: a.client, p_depot: a.depot, p_due_days: a.delai_paiement_jours, p_force: a.forcer_credit ?? false, p_notes: a.note, p_company: a.societe,
         p_lines: ((a.lignes ?? []) as Args[]).map((l) => stripUndefined({ product: l.produit, qty: l.quantite, price: l.prix_unitaire_fcfa })),
       }) as Promise<Args>;
       if (!(Number(a.paye_fcfa) > 0)) return vente;
@@ -414,7 +417,7 @@ export function runWriteTool(db: SupabaseClient, name: string, a: Args): Promise
     case "louer_chambre":
       return call("rent_room", {
         p_client: a.client, p_room: a.chambre, p_depot: a.entrepot, p_billing: a.facturation, p_price_xof: a.prix_fcfa,
-        p_start: a.debut, p_end: a.fin, p_electricity_by_tenant: a.electricite_locataire ?? true, p_deposit_xof: a.caution_fcfa,
+        p_start: a.debut, p_end: a.fin, p_electricity_by_tenant: a.electricite_locataire ?? true, p_deposit_xof: a.caution_fcfa, p_company: a.societe,
       });
     case "creer_produit": {
       return (async () => unwrap(await db.from("products").insert({

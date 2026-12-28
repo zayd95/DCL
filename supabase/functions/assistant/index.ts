@@ -16,7 +16,7 @@ import { corsHeaders, json } from "../_shared/format.ts";
 import {
   checkOps, describeResult, readTools, runReadTool, runWriteTool, summarizeWrite, WRITE_TOOL_NAMES, writeTools,
 } from "./tools.ts";
-import { direVente, preparerVentes } from "../_shared/vente.ts";
+import { direVente, preparerVentes, type Societe } from "../_shared/vente.ts";
 
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 
@@ -237,9 +237,11 @@ Deno.serve(async (req) => {
         const ops = writes.map((c) => ({ tool: c.functionCall.name as string, args: c.functionCall.args ?? {} }));
         // Des ventes seules : une fiche par client, où tout doute se règle en un geste
         if (body.cartes === true && ops.every((o) => o.tool === "vente")) {
-          const [p, c] = await Promise.all([
-            db.from("products").select("sku,name,unit_type").eq("active", true).limit(1000), db.from("clients").select("name").eq("active", true).limit(2000)]);
-          const ventes = preparerVentes(ops.map((o) => o.args), p.data ?? [], (c.data ?? []).map((x) => x.name as string));
+          const [p, c, e] = await Promise.all([
+            db.from("products").select("sku,name,unit_type").eq("active", true).limit(1000), db.from("clients").select("name").eq("active", true).limit(2000),
+            db.from("companies").select("code,name,is_default,ready").eq("active", true).limit(20)]);
+          const dit = String([...messages].reverse().find((x) => x.role === "user")?.text ?? "");
+          const ventes = preparerVentes(ops.map((o) => o.args), p.data ?? [], (c.data ?? []).map((x) => x.name as string), undefined, (e.data ?? []) as Societe[], dit);
           if (!p.error && !c.error && ventes.length && ventes.every((v) => v.lignes.length)) return json({ reply: ventes.map(direVente).join("\n"), ventes });
         }
         const problems = await checkOps(db, ops);
