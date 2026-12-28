@@ -209,6 +209,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       try { detail = (await ctx?.json())?.error ?? detail; } catch { /* corps non JSON */ }
       throw new Error(detail);
     }
+    if (typeof data?.reply !== 'string') throw new Error("L'assistant n'a pas répondu. Réessayez dans un instant.");
     return data as { reply: string; pending_action?: { id: string; summary: string }; ventes?: Vente[] };
   };
   // Une seule vente ouverte : la suite de la conversation la retouche. Plusieurs : chacune se règle sur sa fiche.
