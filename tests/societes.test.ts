@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { names } from '../backend/names';
-import { autreSociete, direVente, fixerSocietes, preparerVentes, quelleSociete, venteArgs, type Societe, type Vente } from '../backend/vente';
+import { autreSociete, direSocietes, direVente, fixerSocietes, preparerVentes, quelleSociete, venteArgs, type Societe, type Vente } from '../backend/vente';
 
 const S: Societe[] = [['ODS', 'Essai Viandes SARL'], ['BOXUS', 'Essai Boxus SARL'], ['NEXTRADE', 'Essai Nextrade SUARL']].map(([code, name], i) => ({ code, name, is_default: !i, ready: i < 2 }));
 const clients = ['Hôtel Essai', 'Moussa Traders', 'Essai Boxus SARL', 'Essai Viandes SARL'];
@@ -43,4 +43,8 @@ test('nos sociétés restent lisibles pour OURY, les clients non', () => {
   assert.equal(n.mask('ODS vend 200 buffle à Boxus à 47000', true), 'ODS vend 200 buffle à Boxus à 47000');
   assert.equal(n.mask('Essai Boxus SARL doit à ODS', true), 'Essai Boxus SARL doit à ODS');
   assert.match(n.mask('vends 5 foie à moussa', true), /à CLT\d+$/); assert.match(n.mask('Boxus Traders', true), /^CLT\d+$/);
+});
+test('OURY sait pour quelles sociétés la personne travaille', () => {
+  assert.doesNotMatch(direSocietes(S, true), /travaille pour/); assert.match(direSocietes(S, true), /SÉPARÉES : ODS .*BOXUS .*NEXTRADE/);
+  const awa = direSocietes([S[1]], false); assert.match(awa, /travaille pour BOXUS, et tu ne vois rien d'autre/); assert.doesNotMatch(awa, /ODS|NEXTRADE/); assert.equal(direSocietes([], false), '');
 });
