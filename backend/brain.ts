@@ -1,7 +1,7 @@
 import { jsonSchema, streamText, tool, type ModelMessage, type ToolSet } from 'ai';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { checkOps, readTools, runReadTool, summarizeWrite, WRITE_TOOL_NAMES, writeTools } from './tools.js';
-import { designer, direVente, preparerVentes, type Vente } from './vente.js';
+import { checkOps, demanderSociete, readTools, runReadTool, summarizeWrite, WRITE_TOOL_NAMES, writeTools } from './tools.js';
+import { direSocietes, autreSociete, designer, direVente, fixerSocietes, preparerVentes, type Societe, type Vente } from './vente.js';
 import { neDitQue, plat, rapprocher } from './rapprocher.js';
 import type { Names } from './names.js';
 import { direVoix, entendu, nombres, pasEntendu, relire, sansBegaiement, videSansLeDire } from './parole.js';
@@ -116,7 +116,7 @@ export const tools: ToolSet = Object.fromEntries([
   })],
 ]);
 
-export function instructions(o: { company?: string; role: string; language: string; detailed: boolean; products: Product[] }): string {
+export function instructions(o: { company?: string; role: string; language: string; detailed: boolean; products: Product[]; societes?: Societe[] }): string {
   const today = new Date().toLocaleDateString('fr-CA', { timeZone: 'Africa/Dakar' });
   const day = new Date().toLocaleDateString('fr-FR', { weekday: 'long', timeZone: 'Africa/Dakar' });
   return `Tu es OURY, le bras droit de la direction de ${o.company || 'l’entreprise'} (Dakar) : import et vente en gros de viande, abats, volaille, poisson et fromage congelés, chambres froides, location de chambres. Tu parles avec la direction (${o.role}). Aujourd'hui : ${day} ${today}.
@@ -137,7 +137,7 @@ Données et actions
 - Écriture (vente, encaissement, réception, transfert, inventaire, client, location…) : appelle directement l'outil. L'application affiche alors Confirmer / Annuler ; rien n'est enregistré avant. Ne dis jamais qu'une opération est faite sans message ✅ dans la conversation. Si la personne écrit "oui" ou "confirme" alors qu'une proposition attend, dis-lui de toucher Confirmer.
 - Prix non précisé : n'en demande pas, le prix habituel s'applique (laisse le champ vide).
 - Vente ou facture : appelle tout de suite l'outil vente, une fois par client, avec TOUS les produits dans lignes. Un client = une facture. N'attends rien : client approximatif ou absent, produit à préciser, quantité manquante, stock, prix, crédit dépassé, tout se règle en un geste sur la fiche que l'application affiche. Ne vérifie pas le crédit ni le stock avant, ne demande ni code client, ni téléphone, ni mot comme "force". Si la personne dit que c'est payé (en tout ou en partie), mets-le dans paye_fcfa du même appel, sans encaissement à part.
-- Si une vente est déjà affichée et que la personne corrige quelque chose (client, produit, quantité, prix), rappelle l'outil vente avec la commande COMPLÈTE corrigée.
+${direSocietes(o.societes ?? [], o.role === 'Super Admin')}- Si une vente est déjà affichée et que la personne corrige quelque chose (client, produit, quantité, prix), rappelle l'outil vente avec la commande COMPLÈTE corrigée.
 - N'écris QUE sur demande claire. Une question, une hypothèse, une promesse de paiement ou un projet n'est pas un ordre.
 - Une promesse de paiement ou une note de relance ne s'enregistre pas depuis ici : ne dis pas "je note". Dis qu'elle se note dans Créances, sur la fiche du client, au Suivi de relance, et qu'une alerte partira si la date passe.
 - Marge ou gain sur un produit : prix de vente moins prix_de_revient_unitaire_frais_compris_xof de stock_produits. C'est le bon chiffre, donne-le sans réserve.
@@ -197,13 +197,17 @@ async function readContainers(db: SupabaseClient, number: unknown) {
 
 export async function converse(o: {
   db: SupabaseClient; userId: string; turns: Turn[]; names: Names; clients?: string[]; system: string;
-  emit: (e: Event) => void; signal: AbortSignal; stream?: typeof streamText; products?: Product[]; /** vente affichée, pas encore confirmée */ ouverte?: Vente; /** dit au micro */ voix?: boolean;
+  emit: (e: Event) => void; signal: AbortSignal; stream?: typeof streamText; products?: Product[]; /** sociétés qui facturent */ societes?: Societe[]; /** vente affichée, pas encore confirmée */ ouverte?: Vente; /** dit au micro */ voix?: boolean;
 }): Promise<void> {
   const clients = o.clients ?? [];
   const dernier = o.turns.at(-1)?.text ?? '';
   const montrer = (ventes: Vente[]) => { o.emit({ type: 'ventes', ventes, texte: ventes.map(direVente).join('\n'), ...(o.voix ? { voix: ventes.length > 1 ? `${ventes.length} ventes à l’écran, une par client. Vérifie chacune, puis touche Facturer.` : direVoix(ventes[0]) } : {}) }); o.emit({ type: 'done' }); };
   const demander = (question: string, choix: string[]) => { o.emit({ type: 'choix', question, choix }); o.emit({ type: 'done' }); };
   const dits = o.turns.filter((t) => t.role === 'user').slice(-5, -1).map((t) => t.text).reverse();
+  const societes = o.societes ?? [];
+  // « Au nom de BOXUS » : seule la société change, sans passer par le modèle
+  const enseigne = o.ouverte && autreSociete(dernier, o.ouverte, societes, clients);
+  if (enseigne) return montrer([o.voix ? { ...enseigne, voix: true } : enseigne]);
   // Seul le client change : aucune lecture par le modèle, la fiche se met à jour tout de suite
   const change = o.ouverte && autreClient(dernier, o.ouverte, clients);
   if (change) return montrer([o.voix ? { ...change, voix: true } : change]);
@@ -283,7 +287,7 @@ export async function converse(o: {
     const early = writes.length > 0 && calls.length > writes.length; // lecture et écriture mêlées : lire d'abord
     // Uniquement des ventes : une fiche par client. Stock, prix et crédit y sont lus en direct, une lecture de plus n'apporte rien.
     if (ops.length && ops.every((x) => x.tool === 'vente')) {
-      const ventes = preparerVentes(ops.map((x) => x.args), (o.products ?? []) as { sku: string; name: string; unit_type: string }[], clients, o.ouverte)
+      const ventes = preparerVentes(ops.map((x) => x.args), (o.products ?? []) as { sku: string; name: string; unit_type: string }[], clients, o.ouverte, societes, dernier)
         .map((v) => o.ouverte ? gardeLignes(dernier, v, o.ouverte) : v).map((v) => o.voix ? relire(v, dernier, dits, o.ouverte, (o.products ?? []) as { sku: string; name: string }[]) : v);
       if (ventes.length && ventes.every((v) => v.lignes.length) && !(early && ventes.some((v) => v.lignes.some((l) => !l.qte)))) {
         if (said) o.emit({ type: 'reset' });
@@ -300,7 +304,10 @@ export async function converse(o: {
         return doute ? demander(`J’ai entendu « ${doute.dit} ». C’est qui ?`, doute.r.choix.slice(0, 4)) : demander(chiffre!.question, chiffre!.choix);
       }
     }
-    const problems = ops.length ? [...checkPeople(ops, clients), ...await checkOps(o.db, ops)] : [];
+    // Hors vente seule : la société dite par la personne, sinon une question à toucher. OURY ne la devine jamais.
+    const inconnues = fixerSocietes(ops, societes, [dernier, ...dits]), manque = ops.length && !early ? await demanderSociete(o.db, ops, societes) : undefined;
+    const problems = ops.length ? [...inconnues, ...checkPeople(ops, clients), ...await checkOps(o.db, ops)] : [];
+    if (manque && !problems.length) { if (said) o.emit({ type: 'reset' }); return demander(manque.question, manque.choix); }
     for (const x of ops) if (x.tool === 'inventaire' && videSansLeDire(x.args, dernier)) problems.push(`quantite_comptee ne peut pas être 0 : la personne n’a pas dit que tout est perdu. C’est ce qui RESTE, ${(x.args as Record<string, unknown>).avant ? `${(x.args as Record<string, unknown>).avant} en stock` : 'le stock lu'} moins la perte.`);
     if (ops.length && !problems.length && !early) {
       const lines = ops.map((x) => summarizeWrite(x.tool, x.args, label));

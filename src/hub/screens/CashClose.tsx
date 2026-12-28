@@ -4,6 +4,7 @@ import { rpc } from '../supabase';
 import { Button, ErrorNote, Field, Input, fcfa } from '../ui';
 import { cx } from '../cx';
 import { dakarDay, METHODS } from '../office/cash';
+import { FiltreCaisse, useSocietes } from '../facture/societes';
 
 interface CashDay {
   day: string; opening: number; previous_day: string | null; cash_in: number; by_method: Record<string, number>;
@@ -22,6 +23,8 @@ export function CashClose({ initialDay, onDone }: { initialDay?: string; onDone:
   const [day, setDay] = useState(/^\d{4}-\d{2}-\d{2}$/.test(initialDay ?? '') ? initialDay! : dakarDay());
   const [data, setData] = useState<CashDay | null>(null);
   const [v, setV] = useState({ opening: '', out: '', outNote: '', counted: '', note: '' });
+  const societes = useSocietes(), [soc, setSoc] = useState('');
+  const caisse = soc || (societes.length > 1 ? societes[0].code : '');
   const [edit, setEdit] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,14 +32,15 @@ export function CashClose({ initialDay, onDone }: { initialDay?: string; onDone:
   useEffect(() => {
     let live = true;
     setData(null); setError(null); setEdit(false);
-    rpc<CashDay>('cash_day', { p_day: day }).then((d) => {
+    rpc<CashDay>('cash_day', { p_day: day, ...(caisse ? { p_company: caisse } : {}) }).then((d) => {
       if (!live) return;
+      if ((d as { companies?: unknown }).companies) return; // plusieurs caisses : la liste des sociétés arrive
       const c = d.closing;
       setData(d);
       setV({ opening: String(d.opening || ''), out: c?.cash_out_xof ? String(c.cash_out_xof) : '', outNote: c?.out_note ?? '', counted: c ? String(c.counted_xof) : '', note: c?.note ?? '' });
     }, (e) => live && setError((e as Error).message));
     return () => { live = false; };
-  }, [day]);
+  }, [day, caisse]);
 
   const expected = data ? n(v.opening) + Number(data.cash_in) - n(v.out) : 0;
   const gap = v.counted === '' ? null : n(v.counted) - expected;
@@ -44,9 +48,9 @@ export function CashClose({ initialDay, onDone }: { initialDay?: string; onDone:
     setBusy(true); setError(null);
     try {
       const r = await rpc<{ difference_xof: number }>('close_cash', {
-        p_day: day, p_counted_xof: n(v.counted), p_opening_xof: n(v.opening), p_cash_out_xof: n(v.out), p_out_note: v.outNote, p_note: v.note,
+        p_day: day, p_counted_xof: n(v.counted), p_opening_xof: n(v.opening), p_cash_out_xof: n(v.out), p_out_note: v.outNote, p_note: v.note, ...(caisse ? { p_company: caisse } : {}),
       });
-      onDone(`Caisse ${day === dakarDay() ? 'du jour' : 'du ' + day.slice(8) + '/' + day.slice(5, 7)} clôturée. ${gapText(Number(r.difference_xof))}`);
+      onDone(`Caisse ${caisse ? `${caisse} ` : ''}${day === dakarDay() ? 'du jour' : 'du ' + day.slice(8) + '/' + day.slice(5, 7)} clôturée. ${gapText(Number(r.difference_xof))}`);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
   const field = (k: keyof typeof v, money = true) => ({ value: v[k], onChange: (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: money ? digits(e.target.value) : e.target.value }), ...(money ? { inputMode: 'numeric' as const, placeholder: '0' } : {}) });
@@ -56,6 +60,7 @@ export function CashClose({ initialDay, onDone }: { initialDay?: string; onDone:
 
   return (
     <div className="space-y-4">
+      <FiltreCaisse value={caisse} onChange={setSoc} />
       <div className="flex items-center justify-between">
         <button aria-label="Jour précédent" onClick={() => setDay(shift(day, -1))} className="w-11 h-11 flex items-center justify-center text-brand"><ChevronLeft size={22} /></button>
         <p className="text-body font-semibold text-text-primary">{label(day)}</p>

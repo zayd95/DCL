@@ -59,10 +59,14 @@ Deno.serve(async (req) => {
   const text = briefingText(briefing);
   if (dry) return json({ text, alerts_created: alerts.data });
 
-  const { data: recipients } = await admin.from("profiles").select("full_name, telegram_chat_id")
+  const { data: recipients } = await admin.from("profiles").select("id, telegram_chat_id")
     .eq("active", true).in("role", ["manager", "cfo", "admin"]).not("telegram_chat_id", "is", null);
   let sent = 0;
-  for (const r of recipients ?? []) if (await sendTelegram(r.telegram_chat_id, text)) sent++;
+  for (const r of recipients ?? []) {
+    // Chacun reçoit le briefing des sociétés où il travaille
+    const { data: sien } = await admin.rpc("daily_briefing_for", { p_user: r.id });
+    if (sien && await sendTelegram(r.telegram_chat_id, briefingText(sien))) sent++;
+  }
 
   await admin.from("alerts").insert({
     level: "info", kind: "briefing", title: "Briefing du matin", body: text,

@@ -209,6 +209,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
       try { detail = (await ctx?.json())?.error ?? detail; } catch { /* corps non JSON */ }
       throw new Error(detail);
     }
+    if (typeof data?.reply !== 'string') throw new Error("L'assistant n'a pas répondu. Réessayez dans un instant.");
     return data as { reply: string; pending_action?: { id: string; summary: string }; ventes?: Vente[] };
   };
   // Une seule vente ouverte : la suite de la conversation la retouche. Plusieurs : chacune se règle sur sa fiche.
@@ -700,7 +701,9 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
           // Fiche réglée : une ligne discrète suffit, la facture ou la nouvelle fiche dit le reste
           if (m.ventes?.every((f) => f.etat)) return m.ventes.every((f) => f.etat === 'facturee') ? null
             : <p key={i} className="fiche-pliee">{m.ventes.some((f) => f.etat === 'annulee') ? 'Vente annulée, rien n’est enregistré.' : 'Vente mise à jour ci-dessous.'}</p>;
-          const factures = !trial && m.role === 'model' && !m.action && !m.ventes ? numeros(m.text).slice(0, 3) : [];
+          const factures = !trial && m.role === 'model' && !m.action && !m.ventes ? numeros(m.text).slice(0, 5) : [];
+          // Une ligne « SOCIÉTÉ : numéro, montant » est déjà sur la carte de la facture
+          const texte = factures.length > 1 ? m.text.split('\n').filter((l) => !/^[A-Z0-9]+ : \S+-20\d{2}-\d+, [\d\s]+FCFA$/.test(l)).join('\n') : m.text;
           return (
             <div key={i} className={cn('flex flex-col', m.role === 'user' ? 'items-end' : 'items-start')}>
               <div className={cn('rounded-[20px] px-4 py-2.5 text-[15px] leading-[1.45]', m.ventes || factures.length ? 'w-full max-w-[420px] py-3.5' : 'max-w-[88%]',
@@ -721,7 +724,7 @@ export function Assistant({ profile, startVoice, direct=false, active=true, onEx
                   : <FicheVente key={f.id} vente={f.v} profile={profile} locked={occupe} onChange={(v) => retoucher(f.id, { v })}
                       onCancel={() => retoucher(f.id, { etat: 'annulee' })}
                       onDone={(reply) => { retoucher(f.id, { etat: 'facturee' }); setMessages((all) => [...all, { role: 'model', text: reply }]); }} />)}</div>
-                  : <RichText text={m.text} />}
+                  : <RichText text={texte} />}
                 {isLast && m.choix && <div className="reponses">{m.choix.map((c) => <button type="button" key={c} disabled={occupe} onClick={() => { stop(); void send(c, []); }}>{c}</button>)}</div>}
                 {m.sources?.length ? <details className="mt-2 border-t border-border-default pt-2 text-caption">
                   <summary className="cursor-pointer font-semibold text-brand">Sources consultées · {m.sources.length}</summary>

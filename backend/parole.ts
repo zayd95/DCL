@@ -234,7 +234,8 @@ export function direVoix(v: Vente): string {
   const absent = v.lignes.find((l) => !l.sku && l.dit && (l.choix?.length ?? 0) < 2);
   const geste = !v.client ? 'Touche le client.' : absent ? `Je ne trouve pas « ${absent.dit} » : choisis le produit ou retire la ligne.` : v.lignes.some((l) => !l.sku) ? 'Touche le bon produit.' : v.lignes.some((l) => !l.qte) ? 'Touche la bonne quantité.'
     : v.lignes.some((l) => l.prixChoix) ? 'Touche le bon prix.' : v.payeChoix ? 'Précise ce qui est payé.' : 'Vérifie, puis touche Facturer.';
-  return `${v.client ? `${v.client.replace(/\s*\(.*?\)/g, '')} : ` : ''}${lignes}. ${geste}`;
+  const societe = v.societe ? ` Au nom de ${v.societe}.` : '';
+  return `${v.client ? `${v.client.replace(/\s*\(.*?\)/g, '')} : ` : ''}${lignes}.${societe} ${v.societeDite ? `Je ne connais pas la société « ${v.societeDite} » : touche la bonne.` : geste}`;
 }
 
 /** Autres écritures : le premier montant ou la première quantité que la personne n'a pas dite, avec les valeurs entendues à toucher. */

@@ -2,17 +2,18 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { supabase, rpc, type Profile, canSeeFinance, canManage } from '../supabase';
 import { Screen, Card, Badge, Empty, ErrorNote, Sheet, Field, Input, Select, Button, fcfa, qty, shortDate, fefoTone } from '../ui';
 import { RoomsView } from './Rooms';
+import { CocherSocietes, FiltreSociete, Pastille, useSocietes } from '../facture/societes';
 
 interface ProductRow {
   product_id: string; sku: string; product_name: string; unit_type: string;
   quantity: number; value_xof: number; earliest_expiry: string | null; lots: number;
-  days_of_cover: number | null; lead_time_days: number; needs_reorder: boolean;
+  days_of_cover: number | null; lead_time_days: number; needs_reorder: boolean; companies?: string[] | null;
 }
 interface LotRow {
   lot_number: string; depot_code: string; quantity: number; unit_type: string; expiry_date: string | null;
   days_to_expiry: number | null; fefo_status: string; value_xof: number; container_no: string | null;
   supplier: string | null; owner_client: string | null; product_name: string; room_name?: string | null;
-  sku?: string; cost_unit_xof?: number | null; weight_kg?: number | null;
+  sku?: string; cost_unit_xof?: number | null; weight_kg?: number | null; company?: string; lot_id?: string; product_id?: string;
 }
 
 const FEFO_LABEL: Record<string, string> = {
@@ -32,6 +33,12 @@ export function Stock({ profile }: { profile: Profile }) {
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<'produits' | 'chambres'>('produits');
 
+  // Par société : les mêmes lots, comptés société par société
+  const plusieurs = useSocietes().length > 1, [soc, setSoc] = useState(''), [parts, setParts] = useState<LotRow[]>([]), [passer, setPasser] = useState<string | null>(null);
+  useEffect(() => {
+    if (!soc) return;
+    supabase.from('v_stock_lots').select('product_id,quantity,value_xof,expiry_date,lot_number').eq('company', soc).is('owner_client_id', null).gt('quantity', 0).limit(2000).then(({ data }) => setParts((data ?? []) as LotRow[]));
+  }, [soc, products]);
   const load = useCallback(async () => {
     setLoading(true);
     const [p, t] = await Promise.all([
@@ -75,11 +82,24 @@ export function Stock({ profile }: { profile: Profile }) {
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
-  const total = products.reduce((s, p) => s + Number(p.value_xof || 0), 0);
+  const changer = async (codes: string[]) => {
+    const vers = codes.find((c) => c !== edit?.company);
+    if (!edit || !vers) return;
+    if (passer !== vers) { setPasser(vers); return; }
+    setBusy(true); setError(null);
+    try { await rpc('set_lot_company', { p_lot: edit.lot_id, p_company: vers }); setEdit(null); setPasser(null); if (selected) await open(selected); load(); }
+    catch (e) { setError((e as Error).message); setPasser(null); } finally { setBusy(false); }
+  };
+  const montres = !soc ? products : products.flatMap((p) => {
+    const l = parts.filter((x) => x.product_id === p.product_id);
+    return l.length ? [{ ...p, quantity: l.reduce((s, x) => s + Number(x.quantity), 0), value_xof: l.reduce((s, x) => s + Number(x.value_xof ?? 0), 0), lots: new Set(l.map((x) => x.lot_number)).size, days_of_cover: null, needs_reorder: false,
+      earliest_expiry: l.map((x) => x.expiry_date).filter(Boolean).sort()[0] ?? null }] : [];
+  });
+  const total = montres.reduce((s, p) => s + Number(p.value_xof || 0), 0);
   const reorder = products.filter((p) => p.needs_reorder).length;
 
   return (
-    <Screen title="Stock" subtitle={finance ? `Valeur : ${fcfa(total)}` : `${products.length} produits`}
+    <Screen title="Stock" subtitle={finance ? `Valeur : ${fcfa(total)}` : `${montres.length} produits`}
       right={reorder > 0 ? <Badge tone="warn">{reorder} à commander</Badge> : undefined}>
       <div className="hub-segments">
         {(['produits', 'chambres'] as const).map((k) => (
@@ -90,17 +110,18 @@ export function Stock({ profile }: { profile: Profile }) {
         ))}
       </div>
       {view === 'chambres' ? <RoomsView finance={finance} manage={canManage(profile.role)} /> : <>
+      <FiltreSociete value={soc} onChange={setSoc} />
       <ErrorNote error={error} />
       {!loading && products.length === 0 && <Empty>Aucun produit. Ajoutez-en dans Réglages.</Empty>}
-      {products.map((p) => (
+      {montres.map((p) => (
         <Card key={p.product_id} onClick={() => open(p)}>
           <div className="stock-item">
             <div>
               <p className="text-body font-bold">{p.product_name}</p>
-              <p className="text-caption text-text-muted">{p.sku} · {p.lots} lot{p.lots === 1 ? '' : 's'}</p>
+              <p className="text-caption text-text-muted">{p.sku} · {p.lots} lot{p.lots === 1 ? '' : 's'}{!soc && plusieurs && p.companies?.map((c) => <React.Fragment key={c}> <Pastille code={c} /></React.Fragment>)}</p>
             </div>
             <div className="text-right">
-              <p className="text-body font-bold">{qty(p.quantity)} {p.unit_type}{Number(p.quantity) > 1 && ['carton', 'pièce', 'sac', 'bidon'].includes(p.unit_type) ? 's' : ''}</p>
+              <p className="text-body font-bold">{qty(p.quantity)} {p.unit_type === 'piece' ? 'pièce' : p.unit_type}{Number(p.quantity) > 1 && ['carton', 'piece', 'sac', 'bidon'].includes(p.unit_type) ? 's' : ''}</p>
               {finance && <p className="text-caption text-text-secondary">{fcfa(p.value_xof)}</p>}
             </div>
           </div>
@@ -130,22 +151,22 @@ export function Stock({ profile }: { profile: Profile }) {
       <Sheet open={!!selected} title={selected?.product_name ?? ''} onClose={() => setSelected(null)}>
         <p className="text-caption text-text-secondary">Ordre de sortie FEFO : le premier lot sort en premier.</p>
         {lots.length === 0 && <Empty>Aucun lot en stock.</Empty>}
-        {lots.map((l, i) => {
+        {lots.filter((l) => !soc || l.company === soc).map((l, i) => {
           const noCost = l.cost_unit_xof == null;
           const noRoom = !l.room_name;
-          const noDlc = !l.expiry_date;
+          const noDlc = l.fefo_status === 'INCONNU';
           return (
             <div key={l.lot_number + l.depot_code} className="border border-border-default rounded-2xl p-3 space-y-1">
               <div className="flex justify-between items-center gap-2">
-                <p className="text-body font-bold">{i + 1}. Lot {l.lot_number}</p>
+                <p className="text-body font-bold">{i + 1}. Lot {l.lot_number} <Pastille code={l.company} /></p>
                 <Badge tone={l.fefo_status === 'INCONNU' ? 'warn' : fefoTone(l.fefo_status)}>{FEFO_LABEL[l.fefo_status] ?? l.fefo_status}</Badge>
               </div>
               <p className="text-caption text-text-secondary">
-                {qty(l.quantity)} {l.unit_type}{l.unit_type === "carton" && Number(l.quantity) > 1 ? "s" : ""}{l.weight_kg ? ` · ${qty(Number(l.weight_kg) / 1000)} t` : ''} · {l.depot_code} · {noRoom ? <span className="text-status-warning font-semibold">sans chambre</span> : l.room_name}
+                {qty(l.quantity)} {l.unit_type === 'piece' ? 'pièce' : l.unit_type}{['carton', 'piece'].includes(l.unit_type) && Number(l.quantity) > 1 ? 's' : ''}{l.weight_kg ? ` · ${qty(Number(l.weight_kg) / 1000)} t` : ''} · {l.depot_code} · {noRoom ? <span className="text-status-warning font-semibold">sans chambre</span> : l.room_name}
               </p>
               <p className="text-caption text-text-secondary">
                 {noDlc ? <span className="text-status-warning font-semibold">DLC non renseignée</span>
-                  : <>Exp. {shortDate(l.expiry_date)}{l.days_to_expiry != null && ` (${l.days_to_expiry} j)`}</>}
+                  : !l.expiry_date ? 'Sans date limite' : <>Exp. {shortDate(l.expiry_date)}{l.days_to_expiry != null && ` (${l.days_to_expiry} j)`}</>}
               </p>
               <p className="text-caption text-text-muted">
                 {[l.supplier, l.container_no && `Conteneur ${l.container_no}`].filter(Boolean).join(' · ')}
@@ -153,18 +174,20 @@ export function Stock({ profile }: { profile: Profile }) {
               {finance && (
                 <p className="text-caption text-text-secondary">
                   {noCost ? <span className="text-status-warning font-semibold">Coût à saisir — valeur non comptée</span>
-                    : <>Coût {fcfa(l.cost_unit_xof)} / {l.unit_type} · valeur {fcfa(l.value_xof)}</>}
+                    : <>Coût {fcfa(l.cost_unit_xof)} / {l.unit_type === 'piece' ? 'pièce' : l.unit_type} · valeur {fcfa(l.value_xof)}</>}
                 </p>
               )}
               {finance && (noCost || noDlc) && (
                 <button onClick={() => { setEdit(l); setEv({}); }} className="text-caption font-semibold text-brand pt-1">Compléter le lot ›</button>
               )}
+              {plusieurs && profile.role === 'admin' && !(finance && (noCost || noDlc)) && <button onClick={() => { setEdit(l); setEv({}); setPasser(null); }} className="text-caption font-semibold text-brand pt-1">Mauvaise société ?</button>}
             </div>
           );
         })}
       </Sheet>
 
       <Sheet open={!!edit} title={`Lot ${edit?.lot_number ?? ''}`} onClose={() => setEdit(null)}>
+        {edit && plusieurs && profile.role === 'admin' && <CocherSocietes titre={passer ? `Touche encore ${passer} pour lui passer ce lot. Il ne doit pas avoir été vendu.` : 'Ce lot est à'} value={[edit.company ?? '']} onChange={(c) => void changer(c)} disabled={busy} />}
         {edit && !edit.expiry_date && (
           <Field label="Date limite (DLC)"><Input type="date" value={ev.expiry ?? ''} onChange={(e) => setEv({ ...ev, expiry: e.target.value })} /></Field>
         )}

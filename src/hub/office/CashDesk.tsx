@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { ArrowUpRight, RefreshCw } from 'lucide-react';
 import { supabase } from '../supabase';
 import { useNav } from '../nav';
+import { FiltreSociete, Pastille } from '../facture/societes';
 import { fcfa } from '../ui';
 import { cashDifference, dakarDay, dayBounds, METHODS, sumPaymentMethods, type CashPayment } from './cash';
 
-const fields = 'id,amount_xof,method,paid_at,reference,invoices!inner(number,status,clients!inner(name,demo))';
+const fields = 'id,amount_xof,method,paid_at,reference,invoices!inner(number,status,company,clients!inner(name,demo))';
 const directionTime = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Africa/Dakar', hour: '2-digit', minute: '2-digit' });
 
 async function dayPayments(day: string, signal: AbortSignal) {
@@ -36,6 +37,7 @@ export function CashDesk() {
   const [refresh, setRefresh] = useState(0);
   const [counted, setCounted] = useState('');
   const [method, setMethod] = useState('');
+  const [soc, setSoc] = useState('');
   const [visible, setVisible] = useState(25);
   const [result, setResult] = useState<{ key: string; data?: Awaited<ReturnType<typeof dayPayments>>; error?: string } | null>(null);
   const key = day + '/' + refresh;
@@ -50,9 +52,11 @@ export function CashDesk() {
 
   const current = result?.key === key ? result : null;
   const data = current?.data;
-  const cash = data?.totals.get('especes') ?? 0;
+  const de = (p: CashPayment) => !soc || (p.invoices as { company?: string }).company === soc;
+  const totals = data ? sumPaymentMethods(data.rows.filter(de)) : new Map<string, number>();
+  const cash = totals.get('especes') ?? 0;
   const difference = data ? cashDifference(counted, cash) : null;
-  const rows = data?.rows.filter(p => !method || p.method === method) ?? [];
+  const rows = data?.rows.filter(p => de(p) && (!method || p.method === method)) ?? [];
   return <div className="office-cash">
     <header className="office-cash-head">
       <div><span className="office-eyebrow">FINANCE</span><h1>Contrôle de caisse</h1><p>Rapproche les encaissements saisis avant la clôture.</p></div>
@@ -65,12 +69,13 @@ export function CashDesk() {
       <span className="office-scope">Tous dépôts · heure de Dakar</span>
       <button className="office-icon" title="Actualiser" aria-label="Actualiser les encaissements" onClick={() => setRefresh(i => i + 1)}><RefreshCw size={17} /></button>
     </div>
+    <FiltreSociete value={soc} onChange={c => { setSoc(c); setCounted(''); }} />
     {!current ? <p role="status" className="office-state">Chargement des encaissements…</p>
       : current.error ? <p role="alert" className="office-state">{current.error} Utilise « Actualiser » pour réessayer.</p>
       : data && <>
         <div className="office-cash-grid">
           <section className="office-panel"><h2>Versements par mode</h2>
-            <dl>{[...new Set([...Object.keys(METHODS), ...data.totals.keys()])].map(m => <div key={m}><dt>{METHODS[m] ?? m}</dt><dd>{fcfa(data.totals.get(m) ?? 0)}</dd></div>)}</dl>
+            <dl>{[...new Set([...Object.keys(METHODS), ...totals.keys()])].map(m => <div key={m}><dt>{METHODS[m] ?? m}</dt><dd>{fcfa(totals.get(m) ?? 0)}</dd></div>)}</dl>
             <p>Chèques et virements saisis, sans confirmation bancaire.</p>
           </section>
           <section className="office-panel"><h2>Rapprocher les espèces</h2>
@@ -94,7 +99,7 @@ export function CashDesk() {
           {!rows.length ? <p>Aucun versement enregistré pour cette sélection.</p> : <div className="office-table-scroll"><table>
             <thead><tr><th>Heure</th><th>Client</th><th>Facture</th><th>Mode</th><th>Référence</th><th>Montant</th></tr></thead>
             <tbody>{rows.slice(0, visible).map(p => <tr key={p.id}>
-              <td>{directionTime.format(new Date(p.paid_at))}</td><td>{p.invoices.clients.name}</td><td>{p.invoices.number}</td>
+              <td>{directionTime.format(new Date(p.paid_at))}</td><td>{p.invoices.clients.name}</td><td>{p.invoices.number} <Pastille code={(p.invoices as { company?: string }).company} /></td>
               <td>{METHODS[p.method] ?? p.method}</td><td>{p.reference || '—'}</td><td>{fcfa(p.amount_xof)}</td>
             </tr>)}</tbody>
           </table></div>}

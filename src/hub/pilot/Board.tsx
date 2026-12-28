@@ -1,3 +1,4 @@
+import { useSocietes } from '../facture/societes';
 import { DecisionPlan } from "./DecisionPlan";
 import { priorities } from './model';
 import React, { useMemo, useState } from 'react';
@@ -518,6 +519,7 @@ function ReviewForm({
 }) {
   const [busy, set] = useState(false),
     [error, fail] = useState('');
+  const societes = useSocietes();
   return (
     <details open={!l.review}>
       <summary>
@@ -551,7 +553,7 @@ function ReviewForm({
         }}
       >
         <datalist id="dp-orgs">
-          {['ODS', 'BOXUS', 'NEXTRADE'].map((v) => (
+          {(societes.length ? societes.map((s) => s.code) : [l.owner]).map((v) => (
             <option key={v}>{v}</option>
           ))}
         </datalist>
@@ -562,7 +564,7 @@ function ReviewForm({
             name="owner"
             required
             maxLength={60}
-            defaultValue={l.review?.owner}
+            defaultValue={l.review?.owner ?? (societes.some((s) => s.code === l.owner) ? l.owner : undefined)}
           />
         </label>
         <label>

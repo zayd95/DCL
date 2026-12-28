@@ -14,9 +14,9 @@
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders, json } from "../_shared/format.ts";
 import {
-  checkOps, describeResult, readTools, runReadTool, runWriteTool, summarizeWrite, WRITE_TOOL_NAMES, writeTools,
+  checkOps, demanderSociete, describeResult, readTools, runReadTool, runWriteTool, summarizeWrite, WRITE_TOOL_NAMES, writeTools,
 } from "./tools.ts";
-import { direVente, preparerVentes } from "../_shared/vente.ts";
+import { direSocietes, direVente, fixerSocietes, preparerVentes, type Societe } from "../_shared/vente.ts";
 
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 
@@ -66,15 +66,15 @@ type Msg = { role: "user" | "model"; text: string; files?: FileIn[] };
 type Part = Record<string, any>;
 type Content = { role: "user" | "model"; parts: Part[] };
 
-function systemPrompt(role: string, name: string): string {
+function systemPrompt(role: string, name: string, societes: Societe[]): string {
   const today = new Date().toLocaleDateString("fr-CA", { timeZone: "Africa/Dakar" });
-  return `Tu es DEPOTEK, l'assistant de gestion du hub froid d'ODS (Oury Diallo SARL) à Dakar :
-viande, abats, volaille, poisson et fromage congelés ; ventes aux grossistes ; location de chambres froides entières à des tiers.
+  return `Tu es DEPOTEK, l'assistant de gestion ${societes.length ? `de ${societes.map((s) => s.name).join(", ")}` : "d'un entrepôt"} à Dakar :
+stock, réceptions, ventes aux grossistes, créances ; location de chambres froides entières à des tiers.
 Plusieurs entrepôts (Almadies, Sodida…), chacun avec plusieurs chambres froides de capacités différentes (en tonnes ou en cartons).
 Date du jour : ${today} (Africa/Dakar). Utilisateur : ${name || "inconnu"}, rôle : ${role}.
 
 Règles :
-- Ne JAMAIS inventer un chiffre : utilise toujours un outil pour lire les données réelles.
+${direSocietes(societes, role === "admin")}- Ne JAMAIS inventer un chiffre : utilise toujours un outil pour lire les données réelles.
 - Réponds en français, court et clair (lu sur téléphone). Montants en FCFA avec séparateurs (ex. 1 250 000 FCFA).
 - Mise en forme : commence par la réponse directe en une phrase. Ensuite, si besoin, une liste à puces "- " (5 lignes max),
   chiffres clés en **gras**. Pas de tableau, pas de titre "#", pas de jargon technique (SKU, FEFO, RPC…) sauf si on te le demande.
@@ -200,7 +200,8 @@ Deno.serve(async (req) => {
   }
 
   const { data: profile } = await db.from("profiles").select("full_name, role").eq("id", user.id).maybeSingle();
-  const system = systemPrompt(profile?.role ?? "magasinier", profile?.full_name ?? "");
+  const { data: miennes } = await db.from("companies").select("code,name,is_default,ready").eq("active", true).order("code");
+  const system = systemPrompt(profile?.role ?? "magasinier", profile?.full_name ?? "", (miennes ?? []) as Societe[]);
   // Pièces jointes : lues directement par Gemini (images, PDF, texte/CSV)
   const OK_MIME = /^(image\/(jpeg|png|webp|heic|heif)|application\/pdf|text\/(plain|csv))$/;
   let hasFiles = false;
@@ -235,14 +236,18 @@ Deno.serve(async (req) => {
       const writes = calls.filter((c) => WRITE_TOOL_NAMES.has(c.functionCall.name));
       if (writes.length) {
         const ops = writes.map((c) => ({ tool: c.functionCall.name as string, args: c.functionCall.args ?? {} }));
+        const e = await db.from("companies").select("code,name,is_default,ready").eq("active", true).order("code").limit(20);
+        const societes = (e.data ?? []) as Societe[], dits = messages.filter((x) => x.role === "user").map((x) => String(x.text ?? "")).reverse();
         // Des ventes seules : une fiche par client, où tout doute se règle en un geste
         if (body.cartes === true && ops.every((o) => o.tool === "vente")) {
           const [p, c] = await Promise.all([
             db.from("products").select("sku,name,unit_type").eq("active", true).limit(1000), db.from("clients").select("name").eq("active", true).limit(2000)]);
-          const ventes = preparerVentes(ops.map((o) => o.args), p.data ?? [], (c.data ?? []).map((x) => x.name as string));
+          const ventes = preparerVentes(ops.map((o) => o.args), p.data ?? [], (c.data ?? []).map((x) => x.name as string), undefined, societes, dits[0] ?? "");
           if (!p.error && !c.error && ventes.length && ventes.every((v) => v.lignes.length)) return json({ reply: ventes.map(direVente).join("\n"), ventes });
         }
-        const problems = await checkOps(db, ops);
+        const vides = fixerSocietes(ops, societes, dits), manque = await demanderSociete(db, ops, societes);
+        const problems = [...vides, ...await checkOps(db, ops)];
+        if (manque && !problems.length) return json({ reply: `${manque.question} ${manque.choix.join(", ")}.`, choix: manque.choix });
         if (problems.length && step < MAX_STEPS - 2) {
           // On renvoie les erreurs au modèle : il corrige (bonne chambre, bon produit) ou pose la question
           const fix: Part[] = [];

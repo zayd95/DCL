@@ -85,10 +85,13 @@ export function buildDocumentTask(doc: Any, x: Any, skus: Set<string>): Any {
   };
 }
 
-export function telegramMessage(t: Any, appUrl = "https://depotek.vercel.app"): Any {
+export function telegramMessage(t: Any, appUrl = "https://depotek.vercel.app", societes: string[] = []): Any {
   const buttons: Any[][] = [];
   if (t.link) buttons.push([{ text: "💬 Relancer sur WhatsApp", url: t.link }]);
-  buttons.push(t.action
+  // Marchandise ou argent reçu : la société se choisit en validant
+  const choisir = t.kind === "document" && t.action && !t.company_id && societes.length > 1;
+  if (choisir) for (const c of societes) buttons.push([{ text: `✅ Valider pour ${c}`, callback_data: `v:${t.id}:${c}` }]);
+  buttons.push(choisir ? [{ text: "✖ Refuser", callback_data: `r:${t.id}` }] : t.action
     ? [{ text: "✅ Valider", callback_data: `v:${t.id}` }, { text: "✖ Refuser", callback_data: `r:${t.id}` }]
     : [{ text: "✔ C'est noté", callback_data: `v:${t.id}` }, { text: "✖ Ignorer", callback_data: `r:${t.id}` }]);
   buttons.push([{ text: "Ouvrir DEPOTEK", url: appUrl }]);
