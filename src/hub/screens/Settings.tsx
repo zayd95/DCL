@@ -7,6 +7,7 @@ import type { SettingsPanel } from '../nav';
 import { cx } from '../cx';
 import { NotificationSettings } from './Notifications';
 import { Entreprise } from './Entreprise';
+import { useSocietes } from '../facture/societes';
 import { RoomForm, RoomSheet, useRooms, type Room } from './Rooms';
 import { setFullView, useFullView } from '../prefs';
 
@@ -90,6 +91,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
   const [products, setProducts] = useState<Product[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
   const [team, setTeam] = useState<Member[]>([]);
+  const firmes = useSocietes();
   const [company, setCompany] = useState<Record<string, string>>({});
   const [me, setMe] = useState({ name: profile.full_name ?? '', phone: profile.phone ?? '' });
   const [demoInstalled, setDemoInstalled] = useState(false);
@@ -232,7 +234,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
     { key: 'clients', icon: Clients, title: 'Clients', sub: `${clients.filter((c) => c.active).length} en activité`, show: finance },
     { key: 'team', icon: Access, title: 'Équipe et accès',
       sub: pending.length ? `${pending.length} compte${pending.length === 1 ? '' : 's'} à valider` : `${activeMembers} membre${activeMembers === 1 ? '' : 's'}`, show: true },
-    { key: 'company', icon: Office, title: 'Entreprise et factures', sub: company.company_name ? (company.company_logo ? company.company_name : 'Ajouter le logo et les coordonnées') : 'À compléter', show: admin },
+    { key: 'company', icon: Office, title: 'Entreprise et factures', sub: firmes.length > 1 ? firmes.map((x) => x.code).join(', ') : company.company_name ? (company.company_logo ? company.company_name : 'Ajouter le logo et les coordonnées') : 'À compléter', show: admin },
     { key: 'suivi', icon: Office, title: 'Sauvegarde et suivi', sub: 'Copie de vos données, erreurs, affichage', show: admin },
     { key: 'demo', icon: Preview, title: 'Démo en direct', sub: demoInstalled ? 'Installée · relancer ou supprimer' : 'Une journée type jouée en direct', show: admin && !!onStartDemo && (full || demoInstalled) },
   ];
@@ -479,7 +481,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
 
       {/* ── Entreprise ── */}
       <Sheet open={panel === 'company'} title="Entreprise et factures" onClose={() => setPanel(null)}>
-        {panel === 'company' && <Entreprise onSaved={() => { setPanel(null); setDone('Factures à jour : logo, coordonnées et modèle.'); refresh(); }} />}
+        {panel === 'company' && <Entreprise onSaved={(msg) => { setPanel(null); setDone(msg); refresh(); }} />}
       </Sheet>
 
       <Sheet open={panel === 'notifications'} title="Notifications" onClose={() => setPanel(null)}>

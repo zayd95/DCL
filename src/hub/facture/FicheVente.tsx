@@ -4,6 +4,7 @@ import { AlertTriangle, ChevronDown, Search, UserPlus } from 'lucide-react';
 import { ErrorNote, Input, Sheet, fcfa, qty } from '../ui';
 import { supabase, rpc, canManage, canSeeFinance, type Profile } from '../supabase';
 import type { Quote } from '../screens/Billing';
+import { ChoixSociete } from './societes';
 import { rapprocher } from '../../../backend/rapprocher';
 import { direVente, payMethod, venteArgs, type Article, type LigneVente, type Vente } from '../../../backend/vente';
 
@@ -12,7 +13,7 @@ const mesure = (l: Pick<LigneVente, 'unite'>, n: number) => { const u = l.unite 
 const MODES: Record<string, string> = { especes: ' en espèces', wave: ' par Wave', orange_money: ' par Orange Money', virement: ' par virement', cheque: ' par chèque' };
 const date = (s: string) => new Date(`${s}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 /** Pourquoi la fiche ne peut pas encore être facturée. */
-export const manque = (v: Vente) => !v.client ? 'Choisis le client' : v.lignes.some((l) => !l.sku) ? 'Choisis le produit' : v.lignes.some((l) => !(l.qte > 0)) ? 'Indique la quantité'
+export const manque = (v: Vente) => v.societeDite ? 'Choisis la société' : !v.client ? 'Choisis le client' : v.lignes.some((l) => !l.sku) ? 'Choisis le produit' : v.lignes.some((l) => !(l.qte > 0)) ? 'Indique la quantité'
   : v.lignes.some((l) => l.prixChoix) ? 'Choisis le prix' : v.payeChoix ? 'Précise le paiement' : '';
 
 /** Une vente dans la conversation : client, lignes, total et crédit sur une seule fiche, un seul bouton, une seule facture. */
@@ -101,6 +102,8 @@ export function FicheVente({ vente: v, profile, locked, onChange, onDone, onCanc
 
   return (
     <section className="fiche-vente" aria-label="Vente à confirmer" aria-busy={busy}>
+      <ChoixSociete value={v.societe} dit={v.societeDite} profile={profile} disabled={locked || busy}
+        onChange={(code) => { const { societe: _s, societeDite: _d, ...r } = v; onChange(code ? { ...r, societe: code } : r); }} />
       {v.client ? (
         <div className="acheteur">
           <span><small>{v.nouveau ? 'Nouveau client' : 'Facture pour'}</small><b>{v.client}</b>
@@ -175,7 +178,7 @@ export function FicheVente({ vente: v, profile, locked, onChange, onDone, onCanc
       <ErrorNote error={error} />
       {error && !fresh && payload.length > 0 && <button type="button" className="annuler" onClick={() => { setError(null); setEssai((n) => n + 1); }}>Réessayer</button>}
       <button type="button" className={`facturer${peutForcer ? ' quand-meme' : ''}`} disabled={locked || busy || !pret} onClick={() => void facturer()}>
-        {busy ? 'Enregistrement…' : attente || (rupture ? 'Stock insuffisant' : sansPrix ? 'Indique le prix' : !fresh ? 'Vérification…' : bloque && !peutForcer ? 'À valider par la direction' : peutForcer ? 'Facturer quand même' : 'Facturer')}
+        {busy ? 'Enregistrement…' : attente || (rupture ? 'Stock insuffisant' : sansPrix ? 'Indique le prix' : !fresh ? 'Vérification…' : bloque && !peutForcer ? 'À valider par la direction' : `Facturer${peutForcer ? ' quand même' : ''}${v.societe ? ` au nom de ${v.societe}` : ''}`)}
       </button>
       <button type="button" className="annuler" disabled={locked || busy} onClick={onCancel}>Annuler</button>
       {liste !== null && createPortal(<Liste type={liste === 'client' ? 'client' : 'produit'} onClose={() => setListe(null)}

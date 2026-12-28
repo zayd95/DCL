@@ -12,6 +12,7 @@ import { CashClose } from './CashClose';
 import { useFullView } from '../prefs';
 import type { PendingOp, OpForm } from '../nav';
 import { CarteFacture } from '../facture/CarteFacture';
+import { ChoixSociete } from '../facture/societes';
 import { numeros } from '../facture/charger';
 import { Screen, Sheet, Field, Input, Select, Button, ErrorNote, fcfa, qty, useDocPicker } from '../ui';
 
@@ -217,7 +218,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
           const r = await rpc<{ invoices: { invoice_number: string; total_xof: number }[] }>('rent_room', {
             p_client: v.client, p_room: room?.room_code, p_depot: room?.depot_code, p_billing: v.billing || 'mensuel',
             p_price_xof: int(v.price), p_start: v.start || undefined, p_end: v.end || undefined,
-            p_electricity_by_tenant: v.elec !== 'non', p_deposit_xof: int(v.deposit),
+            p_electricity_by_tenant: v.elec !== 'non', p_deposit_xof: int(v.deposit), ...(v.societe ? { p_company: v.societe } : {}),
           });
           const inv = r.invoices?.[0];
           msg = `Chambre ${room?.room_name} louée à ${v.client}.` + (inv ? ` Facture ${inv.invoice_number} : ${fcfa(inv.total_xof)}.` : '');
@@ -477,6 +478,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
         </>}
 
         {form === 'location' && <>
+          <ChoixSociete value={v.societe} onChange={(x) => setV({ ...v, societe: x ?? '' })} profile={profile} disabled={busy} />
           <Field label="Client"><Select options={clientOpts} value={v.client ?? ''} onChange={set('client')} /></Field>
           <Field label="Chambre (libres uniquement)"><Select options={freeRooms} value={v.room ?? ''} onChange={set('room')} /></Field>
           {freeRooms.length === 0 && <p className="text-caption text-text-muted">Aucune chambre libre : une chambre doit être vide pour être louée.</p>}

@@ -6,6 +6,8 @@ import { Button, ErrorNote, Field, Input, Select, fcfa, qty as fmtQty, useDocPic
 import { prepareFile, type Attachment } from '../attach';
 import { cx } from '../cx';
 import { fromAi, readLocally, type RawOrder } from '../brain/order';
+import { ChoixSociete } from '../facture/societes';
+import '../facture/facture.css';
 import { waNumber, type Quote } from './Billing';
 
 interface Product { sku: string; name: string; unit_type: string; default_price_xof: number | null }
@@ -36,6 +38,7 @@ export function OrderForm({ profile, initialText = '', onSaved, onClose }: { pro
   const [force, setForce] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [societe, setSociete] = useState<string>();
   const [sale, setSale] = useState<Sale | null>(null);
   const finance = canSeeFinance(profile.role);
 
@@ -128,7 +131,7 @@ export function OrderForm({ profile, initialText = '', onSaved, onClose }: { pro
   const submit = async () => {
     setBusy(true); setError(null);
     try {
-      const r = await rpc<Sale>('create_sale', { p_client: client, p_lines: payload, p_depot: depot || null, p_force: force, p_notes: note || null });
+      const r = await rpc<Sale>('create_sale', { p_client: client, p_lines: payload, p_depot: depot || null, p_force: force, p_notes: note || null, ...(societe ? { p_company: societe } : {}) });
       setSale(r); setStep(3); onSaved(r);
     } catch (e) {
       const m = (e as Error).message;
@@ -190,6 +193,7 @@ export function OrderForm({ profile, initialText = '', onSaved, onClose }: { pro
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">{dots}<button onClick={() => { setStep(1); setError(null); }} className="min-h-11 px-2 text-body font-semibold text-brand">Revoir le message</button></div>
+      <ChoixSociete value={societe} onChange={setSociete} profile={profile} disabled={busy} />
 
       <Field label={!client && signed ? `Client (signé « ${signed} »)` : 'Client'}>
         <Select options={clients.map((c) => ({ value: c.name, label: c.name }))} value={client} onChange={(e) => { setForce(false); setClient(e.target.value); }}

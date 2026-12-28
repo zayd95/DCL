@@ -84,3 +84,11 @@
 .fiche-vente .paye { display: flex; align-items: center; gap: 10px; font-size: 15px; }
 .fiche-vente .paye > span:first-child { flex: 1; min-width: 0; }
 .fiche-vente .paye button { min-height: 44px; font-size: 14px; font-weight: 600; color: var(--color-brand); }
+
+/* Au nom de qui part la facture */
+.choix-societe p { font-size: 13px; line-height: 1.35; color: var(--color-text-secondary); margin-bottom: 6px; }
+.choix-societe > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.choix-societe button { min-height: 44px; min-width: 64px; padding: 4px 14px; border-radius: 14px; border: 1px solid var(--color-border-strong); font-size: 15px; font-weight: 600; line-height: 1.2; color: var(--color-text-primary); }
+.choix-societe button[aria-pressed='true'] { background: var(--color-brand); border-color: var(--color-brand); color: #fff; }
+.choix-societe button:disabled { opacity: .5; }
+.choix-societe small { display: block; font-size: 12px; font-weight: 500; color: var(--color-text-secondary); }

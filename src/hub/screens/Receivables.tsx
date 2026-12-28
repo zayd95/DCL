@@ -88,6 +88,8 @@ export function Receivables({ profile,initial,consume }: { profile: Profile;init
       supabase.from('payments').select('amount_xof,method,paid_at,reference,invoices!inner(number,client_id)').eq('invoices.client_id', c.client_id)
         .order('paid_at', { ascending: false }).limit(10),
     ]);
+    // Le relevé part au nom de la société à qui le client doit
+    void rpc<string | null>('client_firms', { p_client: c.client_id }).then((x) => { if (x) setFirm(x); }).catch(() => undefined);
     setNotes((n.data ?? []) as Note[]);
     setPayments((p.data ?? []) as unknown as Payment[]);
   };

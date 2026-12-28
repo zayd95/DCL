@@ -7,9 +7,10 @@ import { cx } from '../cx';
 import { useNav } from '../nav';
 import { overStock } from '../brain/order';
 import { charger, fichierPdf, partager, type Chargee } from '../facture/charger';
-import { entreprise, manque } from '../facture/entreprise';
+import { manque } from '../facture/entreprise';
+import { ChoixSociete } from '../facture/societes';
 import { Apercu } from '../facture/Apercu';
-import type { Entreprise, Modele } from '../facture/modeles';
+import type { Modele } from '../facture/modeles';
 import '../facture/facture.css';
 
 interface Product { sku: string; name: string; unit_type: string; default_price_xof: number | null }
@@ -43,6 +44,7 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
   const [lines, setLines] = useState<Line[]>([{ product: initial?.product??'', qty: initial?.qty??'', price: initial?.price??'' }]);
   const [dueDays, setDueDays] = useState('');
   const [notes, setNotes] = useState('');
+  const [societe, setSociete] = useState<string>();
   const [force, setForce] = useState(false);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [busy, setBusy] = useState(false);
@@ -90,7 +92,7 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
     try {
       const r = await rpc<{ invoice_id: string; invoice_number: string; total_xof: number }>('create_sale', {
         p_client: client, p_lines: payload, p_depot: depot || null,
-        p_due_days: dueDays ? Number(dueDays) : null, p_force: force, p_notes: notes || null,
+        p_due_days: dueDays ? Number(dueDays) : null, p_force: force, p_notes: notes || null, ...(societe ? { p_company: societe } : {}),
       });
       onDone(r);
     } catch (e) { setError((e as Error).message.replace(/^VENTE BLOQUÉE — /, 'Bloquée : ')); }
@@ -99,6 +101,7 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
 
   return (
     <div className="space-y-3">
+      <ChoixSociete value={societe} onChange={setSociete} profile={profile} disabled={busy} />
       <Field label="Client"><Select options={clients.map((c) => ({ value: c.name, label: c.name }))} value={client} onChange={(e) => setClient(e.target.value)} /></Field>
       {quote?.client && finance && (
         <div className="flex flex-wrap gap-2">
@@ -184,7 +187,7 @@ const STATUS: Record<string, { label: string; tone: 'ok' | 'warn' | 'danger' | '
 /** Facture : aperçu imprimable (PDF depuis l'iPhone), envoi WhatsApp, encaissement. */
 export function InvoiceView({ invoiceId, profile, onChange }: { invoiceId: string; profile: Profile; onChange?: (msg: string) => void }) {
   const { openOp, openSettings } = useNav();
-  const [d, setD] = useState<(Chargee & { e: Entreprise }) | null>(null);
+  const [d, setD] = useState<Chargee | null>(null);
   const [modele, setModele] = useState<Modele>('classique');
   const [sent, setSent] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -206,10 +209,10 @@ export function InvoiceView({ invoiceId, profile, onChange }: { invoiceId: strin
 
   useEffect(() => {
     let on = true;
-    Promise.all([charger({ id: invoiceId }), entreprise()]).then(([c, e]) => {
+    charger({ id: invoiceId }).then((c) => {
       if (!on) return;
       if (!c) { setError('Facture introuvable.'); return; }
-      setD({ ...c, e }); setModele((m) => (version ? m : e.modele ?? 'classique'));
+      setD(c); setModele((m) => (version ? m : c.e.modele ?? 'classique'));
     }).catch((x) => { if (on) setError((x as Error).message); });
     return () => { on = false; };
   }, [invoiceId, version]);
@@ -252,7 +255,7 @@ export function InvoiceView({ invoiceId, profile, onChange }: { invoiceId: strin
         <p className="flex justify-between gap-3 border-t border-border-default pt-2 text-body font-bold"><span>Total</span><span className="tabular-nums whitespace-nowrap">{fcfa(f.total)}</span></p>
       </div>
       {lack.length > 0 && <button onClick={() => openSettings('company')} className="w-full text-left rounded-2xl bg-status-warning-bg p-3 text-caption text-text-primary">
-        Il manque {lack.length > 1 ? lack.slice(0, -1).join(', ') + ' et ' + lack.at(-1) : lack[0]} sur vos factures. <b>Compléter une fois pour toutes</b></button>}
+        Il manque {lack.length > 1 ? lack.slice(0, -1).join(', ') + ' et ' + lack.at(-1) : lack[0]} sur les factures{inv.company ? ` ${inv.company}` : ''}. <b>Compléter une fois pour toutes</b></button>}
 
       <Apercu e={e} f={f} modele={modele} onModele={setModele} />
 
