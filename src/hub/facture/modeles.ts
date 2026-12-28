@@ -42,6 +42,7 @@ class Crayon {
   l(x1: number, y1: number, x2: number, y2: number, c = FILET, w = 0.7, dash?: number) { this.o.push({ t: 'trait', x1, y1, x2, y2, color: c, w, dash }); }
   logo(e: Entreprise, x: number, y: number, maxW: number, maxH: number, a: 'left' | 'right' | 'center' = 'left') {
     if (!e.logo || !e.logoW || !e.logoH) return { w: 0, h: 0 };
+    if (e.logoW > e.logoH) { maxW = Math.min(maxW, 100); maxH = Math.min(maxH, 40); } // plus large que haut, il porte déjà le nom : il reste discret
     const k = Math.min(maxW / e.logoW, maxH / e.logoH), w = e.logoW * k, h = e.logoH * k;
     this.o.push({ t: 'image', x: a === 'left' ? x : a === 'right' ? x - w : x - w / 2, y, w, h, src: e.logo }); return { w, h };
   }

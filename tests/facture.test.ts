@@ -63,3 +63,11 @@ test('un nom de client très long reste dans son cadre', () => {
     assert.ok(o.some((x) => x.t === 'rect' && x.w > 400 && x.y < tel.y - 40 && x.y + x.h > tel.y + 5 && x.y + x.h < tel.y + 20), m);
   }
 });
+
+test('un logo plus large que haut reste discret, un logo en hauteur garde sa taille', () => {
+  const image = (w: number, h: number, m: (typeof MODELES)[number]['value']) => { const t = dessiner({ ...plein, nom: 'EXEMPLE HOLDING GROUP SARL', logoW: w, logoH: h }, f(1), m)[0].traces.find((x) => x.t === 'image'); assert(t?.t === 'image'); return [Math.round(t.w), Math.round(t.h)]; };
+  for (const { value: m } of MODELES) { assert.deepEqual(image(360, 306, m), [47, 40]); assert.deepEqual(image(560, 142, m), [100, 25]); }
+  assert.deepEqual(image(312, 350, 'classique'), [66, 74]);
+  const nom = dessiner({ ...plein, nom: 'EXEMPLE HOLDING GROUP SARL', logoW: 360, logoH: 306 }, f(1), 'classique')[0].traces.filter((x) => x.t === 'texte' && x.s === 'EXEMPLE HOLDING GROUP SARL');
+  assert(nom.length >= 1);
+});
