@@ -6,18 +6,20 @@ import { Document } from '../icons';
 import { supabase, rpc, type Profile } from '../supabase';
 import { Screen, Card, Badge, Empty, ErrorNote, Sheet, Field, Input, Select, Button, fcfa, shortDate } from '../ui';
 import { cx } from '../cx';
-import { InvoiceForm, InvoiceView, waNumber } from './Billing';
+import { InvoiceForm, InvoiceView, direFactures, waNumber } from './Billing';
 import { useFullView } from '../prefs';
+import { ChoixSociete, FiltreSociete, Pastille, useSocietes } from '../facture/societes';
 
 interface ClientBalance {
   client_id: string; client_name: string; phone: string | null; credit_limit_xof: number;
   balance_xof: number; overdue_xof: number; max_days_overdue: number | null; open_invoices: number; over_limit: boolean;
+  companies?: { code: string; balance_xof: number; overdue_xof: number }[] | null;
 }
 interface Receivable {
   invoice_id: string; number: string; kind: string; issue_date: string; due_date: string; client_id: string; client_name: string;
-  total_xof: number; paid_xof: number; balance_xof: number; days_overdue: number; aging_bucket: string;
+  total_xof: number; paid_xof: number; balance_xof: number; days_overdue: number; aging_bucket: string; company?: string; to_company_id?: string | null;
 }
-interface InvoiceRow { id: string; number: string; kind: string; issue_date: string; due_date: string; status: string; total_xof: number; paid_xof: number; clients: { name: string } }
+interface InvoiceRow { id: string; number: string; kind: string; issue_date: string; due_date: string; status: string; total_xof: number; paid_xof: number; company?: string; clients: { name: string } }
 interface Note { id: string; kind: string; note: string | null; promised_date: string | null; promised_xof: number | null; status: string; created_at: string }
 interface Payment { amount_xof: number; method: string; paid_at: string; reference: string | null; invoices: { number: string } }
 
@@ -46,7 +48,8 @@ export function Receivables({ profile,initial,consume }: { profile: Profile;init
   const [rows, setRows] = useState<ClientBalance[]>([]);
   const [recv, setRecv] = useState<Receivable[]>([]);
   const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
-  const [paidMonth, setPaidMonth] = useState(0);
+  const [paidRows, setPaidRows] = useState<{ amount_xof: number; invoices: { company: string; to_company_id: string | null } | null }[]>([]);
+  const societes = useSocietes(), [soc, setSoc] = useState(''), [chez, setChez] = useState('');
   const [sel, setSel] = useState<ClientBalance | null>(null);
   const [selInvoice, setSelInvoice] = useState<string | null>(null);
   const [newInvoice, setNewInvoice] = useState<{ client?: string } | null>(null);
@@ -64,14 +67,14 @@ export function Receivables({ profile,initial,consume }: { profile: Profile;init
     const [b, r, i, p] = await Promise.all([
       supabase.from('v_client_balances').select('*').gt('balance_xof', 0).order('overdue_xof', { ascending: false }).order('balance_xof', { ascending: false }),
       supabase.from('v_receivables').select('*'),
-      supabase.from('invoices').select('id,number,kind,issue_date,due_date,status,total_xof,paid_xof,clients(name)').order('created_at', { ascending: false }).limit(60),
-      supabase.from('payments').select('amount_xof').gte('paid_at', month.toISOString().slice(0, 10)),
+      supabase.from('invoices').select('id,number,kind,issue_date,due_date,status,total_xof,paid_xof,company,clients(name)').order('created_at', { ascending: false }).limit(60),
+      supabase.from('payments').select('amount_xof,invoices(company,to_company_id)').gte('paid_at', month.toISOString().slice(0, 10)),
     ]);
     setError(b.error?.message ?? null);
     setRows((b.data ?? []) as ClientBalance[]);
     setRecv((r.data ?? []) as Receivable[]);
     setInvoices((i.data ?? []) as unknown as InvoiceRow[]);
-    setPaidMonth(((p.data ?? []) as { amount_xof: number }[]).reduce((s, x) => s + Number(x.amount_xof), 0));
+    setPaidRows((p.data ?? []) as unknown as typeof paidRows);
   }, []);
 
   useEffect(() => {
@@ -81,15 +84,13 @@ export function Receivables({ profile,initial,consume }: { profile: Profile;init
   }, [load]);
 
   const openClient = async (c: ClientBalance) => {
-    setSel(c); setPay({ amount: '', method: 'especes', reference: '' }); setError(null); setTerms(null);
+    setSel(c); setChez(soc || ((c.companies?.length ?? 0) === 1 ? c.companies![0].code : '')); setPay({ amount: '', method: 'especes', reference: '' }); setError(null); setTerms(null);
     setNv({ kind: 'appel', note: '', date: '', amount: '' });
     const [n, p] = await Promise.all([
       supabase.from('collection_notes').select('*').eq('client_id', c.client_id).order('created_at', { ascending: false }).limit(20),
       supabase.from('payments').select('amount_xof,method,paid_at,reference,invoices!inner(number,client_id)').eq('invoices.client_id', c.client_id)
         .order('paid_at', { ascending: false }).limit(10),
     ]);
-    // Le relevé part au nom de la société à qui le client doit
-    void rpc<string | null>('client_firms', { p_client: c.client_id }).then((x) => { if (x) setFirm(x); }).catch(() => undefined);
     setNotes((n.data ?? []) as Note[]);
     setPayments((p.data ?? []) as unknown as Payment[]);
   };
@@ -99,9 +100,9 @@ export function Receivables({ profile,initial,consume }: { profile: Profile;init
     setBusy(true); setError(null);
     try {
       const r = await rpc<{ remaining_balance_xof: number }>('record_client_payment', {
-        p_client: sel.client_name, p_amount_xof: Math.round(Number(pay.amount)), p_method: pay.method, p_reference: pay.reference || null,
+        p_client: sel.client_name, p_amount_xof: Math.round(Number(pay.amount)), p_method: pay.method, p_reference: pay.reference || null, ...(chez && societes.length > 1 ? { p_company: chez } : {}),
       });
-      setNotice(`${fcfa(pay.amount)} encaissés pour ${sel.client_name}. Reste dû : ${fcfa(r.remaining_balance_xof)}.`);
+      setNotice(`${fcfa(pay.amount)} encaissés pour ${sel.client_name}${chez && societes.length > 1 ? ` chez ${chez}` : ''}. Reste dû : ${fcfa(r.remaining_balance_xof)}.`);
       setSel(null); load();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
@@ -131,16 +132,28 @@ export function Receivables({ profile,initial,consume }: { profile: Profile;init
     setTerms(null); setNotice('Conditions mises à jour.'); load();
   };
 
-  const total = rows.reduce((s, r) => s + Number(r.balance_xof), 0);
-  const overdue = rows.reduce((s, r) => s + Number(r.overdue_xof), 0);
-  const aging = BUCKETS.map((b) => ({ ...b, value: recv.filter((r) => r.aging_bucket === b.key).reduce((s, r) => s + Number(r.balance_xof), 0) }));
-  const shown = rows.filter((r) => filter === 'tous' || (filter === 'retard' ? r.overdue_xof > 0 : r.over_limit));
-  const clientInvoices = sel ? recv.filter((r) => r.client_id === sel.client_id).sort((a, b) => a.due_date.localeCompare(b.due_date)) : [];
+  // Une société, ou toutes : ce que nos sociétés se doivent entre elles ne compte pas dans le total
+  const interne = (to?: string | null) => !soc && !!to && societes.some((s) => s.id === to);
+  const vues = recv.filter((r) => (!soc || r.company === soc) && !interne(r.to_company_id));
+  const total = vues.reduce((s, r) => s + Number(r.balance_xof), 0);
+  const overdue = vues.reduce((s, r) => s + (r.days_overdue > 0 ? Number(r.balance_xof) : 0), 0);
+  const paidMonth = paidRows.filter((p) => (!soc || p.invoices?.company === soc) && !interne(p.invoices?.to_company_id)).reduce((s, x) => s + Number(x.amount_xof), 0);
+  const part = (c: ClientBalance): ClientBalance => {
+    const d = soc ? c.companies?.find((x) => x.code === soc) : undefined;
+    return !soc ? c : { ...c, balance_xof: Number(d?.balance_xof ?? 0), overdue_xof: Number(d?.overdue_xof ?? 0), over_limit: c.credit_limit_xof > 0 && Number(d?.balance_xof ?? 0) > c.credit_limit_xof, open_invoices: recv.filter((r) => r.client_id === c.client_id && r.company === soc).length };
+  };
+  const aging = BUCKETS.map((b) => ({ ...b, value: vues.filter((r) => r.aging_bucket === b.key).reduce((s, r) => s + Number(r.balance_xof), 0) }));
+  const shown = rows.map(part).filter((r) => r.balance_xof > 0).filter((r) => filter === 'tous' || (filter === 'retard' ? r.overdue_xof > 0 : r.over_limit));
+  const clientInvoices = sel ? recv.filter((r) => r.client_id === sel.client_id && (!chez || r.company === chez)).sort((a, b) => a.due_date.localeCompare(b.due_date)) : [];
 
+  // Un relevé et un paiement concernent une seule société
+  const aQui = societes.length > 1 && (sel?.companies?.length ?? 0) > 1;
+  const du = aQui && chez ? sel!.companies!.find((x) => x.code === chez) : undefined, doit = Number(du?.balance_xof ?? sel?.balance_xof ?? 0), retard = Number(du?.overdue_xof ?? sel?.overdue_xof ?? 0);
+  const nom = societes.length > 1 ? societes.find((s) => s.code === chez)?.name : firm;
   const reminder = (c: ClientBalance) =>
-    `Bonjour ${c.client_name}, voici votre relevé${firm ? ` chez ${firm}` : ''} :\n` +
+    `Bonjour ${c.client_name}, voici votre relevé${nom ? ` chez ${nom}` : ''} :\n` +
     clientInvoices.map((i) => `• ${i.number} du ${shortDate(i.issue_date)} : ${fcfa(i.balance_xof)}${i.days_overdue > 0 ? ` (échue depuis ${i.days_overdue} j)` : ` (échéance ${shortDate(i.due_date)})`}`).join('\n') +
-    `\nTotal dû : ${fcfa(c.balance_xof)}` + (c.overdue_xof > 0 ? `, dont ${fcfa(c.overdue_xof)} échus.` : '.') +
+    `\nTotal dû : ${fcfa(doit)}` + (retard > 0 ? `, dont ${fcfa(retard)} échus.` : '.') +
     '\nPaiement possible par Wave, Orange Money ou virement. Merci de nous indiquer la date de règlement.';
 
   return (
@@ -155,6 +168,7 @@ export function Receivables({ profile,initial,consume }: { profile: Profile;init
       {notice && <p className="rounded-2xl bg-surface-card text-caption px-4 py-3" onClick={() => setNotice(null)}>
         <span className="text-status-success font-semibold">Fait · </span>{notice}</p>}
 
+      <FiltreSociete value={soc} onChange={setSoc} />
       {/* Synthèse */}
       <div className="bg-surface-card rounded-2xl p-4 space-y-3">
         <div className="hub-receivable">
@@ -203,7 +217,7 @@ export function Receivables({ profile,initial,consume }: { profile: Profile;init
             <div className="flex justify-between items-start gap-3">
               <div className="min-w-0">
                 <p className="text-body font-bold truncate">{c.client_name}</p>
-                <p className="text-caption text-text-muted">{c.open_invoices} facture{c.open_invoices > 1 ? 's' : ''} ouverte{c.open_invoices > 1 ? 's' : ''}</p>
+                <p className="text-caption text-text-muted">{c.open_invoices} facture{c.open_invoices > 1 ? 's' : ''} ouverte{c.open_invoices > 1 ? 's' : ''}{!soc && societes.length > 1 && c.companies?.map((x) => <React.Fragment key={x.code}> <Pastille code={x.code} /></React.Fragment>)}</p>
               </div>
               <p className="text-body font-bold text-brand-ink shrink-0 tabular-nums">{fcfa(c.balance_xof)}</p>
             </div>
@@ -220,9 +234,9 @@ export function Receivables({ profile,initial,consume }: { profile: Profile;init
           </Card>
         ))}
       </> : <>
-        {invoices.length === 0 && <Empty>Aucune facture.</Empty>}
+        {invoices.filter((i) => !soc || i.company === soc).length === 0 && <Empty>Aucune facture.</Empty>}
         <div className="bg-surface-card rounded-2xl overflow-hidden">
-          {invoices.map((i, k) => {
+          {invoices.filter((i) => !soc || i.company === soc).map((i, k) => {
             const void_ = i.status === 'annulee';
             const bal = void_ ? 0 : Number(i.total_xof) - Number(i.paid_xof);
             const late = bal > 0 && i.status !== 'annulee' && new Date(i.due_date) < new Date(new Date().toDateString());
@@ -230,7 +244,7 @@ export function Receivables({ profile,initial,consume }: { profile: Profile;init
               <button key={i.id} onClick={() => setSelInvoice(i.id)} className={cx('w-full flex items-center justify-between gap-3 px-4 py-3 text-left', k > 0 && 'border-t border-border-default')}>
                 <span className="min-w-0">
                   <span className="block text-body text-text-primary truncate">{i.clients?.name}</span>
-                  <span className="block text-caption text-text-muted">{i.number} · {shortDate(i.issue_date)}</span>
+                  <span className="block text-caption text-text-muted">{i.number} · {shortDate(i.issue_date)} {!soc && <Pastille code={i.company} />}</span>
                 </span>
                 <span className="text-right shrink-0">
                   <span className="block text-body font-semibold tabular-nums">{fcfa(i.total_xof)}</span>
@@ -247,16 +261,18 @@ export function Receivables({ profile,initial,consume }: { profile: Profile;init
       {/* Fiche client */}
       <Sheet open={!!sel} title={sel?.client_name ?? ''} onClose={() => setSel(null)}>
         {sel && <>
+          {aQui && <ChoixSociete titre={`${sel.client_name} doit à plusieurs sociétés`} parmi={sel.companies!.map((x) => x.code)} value={chez} onChange={(c) => { setChez(c); setPay({ ...pay, amount: '' }); }} profile={profile} disabled={busy} />}
           <div className="rounded-2xl bg-surface-subtle p-4 space-y-1">
-            <div className="flex justify-between"><span className="text-caption text-text-secondary">Doit</span><b className="tabular-nums">{fcfa(sel.balance_xof)}</b></div>
-            {sel.overdue_xof > 0 && <div className="flex justify-between text-status-danger"><span className="text-caption">En retard</span><b className="tabular-nums">{fcfa(sel.overdue_xof)} · {sel.max_days_overdue} j</b></div>}
-            <div className="flex justify-between"><span className="text-caption text-text-secondary">Limite de crédit</span>
+            {aQui && !chez ? sel.companies!.map((x) => <div key={x.code} className="flex justify-between"><span className="text-caption text-text-secondary">Doit à {x.code}</span><b className="tabular-nums">{fcfa(x.balance_xof)}</b></div>)
+              : <div className="flex justify-between"><span className="text-caption text-text-secondary">Doit{chez && societes.length > 1 ? ` à ${chez}` : ''}</span><b className="tabular-nums">{fcfa(doit)}</b></div>}
+            {retard > 0 && <div className="flex justify-between text-status-danger"><span className="text-caption">En retard</span><b className="tabular-nums">{fcfa(retard)}{!aQui && ` · ${sel.max_days_overdue} j`}</b></div>}
+            <div className="flex justify-between"><span className="text-caption text-text-secondary">Limite de crédit{societes.length > 1 ? ', par société' : ''}</span>
               <span className="tabular-nums">{sel.credit_limit_xof ? fcfa(sel.credit_limit_xof) : 'aucune'}</span></div>
           </div>
 
           <div className="grid grid-cols-4 gap-2">
             {sel.phone && <a href={`tel:${sel.phone}`} className="flex flex-col items-center gap-1 rounded-2xl bg-surface-subtle py-3 text-micro font-semibold text-brand"><Phone size={18} />Appeler</a>}
-            {sel.phone && <a href={`https://wa.me/${waNumber(sel.phone)}?text=${encodeURIComponent(reminder(sel))}`} target="_blank" rel="noreferrer"
+            {sel.phone && (!aQui || chez) && <a href={`https://wa.me/${waNumber(sel.phone)}?text=${encodeURIComponent(reminder(sel))}`} target="_blank" rel="noreferrer"
               className="flex flex-col items-center gap-1 rounded-2xl bg-status-success-bg py-3 text-micro font-semibold text-status-success"><MessageCircle size={18} />Relevé</a>}
             <button onClick={() => { setNewInvoice({ client: sel.client_name }); setSel(null); }}
               className="flex flex-col items-center gap-1 rounded-2xl bg-surface-subtle py-3 text-micro font-semibold text-brand"><Document size={18} />Facturer</button>
@@ -277,7 +293,7 @@ export function Receivables({ profile,initial,consume }: { profile: Profile;init
           <div className="bg-surface-card border border-border-default rounded-2xl overflow-hidden">
             {clientInvoices.map((i, k) => (
               <button key={i.invoice_id} onClick={() => setSelInvoice(i.invoice_id)} className={cx('w-full flex justify-between gap-3 px-4 py-3 text-left', k > 0 && 'border-t border-border-default')}>
-                <span><span className="block text-body">{i.number}</span>
+                <span><span className="block text-body">{i.number} {aQui && !chez && <Pastille code={i.company} />}</span>
                   <span className={cx('block text-caption', i.days_overdue > 0 ? 'text-status-danger' : 'text-text-muted')}>
                     {i.days_overdue > 0 ? `En retard de ${i.days_overdue} j` : `Échéance ${shortDate(i.due_date)}`}</span></span>
                 <span className="text-body font-semibold tabular-nums">{fcfa(i.balance_xof)}</span>
@@ -287,7 +303,7 @@ export function Receivables({ profile,initial,consume }: { profile: Profile;init
 
           <p className="text-caption text-text-secondary px-1 pt-1">Encaisser</p>
           <div className="grid grid-cols-2 gap-2">
-            <Field label="Montant"><Input inputMode="numeric" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value.replace(/\D/g, '') })} placeholder={String(sel.balance_xof)} /></Field>
+            <Field label="Montant"><Input inputMode="numeric" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value.replace(/\D/g, '') })} placeholder={String(doit)} /></Field>
             <Field label="Mode"><Select options={METHODS} value={pay.method} onChange={(e) => setPay({ ...pay, method: e.target.value })} /></Field>
           </div>
           <Field label="Référence (optionnel)"><Input value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} placeholder="N° transaction Wave…" /></Field>
@@ -341,7 +357,7 @@ export function Receivables({ profile,initial,consume }: { profile: Profile;init
 
       <Sheet open={!!newInvoice} title="Nouvelle facture" onClose={() => setNewInvoice(null)}>
         {newInvoice && <InvoiceForm profile={profile} initialClient={newInvoice.client}
-          onDone={(r) => { setNewInvoice(null); setNotice(`Facture ${r.invoice_number} créée : ${fcfa(r.total_xof)}.`); load(); setSelInvoice(r.invoice_id); }} />}
+          onDone={(r) => { setNewInvoice(null); setNotice(direFactures(r)); load(); setSelInvoice(r.invoice_id); }} />}
       </Sheet>
       </>}
     </Screen>

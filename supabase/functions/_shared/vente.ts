@@ -47,7 +47,7 @@ function lireLigne(l: Args, products: Produit[], deja: Set<string>, societes: So
 }
 
 /** Société qui facture, avec son logo et ses numéros. */
-export type Societe = { code: string; name: string; is_default: boolean; ready: boolean };
+export type Societe = { id?: string; code: string; name: string; is_default: boolean; ready: boolean };
 /** « boxus », « Boxus Holding », « next trade » : la société dont on parle, ou rien. */
 export function quelleSociete(ecrit: unknown, societes: Societe[]): Societe | undefined {
   const p = plat(ecrit);
@@ -57,7 +57,7 @@ export function quelleSociete(ecrit: unknown, societes: Societe[]): Societe | un
     ?? societes.find((s) => s.code === rapprocher(colle, societes.map((x) => x.code)).sur)
     ?? societes.find((s) => s.name === rapprocher(p, societes.map((x) => x.name).filter(Boolean)).sur);
 }
-const AU_NOM = /\b(?:au nom d[eu]|pour le compte d[eu]|(?:sous|avec) (?:le nom|l entete|le logo) d[eu]|(?:par|avec|sur) la societe|(?:on behalf|in the name) of|ci turu|e innde) (?:la societe |societe )?/;
+const AU_NOM = /\b(?:au nom d[eu]?|pour le compte d[eu]?|(?:sous|avec) (?:le nom|l entete|le logo) d[eu]?|(?:par|avec|sur) la societe|(?:on behalf|in the name) of|ci turu|e innde) (?:la societe |societe )?/;
 /** Ce que la phrase dit elle-même : « … au nom de BOXUS ». « Au nom de Moussa » désigne un client : rien. */
 export function societeNommee(texte: string, societes: Societe[]): Societe | undefined {
   const t = plat(texte), m = AU_NOM.exec(t);
@@ -99,7 +99,7 @@ export function autreSociete(texte: string, ouverte: Vente, societes: Societe[],
   const reste = t.replace(AU_NOM, "").split(" ").filter((w) => !/^(?:non|no|nan|ok|oui|pardon|plutot|finalement|euh|en|fait|mets?|mettre|fais|facture[rz]?|la|le|l|change[rz]?|c|est|ce|sera|de|du|au|a|avec|sur|par|pour|nom|societe|logo|entete|the|put|it|under|use|company|deedeet|waaw)$/.test(w)).join(" ");
   if (!reste || reste.split(" ").length > 3) return undefined;
   const s = quelleSociete(reste, societes);
-  if (!s || (!nette && rapprocher(reste, clients).sur)) return undefined;
+  if (!s || (!nette && rapprocher(reste, clients.filter((c) => !societes.some((x) => x.name === c))).sur)) return undefined;
   return poserSociete(ouverte, s);
 }
 

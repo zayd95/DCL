@@ -28,6 +28,7 @@ export type Review = {
 };
 export type Lot = {
   id: string;
+  company?: string;
   lot: string;
   productId?: string;
   product: string;
@@ -99,7 +100,7 @@ export function analyse(l: Lot, today: string) {
     margin,
     flags,
     days,
-    owner: review?.owner || 'Non affecté',
+    owner: review?.owner || l.company || 'Non affecté',
   };
 }
 export type Result = ReturnType<typeof analyse>;

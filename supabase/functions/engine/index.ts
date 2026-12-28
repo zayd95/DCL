@@ -204,10 +204,16 @@ async function notify(admin: SupabaseClient): Promise<number> {
   const vapid = subs?.length ? await ensureVapid(admin) : null;
   if (vapid) webpush.setVapidDetails("mailto:depotek@ods.sn", vapid.public, vapid.private);
 
+  // Les sociétés de chaque personne, pour les boutons d'un document
+  const lues = new Map<string, Promise<string[]>>();
+  const codes = (id: string) => lues.get(id) ?? lues.set(id, (async () => {
+    const { data } = await admin.rpc("user_companies", { p_user: id });
+    return ((await admin.from("companies").select("code").eq("active", true).in("id", data ?? []).order("code")).data ?? []).map((c) => c.code as string);
+  })()).get(id)!;
   for (const t of tasks) {
     const who = (people ?? []).filter((p) => ((droits ?? []) as Any[]).some((d) => d.task_id === t.id && d.user_id === p.id));
     const ids = new Set(who.map((p) => p.id));
-    for (const p of who) if (p.telegram_chat_id) await telegram("sendMessage", { chat_id: p.telegram_chat_id, ...telegramMessage(t, APP_URL) });
+    for (const p of who) if (p.telegram_chat_id) await telegram("sendMessage", { chat_id: p.telegram_chat_id, ...telegramMessage(t, APP_URL, await codes(p.id)) });
     if (vapid) await push(admin, (subs ?? []).filter((s) => ids.has(s.user_id)), { title: t.title, body: String(t.body).slice(0, 180), url: `${APP_URL}/?tache=${t.id}`, tag: t.id });
   }
   return tasks.length;

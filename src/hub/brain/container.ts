@@ -4,7 +4,7 @@ export type ContainerLine = {
 };
 export type ContainerRow = {
   id: string; number: string; supplier: string | null; invoice_ref: string; currency: 'XOF' | 'EUR' | 'USD'; fx_rate_to_xof: number | null; eta: string | null;
-  status: 'en_route' | 'recu'; lines: ContainerLine[]; fees: Record<string, string>; fees_xof: number; received_at: string | null;
+  status: 'en_route' | 'recu'; lines: ContainerLine[]; fees: Record<string, string>; fees_xof: number; received_at: string | null; company?: string | null;
 };
 export const num = (s: string | number | null | undefined) => Number(String(s ?? '').replace(/[\s\u00a0\u202f]/g, '').replace(',', '.')) || 0;
 

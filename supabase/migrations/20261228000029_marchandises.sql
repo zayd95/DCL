@@ -466,6 +466,9 @@ select patch_fn('review_lot(uuid,bigint,text,text,numeric,bigint,text)', 'if p_r
     raise exception ''Ce lot est à %. Pour le passer à une autre société, vendez-le-lui.'', (select company_code(company_id) from public.lots where id = p_id); end if;
   if p_revision is distinct from');
 
+-- Pilotage : un lot sans dossier montre déjà sa société
+select patch_fn('pilot_snapshot()', 'jsonb_build_object(''held'',', 'jsonb_build_object(''company'',(select public.company_code(z.company_id) from public.lots z where z.id=(x->>''id'')::uuid),''held'',');
+
 -- ─── 7. Vendre : la marchandise désigne la société ───────────────────────────
 
 /* Qui a ce produit en stock, à vendre, parmi mes sociétés */
@@ -986,6 +989,14 @@ select patch_fn('decide_task(uuid,text,uuid,jsonb)', E'    v_uid := p_as_user;\n
   'v_res := create_purchase_order(a->>''produit''', E'perform set_config(''depotek.view'', coalesce(t.company_id::text, ''''), true);\n      v_res := create_purchase_order(a->>''produit''',
   'a->>''fournisseur'', a->>''conteneur'', a->>''reference'');', 'a->>''fournisseur'', a->>''conteneur'', a->>''reference'', null, null, coalesce(nullif(a->>''societe'', ''''), company_code(t.company_id)));',
   'coalesce(nullif(a->>''mode'', ''''), ''autre'')::payment_method, a->>''reference'');', 'coalesce(nullif(a->>''mode'', ''''), ''autre'')::payment_method, a->>''reference'', coalesce(nullif(a->>''societe'', ''''), company_code(t.company_id)));');
+
+-- Document validé sans société alors qu'il en faut une : la tâche reste ouverte, avec la question
+select patch_fn('decide_task(uuid,text,uuid,jsonb)', 'a := coalesce(p_args, t.action->''args'', ''{}''::jsonb);', 'a := coalesce(t.action->''args'', ''{}''::jsonb) || coalesce(p_args, ''{}''::jsonb);',
+  E'  begin\n    if v_tool is null then', E'  if t.company_id is null and coalesce(a->>''societe'', '''') = '''' then
+    if v_tool = ''reception'' and array_length(my_companies(), 1) > 1 then raise exception ''À quelle société appartient cette marchandise ?''; end if;
+    if v_tool = ''encaissement'' and (select count(*) from v_client_company_balances b join clients c on c.id = b.client_id where lower(c.name) = lower(a->>''client'') and b.balance_xof > 0) > 1 then raise exception ''Quelle société a reçu ce paiement ?''; end if;
+  end if;
+  begin\n    if v_tool is null then');
 
 -- Une vente entre nos sociétés qu'on annule n'est pas une perte, ni un inventaire
 select patch_fn('engine_scan()', 'where m.type in (''loss'', ''adjustment'') and m.qty < 0', 'where m.type in (''loss'', ''adjustment'') and m.qty < 0 and not (coalesce(m.reason, '''') like ''Annulation %'' and exists (select 1 from lot_origins o where o.lot_id = m.lot_id))');

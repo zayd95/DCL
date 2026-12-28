@@ -8,21 +8,26 @@ import { useNav } from '../nav';
 import { overStock } from '../brain/order';
 import { charger, fichierPdf, partager, type Chargee } from '../facture/charger';
 import { manque } from '../facture/entreprise';
-import { ChoixSociete } from '../facture/societes';
+import { DeQuelleSociete, Pastille, QuiFacture, type LigneDe, type PartDe } from '../facture/societes';
 import { Apercu } from '../facture/Apercu';
 import type { Modele } from '../facture/modeles';
 import '../facture/facture.css';
 
 interface Product { sku: string; name: string; unit_type: string; default_price_xof: number | null }
-interface QuoteLine {
+interface QuoteLine extends LigneDe {
   product: string; sku: string; unit: string; qty: number; price: number | null; default_price: number | null; available: number;
   line_total: number; cost: number; margin: number; unit_cost: number | null; warnings: string[];
 }
 export interface Quote {
   client: string | null; credit_limit: number | null; terms_days: number | null; balance: number; overdue: number;
-  total: number; cost: number; margin: number; margin_pct: number | null; over_limit: boolean; ok: boolean; due_date: string; lines: QuoteLine[];
+  total: number; cost: number; margin: number; margin_pct: number | null; over_limit: boolean; ok: boolean; due_date: string; lines: QuoteLine[]; companies?: PartDe[]; to_company?: string | null;
 }
-type Line = { product: string; qty: string; price: string };
+type Line = { product: string; qty: string; price: string; company?: string };
+
+export type Vendu = { invoice_id: string; invoice_number: string; total_xof: number; invoices?: { company: string; invoice_number: string; total_xof: number }[]; to_company?: string | null };
+/** « Facture FAC-… créée », ou une par société. */
+export const direFactures = (r: Vendu) => (r.invoices?.length ?? 0) > 1 ? `${r.invoices!.length} factures créées : ${r.invoices!.map((f) => `${f.company} ${f.invoice_number}, ${fcfa(f.total_xof)}`).join(' ; ')}.`
+  : `Facture ${r.invoice_number} créée : ${fcfa(r.total_xof)}.${r.to_company ? ` La marchandise est chez ${r.to_company}.` : ''}`;
 
 export const waNumber = (phone: string) => {
   const d = phone.replace(/\D/g, '');
@@ -32,7 +37,7 @@ export const waNumber = (phone: string) => {
 /** Nouvelle facture : plusieurs produits, contrôle en direct du stock, du prix de revient, de la marge et du crédit. */
 export function InvoiceForm({ profile, initialClient, initial, currentDraft, onDone }: {
   initial?: Record<string,string>; currentDraft?:()=>boolean;
-  profile: Profile; initialClient?: string; onDone: (r: { invoice_id: string; invoice_number: string; total_xof: number }) => void;
+  profile: Profile; initialClient?: string; onDone: (r: Vendu) => void;
 }) {
   const finance = canSeeFinance(profile.role);
   const manager = canManage(profile.role);
@@ -44,7 +49,6 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
   const [lines, setLines] = useState<Line[]>([{ product: initial?.product??'', qty: initial?.qty??'', price: initial?.price??'' }]);
   const [dueDays, setDueDays] = useState('');
   const [notes, setNotes] = useState('');
-  const [societe, setSociete] = useState<string>();
   const [force, setForce] = useState(false);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [busy, setBusy] = useState(false);
@@ -61,7 +65,7 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
   }, []);
 
   const payload = useMemo(() => lines.filter((l) => l.product).map((l) => ({
-    product: l.product, qty: Number(l.qty.replace(',', '.')) || 0, ...(l.price ? { price: Math.round(Number(l.price.replace(/\s/g, ''))) } : {}),
+    product: l.product, qty: Number(l.qty.replace(',', '.')) || 0, ...(l.price ? { price: Math.round(Number(l.price.replace(/\s/g, ''))) } : {}), ...(l.company ? { company: l.company } : {}),
   })), [lines]);
 
   // Aperçu en direct (prix, stock, marge, crédit)
@@ -75,7 +79,7 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
     return () => window.clearTimeout(timer.current);
   }, [payload, client, depot]);
 
-  const setLine = (i: number, k: keyof Line, val: string) => setLines(lines.map((l, j) => (j === i ? { ...l, [k]: val } : l)));
+  const setLine = (i: number, k: keyof Line, val: string) => setLines(lines.map((l, j) => (j === i ? { ...l, ...(k === 'product' ? { company: undefined } : {}), [k]: val } : l)));
   // Une ligne d'aperçu par ligne remplie, dans le même ordre (le même produit peut revenir)
   const qline = (i: number) => {
     const q = lines[i].product ? quote?.lines[lines.slice(0, i).filter((l) => l.product).length] : undefined;
@@ -83,6 +87,8 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
   };
   const short = quote ? overStock(payload, quote.lines) : null;
   const blocked = !!quote && (!quote.ok || !!short);
+  // Société à choisir ou profil à compléter : aucune dérogation ne les remplace
+  const attend = !!quote && (quote.lines.some((l) => l.choices?.length) || !!quote.companies?.some((c) => !c.ready));
   const unfinished = payload.some((l) => !(l.qty > 0));
 
   const submit = async () => {
@@ -90,9 +96,9 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
     if(currentDraft&&!currentDraft()){setError('Brouillon remplacé ou expiré. Reviens dans OURY.');return;}
     setBusy(true); setError(null);
     try {
-      const r = await rpc<{ invoice_id: string; invoice_number: string; total_xof: number }>('create_sale', {
+      const r = await rpc<Vendu>('create_sale', {
         p_client: client, p_lines: payload, p_depot: depot || null,
-        p_due_days: dueDays ? Number(dueDays) : null, p_force: force, p_notes: notes || null, ...(societe ? { p_company: societe } : {}),
+        p_due_days: dueDays ? Number(dueDays) : null, p_force: force, p_notes: notes || null,
       });
       onDone(r);
     } catch (e) { setError((e as Error).message.replace(/^VENTE BLOQUÉE — /, 'Bloquée : ')); }
@@ -101,7 +107,6 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
 
   return (
     <div className="space-y-3">
-      <ChoixSociete value={societe} onChange={setSociete} profile={profile} disabled={busy} />
       <Field label="Client"><Select options={clients.map((c) => ({ value: c.name, label: c.name }))} value={client} onChange={(e) => setClient(e.target.value)} /></Field>
       {quote?.client && finance && (
         <div className="flex flex-wrap gap-2">
@@ -132,11 +137,12 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
             </div>
             {q && (
               <p className="text-caption text-text-secondary">
-                {qty(q.available)} dispo · {fcfa(q.line_total)}
+                {(quote?.companies?.length ?? 0) > 1 && <><Pastille code={q.company} /> </>}{qty(q.available)} dispo · {fcfa(q.line_total)}
                 {finance && q.unit_cost != null && q.unit_cost > 0 && ` · revient à ${fcfa(q.unit_cost)} l’unité · marge ${fcfa(q.margin)}`}
               </p>
             )}
-            {q?.warnings.map((w) => (
+            <DeQuelleSociete ligne={q} disabled={busy} onPick={(code) => setLine(i, 'company', code)} />
+            {!q?.choices?.length && q?.warnings.map((w) => (
               <p key={w} className="flex items-center gap-1 text-caption text-status-danger font-semibold"><AlertTriangle size={14} /> {w}</p>
             ))}
           </div>
@@ -153,6 +159,7 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
       </div>
       <Field label="Note sur la facture"><Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Bon de commande n°…" /></Field>
 
+      <QuiFacture parts={quote?.companies} vers={quote?.to_company} profile={profile} />
       {quote && quote.total > 0 && (
         <div className="rounded-2xl bg-surface-subtle p-4 space-y-1">
           <div className="flex justify-between text-body"><span>Total</span><b className="tabular-nums">{fcfa(quote.total)}</b></div>
@@ -164,15 +171,15 @@ export function InvoiceForm({ profile, initialClient, initial, currentDraft, onD
         </div>
       )}
       {short && <ErrorNote error={`${short.name} est sur plusieurs lignes : ${qty(short.asked)} demandés au total, ${qty(short.available)} disponibles.`} />}
-      {blocked && !short && !unfinished && manager && (
+      {blocked && !short && !unfinished && manager && !attend && (
         <label className="flex items-center gap-2 text-caption text-text-secondary">
           <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> Dérogation manager (sera signalée)
         </label>
       )}
       {preview && <p className="text-caption text-status-warning" role="status">{preview}</p>}
       <ErrorNote error={error} />
-      <Button className="w-full" disabled={busy || !client || !payload.length || unfinished || !!short || (blocked && !force)} onClick={submit}>
-        {busy ? '…' : quote?.total ? `Créer la facture · ${fcfa(quote.total)}` : 'Créer la facture'}
+      <Button className="w-full" disabled={busy || !client || !payload.length || unfinished || !!short || attend || (blocked && !force)} onClick={submit}>
+        {busy ? '…' : `Créer ${(quote?.companies?.length ?? 0) > 1 ? `les ${quote!.companies!.length} factures` : 'la facture'}${quote?.total ? ` · ${fcfa(quote.total)}` : ''}`}
       </Button>
       <p className="text-caption text-text-muted text-center">Les lots qui expirent en premier sortent d’abord (FEFO). Le stock et la créance se mettent à jour tout de suite.</p>
     </div>

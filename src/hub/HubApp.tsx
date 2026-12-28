@@ -17,6 +17,7 @@ import { Settings } from './screens/Settings';
 import './theme.css';
 import './office/office.css';
 import { CashDesk } from './office/CashDesk';
+import { Enseigne } from './facture/societes';
 import { Guard, reportError, watchErrors } from './report';
 
 type Tab = 'accueil' | 'stock' | 'operations' | 'creances' | 'caisse';
@@ -154,7 +155,7 @@ export default function HubApp() {
     <NavContext.Provider value={{ openOp, openSettings, openInbox, openCommercial }}>
     <div className={cn('hub-shell hub-stage fixed inset-0 flex justify-center', desktop && 'office-shell')}>
       {desktop && <aside className="office-rail">
-        <div className="office-brand"><span><Parcel size={20} /></span><div><b>Depotek</b><small>OURY DIALLO SARL</small></div></div>
+        <div className="office-brand"><span><Parcel size={20} /></span><div><b>Depotek</b><small><Enseigne /></small></div></div>
         <span className="office-eyebrow"><Monitor size={14} /> ESPACE DE TRAVAIL</span>
         <nav aria-label="Navigation bureau">
           {tabs.filter(t => t.show).map(t => <button key={t.id} aria-current={layer === 'main' && tab === t.id ? 'page' : undefined} onClick={() => navigate(t.id)}>

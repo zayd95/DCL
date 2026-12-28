@@ -7,7 +7,7 @@ import type { SettingsPanel } from '../nav';
 import { cx } from '../cx';
 import { NotificationSettings } from './Notifications';
 import { Entreprise } from './Entreprise';
-import { useSocietes } from '../facture/societes';
+import { CocherSocietes, useSocietes } from '../facture/societes';
 import { RoomForm, RoomSheet, useRooms, type Room } from './Rooms';
 import { setFullView, useFullView } from '../prefs';
 
@@ -17,10 +17,10 @@ type Edit = { kind: 'depot' | 'product' | 'client' | 'room'; id?: string } | nul
 interface Depot { id: string; code: string; name: string; type: string; address: string | null; active: boolean }
 interface Product {
   id: string; sku: string; name: string; category: string; unit_type: string; unit_weight_kg: number | null;
-  default_price_xof: number | null; min_stock: number; lead_time_days: number; active: boolean;
+  default_price_xof: number | null; min_stock: number; lead_time_days: number; active: boolean; company_ids?: string[];
 }
 interface Client {
-  id: string; name: string; phone: string | null; type: string; credit_limit_xof: number; payment_terms_days: number; active: boolean;
+  id: string; name: string; phone: string | null; type: string; credit_limit_xof: number; payment_terms_days: number; active: boolean; companies?: string[];
 }
 
 const ROLE_LABEL: Record<string, string> = { magasinier: 'Magasinier', manager: 'Manager', cfo: 'Finance', admin: 'Admin' };
@@ -32,7 +32,7 @@ const ROLE_HELP: Record<string, string> = {
 };
 interface Member {
   id: string; full_name: string; role: Role; active: boolean; avatar_url: string | null; depot: string | null;
-  email: string | null; last_sign_in_at: string | null; last_seen_at: string | null; created_at: string; provider: string | null;
+  email: string | null; last_sign_in_at: string | null; last_seen_at: string | null; created_at: string; provider: string | null; companies?: string[] | null;
 }
 const ago = (d?: string | null) => {
   if (!d) return 'jamais';
@@ -120,9 +120,9 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
   const refresh = async () => {
     const [d, p, c] = await Promise.all([
       supabase.from('depots').select('id,code,name,type,address,active').order('active', { ascending: false }).order('code'),
-      supabase.from('products').select('id,sku,name,category,unit_type,unit_weight_kg,default_price_xof,min_stock,lead_time_days,active')
+      supabase.from('products').select('id,sku,name,category,unit_type,unit_weight_kg,default_price_xof,min_stock,lead_time_days,active,company_ids')
         .order('active', { ascending: false }).order('name'),
-      supabase.from('v_clients').select('id,name,phone,type,credit_limit_xof,payment_terms_days,active').order('active', { ascending: false }).order('name'),
+      supabase.from('v_clients').select('id,name,phone,type,credit_limit_xof,payment_terms_days,active,companies').order('active', { ascending: false }).order('name'),
     ]);
     setDepots((d.data ?? []) as Depot[]);
     setProducts((p.data ?? []) as Product[]);
@@ -142,16 +142,18 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
   const activeDepots = depots.filter((d) => d.active);
 
   const openEdit = (e: Edit) => {
-    setError(null); setEdit(e);
+    setError(null); setEdit(e); setSiennes([]);
     if (!e?.id) { setV({}); return; }
     if (e.kind === 'depot') { const d = depots.find((x) => x.id === e.id)!; setV({ code: d.code, name: d.name, type: d.type, address: str(d.address) }); }
     if (e.kind === 'product') {
       const p = products.find((x) => x.id === e.id)!;
+      setSiennes(firmes.filter((f) => p.company_ids?.includes(f.id!)).map((f) => f.code));
       setV({ sku: p.sku, name: p.name, category: p.category, unit: p.unit_type, weight: str(p.unit_weight_kg), price: str(p.default_price_xof),
         min: str(p.min_stock), lead: str(p.lead_time_days) });
     }
     if (e.kind === 'client') {
       const c = clients.find((x) => x.id === e.id)!;
+      setSiennes(c.companies ?? []);
       setV({ name: c.name, phone: str(c.phone), type: c.type, limit: str(c.credit_limit_xof), terms: str(c.payment_terms_days) });
     }
   };
@@ -168,7 +170,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
       } else if (edit.kind === 'product') {
         const row = {
           sku: v.sku.trim().toUpperCase(), name: v.name.trim(), category: v.category || 'viande', unit_type: v.unit || 'carton',
-          unit_weight_kg: num(v.weight), default_price_xof: num(v.price), min_stock: num(v.min) ?? 0, lead_time_days: num(v.lead) ?? 45,
+          unit_weight_kg: num(v.weight), default_price_xof: num(v.price), min_stock: num(v.min) ?? 0, lead_time_days: num(v.lead) ?? 45, ...liens,
         };
         const { error } = edit.id ? await supabase.from('products').update(row).eq('id', edit.id) : await supabase.from('products').insert(row);
         if (error) throw error;
@@ -177,12 +179,13 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
         if (edit.id) {
           const { error } = await supabase.from('clients').update({
             name: v.name.trim(), phone: v.phone || null, type: v.type || 'grossiste',
-            credit_limit_xof: num(v.limit) ?? 0, payment_terms_days: num(v.terms) ?? 0,
+            credit_limit_xof: num(v.limit) ?? 0, payment_terms_days: num(v.terms) ?? 0, ...liens,
           }).eq('id', edit.id);
           if (error) throw error;
         } else {
-          await rpc('create_client', { p_name: v.name, p_phone: v.phone, p_type: v.type || 'grossiste',
+          const r = await rpc<{ client_id: string }>('create_client', { p_name: v.name, p_phone: v.phone, p_type: v.type || 'grossiste',
             p_credit_limit_xof: num(v.limit) ?? 0, p_payment_terms_days: num(v.terms) ?? 0 });
+          if (siennes.length) { const { error } = await supabase.from('clients').update(liens).eq('id', r.client_id); if (error) throw error; }
         }
         setDone(edit.id ? `Client ${v.name} modifié.` : `Client ${v.name} ajouté.`);
       }
@@ -212,6 +215,15 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
       refresh();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
+
+  const setSocietes = async (id: string, codes: string[]) => {
+    setBusy(true); setError(null);
+    try { await rpc('set_member_companies', { p_user: id, p_codes: codes }); refresh(); }
+    catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
+  // Sociétés d'un produit ou d'un client : cochées par la direction, complétées par chaque réception et chaque vente
+  const [siennes, setSiennes] = useState<string[]>([]);
+  const liens: Record<string, unknown> = admin && firmes.length > 1 ? { company_ids: firmes.filter((f) => siennes.includes(f.code)).map((f) => f.id) } : {};
 
   const saveMe = async () => {
     setBusy(true); setError(null);
@@ -308,7 +320,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
             <Group>
               {rooms.filter((r) => r.depot_id === d.id).map((r, i) => (
                 <Row key={r.room_id} first={i === 0} title={r.room_name}
-                  sub={`${r.room_code} · ${r.capacity_tonnes != null ? `${r.capacity_tonnes} t` : `${r.capacity_cartons} cartons`} · ${r.fill_pct ?? 0} % · ${r.status === 'louee' ? `louée à ${r.tenant}` : r.status === 'libre' ? 'libre' : 'stock ODS'}`}
+                  sub={`${r.room_code} · ${r.capacity_tonnes != null ? `${r.capacity_tonnes} t` : `${r.capacity_cartons} cartons`} · ${r.fill_pct ?? 0} % · ${r.status === 'louee' ? `louée à ${r.tenant}` : r.status === 'libre' ? 'libre' : 'en stock'}`}
                   onClick={() => setRoom(r)} />
               ))}
               {rooms.filter((r) => r.depot_id === d.id).length === 0 && <p className="text-caption text-text-muted px-4 py-3">Aucune chambre.</p>}
@@ -378,6 +390,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
           <Field label="Stock minimum"><Input inputMode="decimal" value={v.min ?? ''} onChange={set('min')} /></Field>
           <Field label="Délai réappro (j)"><Input inputMode="numeric" value={v.lead ?? ''} onChange={set('lead')} placeholder="45" /></Field>
         </div>
+        {admin && <CocherSocietes titre="Qui vend ce produit ? Son équipe le verra." value={siennes} onChange={setSiennes} disabled={busy} />}
         <ErrorNote error={error} />
         <Button className="w-full" disabled={busy || !v.sku || !v.name} onClick={save}>{edit?.id ? 'Enregistrer' : 'Ajouter'}</Button>
         {edit?.id && current && (
@@ -394,6 +407,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
           <Field label="Limite de crédit"><Input inputMode="numeric" value={v.limit ?? ''} onChange={set('limit')} placeholder="0 = aucune" /></Field>
           <Field label="Paiement à (jours)"><Input inputMode="numeric" value={v.terms ?? ''} onChange={set('terms')} placeholder="0" /></Field>
         </div>
+        {admin && <CocherSocietes titre="Client de quelle société ? Son équipe le verra." value={siennes} onChange={setSiennes} disabled={busy} />}
         <ErrorNote error={error} />
         <Button className="w-full" disabled={busy || !v.name} onClick={save}>{edit?.id ? 'Enregistrer' : 'Ajouter'}</Button>
         {edit?.id && current && (
@@ -473,6 +487,8 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
                     className="rounded-xl bg-status-danger-bg text-status-danger px-3 text-caption font-semibold">Désactiver</button>
                 </div>
               )}
+              {admin && firmes.length > 1 && (u.role === 'admin' ? <p className="text-caption text-text-muted">Voit toutes les sociétés</p>
+                : <CocherSocietes titre={u.companies?.length ? 'Travaille chez' : 'Ne voit rien tant qu’aucune société n’est cochée'} value={u.companies ?? []} onChange={(c) => void setSocietes(u.id, c)} disabled={busy} />)}
             </div>
           ))}
         </Group>
