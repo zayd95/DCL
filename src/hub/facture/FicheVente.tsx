@@ -141,8 +141,8 @@ export function FicheVente({ vente: v, profile, locked, onChange, onDone, onCanc
                 </div>
               ) : (<>
                 <button type="button" className="ligne" disabled={locked || busy} aria-expanded={!!edition} aria-label={`Modifier ${l.nom}`} onClick={() => setOpen(open === i ? null : i)}>
-                  <span><b>{l.nom}{(q?.companies?.length ?? 0) > 1 && <> <Pastille code={r?.company} /></>}</b><small>{l.qte > 0 ? mesure(l, l.qte) : 'Quantité ?'}{r?.price != null ? ` × ${fcfa(r.price)}` : ''} <ChevronDown size={14} aria-hidden="true" /></small></span>
-                  <b className="montant">{r ? fcfa(r.line_total) : ''}</b>
+                  <span><b>{l.nom}</b><small>{l.qte > 0 ? mesure(l, l.qte) : 'Quantité ?'}{r?.price != null ? ` × ${fcfa(r.price)}` : ''} <ChevronDown size={14} aria-hidden="true" /></small></span>
+                  <b className="montant">{(q?.companies?.length ?? 0) > 1 && <Pastille code={r?.company} />}{r ? fcfa(r.line_total) : ''}</b>
                 </button>
                 {!(l.qte > 0) && !!l.quantites?.length && <div className="valeurs"><p>Quelle quantité ?</p>
                   {l.quantites.map((n) => <button type="button" key={n} disabled={locked || busy} onClick={() => ligne(i, { qte: n })}>{qty(n)}</button>)}
