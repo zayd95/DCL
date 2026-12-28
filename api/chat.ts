@@ -85,7 +85,7 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
   try {
     await converse({
       db, userId, emit, turns: data.data.turns,
-      names: names(me.clients, me.products.map((p) => p.name), me.reps),
+      names: names(me.clients, me.products.map((p) => p.name), me.reps, me.societes),
       clients: me.clients, products: me.products, societes: me.societes, ouverte: data.data.vente, voix: data.data.voix,
       system: instructions({ company: me.company, role: me.role, language: data.data.language, detailed: data.data.detailed, products: me.products, societes: me.societes }),
       signal: AbortSignal.any([abort.signal, AbortSignal.timeout(40_000)]),
