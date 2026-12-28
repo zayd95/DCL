@@ -47,7 +47,6 @@ grant select on public.companies, public.company_versions to authenticated;
 grant all on public.companies, public.company_versions, public.company_counters to service_role;
 
 alter table public.invoices add column company text, add column company_version_id uuid references public.company_versions(id);
-alter table public.storage_contracts add column company_id uuid references public.companies(id);
 comment on column public.invoices.company is 'Nom court de la société qui a émis la facture';
 
 -- ─── Règles ──────────────────────────────────────────────────────────────────
@@ -69,13 +68,10 @@ begin
   return c;
 end $$;
 
-/* Société de l'opération en cours : posée par la vente, la sortie ou la location, valable jusqu'à la fin de la transaction */
-create function public.use_company(p text) returns void language sql security definer set search_path = public as $$
-  select set_config('depotek.company', coalesce((resolve_company(p)).id::text, ''), true)
-$$;
+/* Société de l'opération en cours, posée par la vente ou la location jusqu'à la fin de la transaction ; sinon celle par défaut */
 create function public.current_company() returns public.companies language sql stable security definer set search_path = public as $$
   select c.* from companies c
-   where c.id = coalesce(nullif(current_setting('depotek.company', true), '')::uuid, (select id from companies where is_default))
+   where c.id = coalesce(nullif(current_setting('depotek.view', true), '')::uuid, (select id from companies where is_default))
 $$;
 create function public.company_version(p_company uuid) returns uuid
 language plpgsql security definer set search_path = public as $$
@@ -125,13 +121,6 @@ begin
 end $$;
 create trigger invoices_company before insert or update of company, company_version_id on public.invoices
   for each row execute function public.tg_invoice_company();
-
-create function public.tg_contract_company() returns trigger language plpgsql security definer set search_path = public as $$
-begin
-  new.company_id := coalesce(new.company_id, (current_company()).id);
-  return new;
-end $$;
-create trigger storage_contracts_company before insert on public.storage_contracts for each row execute function public.tg_contract_company();
 
 -- ─── Enregistrer un profil ───────────────────────────────────────────────────
 
@@ -211,70 +200,6 @@ begin
   perform save_company((select id from companies where is_default), null, jsonb_build_object(p_key, p_value));
 end $$;
 
--- ─── Vendre, sortir, louer au nom d'une société ──────────────────────────────
-
-drop function public.create_sale(text, jsonb, text, integer, boolean, text);
-create function public.create_sale(
-  p_client text, p_lines jsonb, p_depot text default null, p_due_days integer default null,
-  p_force boolean default false, p_notes text default null, p_company text default null
-) returns jsonb language plpgsql security definer set search_path = public as $$
-begin
-  perform use_company(p_company);
-  return create_sale_internal(p_client, p_lines, p_depot, p_due_days, p_force, p_notes);
-exception when raise_exception then
-  if sees_costs() or staff_sale_error(sqlerrm) = sqlerrm then raise; end if;
-  raise exception '%', staff_sale_error(sqlerrm);
-end $$;
-
-drop function public.dispatch_fefo(text, numeric, text, text, bigint, integer, boolean, boolean, text);
-create function public.dispatch_fefo(
-  p_product text, p_qty numeric, p_client text, p_depot text default null,
-  p_unit_price_xof bigint default null, p_due_days integer default null,
-  p_create_invoice boolean default true, p_force boolean default false, p_notes text default null, p_company text default null
-) returns jsonb language plpgsql security definer set search_path = public as $$
-begin
-  perform use_company(p_company);
-  return dispatch_fefo_internal(p_product, p_qty, p_client, p_depot, p_unit_price_xof, p_due_days, p_create_invoice, p_force, p_notes);
-exception when raise_exception then
-  if sees_costs() or staff_sale_error(sqlerrm) = sqlerrm then raise; end if;
-  raise exception '%', staff_sale_error(sqlerrm);
-end $$;
-
-alter function public.rent_room(text, text, text, bigint, date, date, boolean, bigint, text, text) rename to rent_room_internal;
-create function public.rent_room(
-  p_client text, p_room text, p_billing text, p_price_xof bigint,
-  p_start date default current_date, p_end date default null,
-  p_electricity_by_tenant boolean default true, p_deposit_xof bigint default 0,
-  p_depot text default null, p_notes text default null, p_company text default null
-) returns jsonb language plpgsql security definer set search_path = public as $$
-begin
-  perform use_company(p_company);
-  return rent_room_internal(p_client, p_room, p_billing, p_price_xof, p_start, p_end, p_electricity_by_tenant, p_deposit_xof, p_depot, p_notes);
-end $$;
-
--- Le loyer de chaque mois part au nom de la société du contrat
-do $$
-declare v text := pg_get_functiondef('public.bill_storage(date)'::regprocedure); a text := 'if (select demo from clients where id = c.client_id) then v_number :=';
-begin
-  if position(a in v) = 0 then raise exception 'bill_storage : version inattendue'; end if;
-  execute replace(v, a, 'perform set_config(''depotek.company'', coalesce(c.company_id::text, ''''), true);
-    ' || a);
-end $$;
-
--- ─── Relances : au nom de la société à qui le client doit ────────────────────
-
-create function public.client_firms(p_client uuid) returns text language sql stable security invoker set search_path = public as $$
-  select string_agg(nom, ' et ' order by nom) from (
-    select distinct nullif(trim(v.profile->>'company_name'), '') nom from invoices i join company_versions v on v.id = i.company_version_id
-     where i.client_id = p_client and i.status in ('emise', 'partielle') and i.total_xof > i.paid_xof) x
-$$;
-do $$
-declare v text := pg_get_functiondef('public.engine_findings()'::regprocedure); a text := '|| v_firm ||';
-begin
-  if position(a in v) = 0 then raise exception 'engine_findings : version inattendue'; end if;
-  execute replace(v, a, '|| coalesce(client_firms(b.client_id), v_firm) ||');
-end $$;
-
 -- ─── Reprise : la société d'aujourd'hui, et toutes les factures déjà faites ──
 
 insert into public.companies (code, profile, is_default)
@@ -286,16 +211,8 @@ select set_config('depotek.company_save', 'on', false);
 update public.invoices set company = (select code from public.companies where is_default),
        company_version_id = public.company_version((select id from public.companies where is_default));
 select set_config('depotek.company_save', '', false);
-update public.storage_contracts set company_id = (select id from public.companies where is_default);
 
-revoke all on function public.company_ready(jsonb), public.resolve_company(text), public.use_company(text), public.current_company(), public.company_version(uuid),
-  public.tg_invoice_company(), public.tg_contract_company(), public.check_company_setting(text, text),
-  public.rent_room_internal(text, text, text, bigint, date, date, boolean, bigint, text, text) from public, anon, authenticated;
-revoke all on function public.save_company(uuid, text, jsonb, boolean), public.client_firms(uuid),
-  public.create_sale(text, jsonb, text, integer, boolean, text, text),
-  public.dispatch_fefo(text, numeric, text, text, bigint, integer, boolean, boolean, text, text),
-  public.rent_room(text, text, text, bigint, date, date, boolean, bigint, text, text, text) from public, anon;
-grant execute on function public.save_company(uuid, text, jsonb, boolean), public.client_firms(uuid),
-  public.create_sale(text, jsonb, text, integer, boolean, text, text),
-  public.dispatch_fefo(text, numeric, text, text, bigint, integer, boolean, boolean, text, text),
-  public.rent_room(text, text, text, bigint, date, date, boolean, bigint, text, text, text) to authenticated;
+revoke all on function public.company_ready(jsonb), public.resolve_company(text), public.current_company(), public.company_version(uuid),
+  public.tg_invoice_company(), public.check_company_setting(text, text) from public, anon, authenticated;
+revoke all on function public.save_company(uuid, text, jsonb, boolean) from public, anon;
+grant execute on function public.save_company(uuid, text, jsonb, boolean) to authenticated;
