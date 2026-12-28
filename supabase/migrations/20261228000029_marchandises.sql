@@ -178,6 +178,10 @@ begin
 end $$;
 revoke all on function public.patch_fn(text, text[]) from public, anon, authenticated;
 
+/* Le bois et le matériel n'ont pas de date limite : rien à saisir, aucune alerte */
+create function public.never_expires(p_category text) returns boolean language sql immutable as $$ select coalesce(lower(p_category) in ('bois', 'matériel'), false) $$;
+select patch_fn('engine_scan_data()', 'where l.expiry_date is null and', 'where l.expiry_date is null and not never_expires(p.category) and');
+
 -- ─── 4. Règles tenues par la base ────────────────────────────────────────────
 
 /* La société d'une réception, d'un conteneur, d'une location ou d'une caisse : dite par la personne. Une seule société : c'est elle. */
@@ -829,7 +833,7 @@ begin
   -- Le même filtre dans les vues, pour les fonctions qui les lisent au-dessus des droits de ligne ; les nouvelles colonnes viennent à la fin
   for r in select * from (values
     ('v_receivables', array['AS aging_bucket', 'AS aging_bucket, i.company, i.to_company_id', 'invoices i', 'vu_invoices i']),
-    ('v_stock_lots', array['l.cost_currency', 'l.cost_currency, (select code from public.companies k where k.id = l.company_id) as company', 'JOIN lots l', 'JOIN lots l', 'b.quantity > (0)::numeric', 'b.quantity > (0)::numeric AND l.company_id = any ((select public.visible_companies())::uuid[])']),
+    ('v_stock_lots', array['''INCONNU''::text', 'case when public.never_expires(p.category) then ''OK''::text else ''INCONNU''::text end', 'l.cost_currency', 'l.cost_currency, (select code from public.companies k where k.id = l.company_id) as company', 'JOIN lots l', 'JOIN lots l', 'b.quantity > (0)::numeric', 'b.quantity > (0)::numeric AND l.company_id = any ((select public.visible_companies())::uuid[])']),
     ('v_containers', array['AS fees_xof', 'AS fees_xof, (select code from public.companies k where k.id = c.company_id) as company', 'AS sees_stock)', 'AS sees_stock) AND c.company_id = any ((select public.visible_companies())::uuid[])']),
     ('v_clients', array['AS notes', 'AS notes, c.company_id is not null as is_company, (select coalesce(array_agg(k.code order by k.code), ''{}'') from public.companies k where k.id = any(c.company_ids) and k.id = any ((select public.my_companies())::uuid[])) as companies',
       'AS sees_stock)', 'AS sees_stock) AND (c.company_ids && (select public.visible_companies())::uuid[] or (c.company_ids = ''{}'' and (c.created_by = auth.uid() or (select public.all_access()))))']),

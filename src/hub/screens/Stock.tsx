@@ -121,7 +121,7 @@ export function Stock({ profile }: { profile: Profile }) {
               <p className="text-caption text-text-muted">{p.sku} · {p.lots} lot{p.lots === 1 ? '' : 's'}{!soc && plusieurs && p.companies?.map((c) => <React.Fragment key={c}> <Pastille code={c} /></React.Fragment>)}</p>
             </div>
             <div className="text-right">
-              <p className="text-body font-bold">{qty(p.quantity)} {p.unit_type}{Number(p.quantity) > 1 && ['carton', 'pièce', 'sac', 'bidon'].includes(p.unit_type) ? 's' : ''}</p>
+              <p className="text-body font-bold">{qty(p.quantity)} {p.unit_type === 'piece' ? 'pièce' : p.unit_type}{Number(p.quantity) > 1 && ['carton', 'piece', 'sac', 'bidon'].includes(p.unit_type) ? 's' : ''}</p>
               {finance && <p className="text-caption text-text-secondary">{fcfa(p.value_xof)}</p>}
             </div>
           </div>
@@ -154,7 +154,7 @@ export function Stock({ profile }: { profile: Profile }) {
         {lots.filter((l) => !soc || l.company === soc).map((l, i) => {
           const noCost = l.cost_unit_xof == null;
           const noRoom = !l.room_name;
-          const noDlc = !l.expiry_date;
+          const noDlc = l.fefo_status === 'INCONNU';
           return (
             <div key={l.lot_number + l.depot_code} className="border border-border-default rounded-2xl p-3 space-y-1">
               <div className="flex justify-between items-center gap-2">
@@ -162,11 +162,11 @@ export function Stock({ profile }: { profile: Profile }) {
                 <Badge tone={l.fefo_status === 'INCONNU' ? 'warn' : fefoTone(l.fefo_status)}>{FEFO_LABEL[l.fefo_status] ?? l.fefo_status}</Badge>
               </div>
               <p className="text-caption text-text-secondary">
-                {qty(l.quantity)} {l.unit_type}{l.unit_type === "carton" && Number(l.quantity) > 1 ? "s" : ""}{l.weight_kg ? ` · ${qty(Number(l.weight_kg) / 1000)} t` : ''} · {l.depot_code} · {noRoom ? <span className="text-status-warning font-semibold">sans chambre</span> : l.room_name}
+                {qty(l.quantity)} {l.unit_type === 'piece' ? 'pièce' : l.unit_type}{['carton', 'piece'].includes(l.unit_type) && Number(l.quantity) > 1 ? 's' : ''}{l.weight_kg ? ` · ${qty(Number(l.weight_kg) / 1000)} t` : ''} · {l.depot_code} · {noRoom ? <span className="text-status-warning font-semibold">sans chambre</span> : l.room_name}
               </p>
               <p className="text-caption text-text-secondary">
                 {noDlc ? <span className="text-status-warning font-semibold">DLC non renseignée</span>
-                  : <>Exp. {shortDate(l.expiry_date)}{l.days_to_expiry != null && ` (${l.days_to_expiry} j)`}</>}
+                  : !l.expiry_date ? 'Sans date limite' : <>Exp. {shortDate(l.expiry_date)}{l.days_to_expiry != null && ` (${l.days_to_expiry} j)`}</>}
               </p>
               <p className="text-caption text-text-muted">
                 {[l.supplier, l.container_no && `Conteneur ${l.container_no}`].filter(Boolean).join(' · ')}
@@ -174,7 +174,7 @@ export function Stock({ profile }: { profile: Profile }) {
               {finance && (
                 <p className="text-caption text-text-secondary">
                   {noCost ? <span className="text-status-warning font-semibold">Coût à saisir — valeur non comptée</span>
-                    : <>Coût {fcfa(l.cost_unit_xof)} / {l.unit_type} · valeur {fcfa(l.value_xof)}</>}
+                    : <>Coût {fcfa(l.cost_unit_xof)} / {l.unit_type === 'piece' ? 'pièce' : l.unit_type} · valeur {fcfa(l.value_xof)}</>}
                 </p>
               )}
               {finance && (noCost || noDlc) && (

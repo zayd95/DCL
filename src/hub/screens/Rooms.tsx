@@ -16,7 +16,7 @@ export interface Room {
   status: 'libre' | 'ods' | 'louee';
 }
 
-export const CATEGORIES = ['viande', 'abats', 'volaille', 'poisson', 'fromage', 'autre'];
+export const CATEGORIES = ['viande', 'abats', 'volaille', 'poisson', 'fromage', 'bois', 'matériel', 'autre'];
 const KIND: Record<string, string> = { frozen: 'Congelé', chilled: 'Frais', dry: 'Sec', mixed: 'Mixte' };
 
 export function useRooms() {

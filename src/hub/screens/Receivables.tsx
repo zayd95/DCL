@@ -135,6 +135,7 @@ export function Receivables({ profile,initial,consume }: { profile: Profile;init
   // Une société, ou toutes : ce que nos sociétés se doivent entre elles ne compte pas dans le total
   const interne = (to?: string | null) => !soc && !!to && societes.some((s) => s.id === to);
   const vues = recv.filter((r) => (!soc || r.company === soc) && !interne(r.to_company_id));
+  const entre = recv.filter((r) => interne(r.to_company_id)).reduce((s, r) => s + Number(r.balance_xof), 0);
   const total = vues.reduce((s, r) => s + Number(r.balance_xof), 0);
   const overdue = vues.reduce((s, r) => s + (r.days_overdue > 0 ? Number(r.balance_xof) : 0), 0);
   const paidMonth = paidRows.filter((p) => (!soc || p.invoices?.company === soc) && !interne(p.invoices?.to_company_id)).reduce((s, x) => s + Number(x.amount_xof), 0);
@@ -174,6 +175,7 @@ export function Receivables({ profile,initial,consume }: { profile: Profile;init
         <div className="hub-receivable">
           <p className="text-caption text-text-secondary">À encaisser</p>
           <strong>{fcfa(total)}</strong>
+          {entre > 0 && <p className="text-caption text-text-secondary">Sans les {fcfa(entre)} que tes sociétés se doivent.</p>}
           <div className="grid grid-cols-2 gap-2">
             <div><p className="text-caption text-text-secondary">En retard</p><p className={cx('hub-amount', overdue > 0 && 'text-status-danger')}>{fcfa(overdue)}</p></div>
             <div><p className="text-caption text-text-secondary">Encaissé ce mois</p><p className="hub-amount">{fcfa(paidMonth)}</p></div>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, Share } from 'lucide-react';
+import { Share } from 'lucide-react';
 import { ErrorNote, Sheet, fcfa } from '../ui';
 import type { Profile } from '../supabase';
 import { NavContext, useNav } from '../nav';
@@ -23,7 +23,7 @@ export function CarteFacture({ numero, profile }: { numero: string; profile: Pro
     <div className="carte-facture">
       <button type="button" onClick={() => setOpen(true)} className="voir" aria-label={`Voir la facture ${numero}`}>
         <span><b>{numero}</b><small>{c.inv.clients.name}</small></span>
-        <span className="montant"><b>{fcfa(c.facture.total)}</b><small>{c.inv.status === 'annulee' ? 'Annulée' : reste > 0 ? (c.facture.paye > 0 ? `Reste ${fcfa(reste)}` : 'À payer') : 'Payée'}</small></span><ChevronRight size={18} aria-hidden="true" />
+        <span className="montant"><b>{fcfa(c.facture.total)}</b><small>{c.inv.status === 'annulee' ? 'Annulée' : reste > 0 ? (c.facture.paye > 0 ? `Reste ${fcfa(reste)}` : 'À payer') : 'Payée'}</small></span>
       </button>
       <div className="gestes">
         <button type="button" onClick={() => setOpen(true)}>Voir la facture</button>

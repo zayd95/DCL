@@ -17,7 +17,7 @@ import { numeros } from '../facture/charger';
 import { Screen, Sheet, Field, Input, Select, Button, ErrorNote, fcfa, qty, useDocPicker } from '../ui';
 
 interface Product { id: string; sku: string; name: string; unit_type: string; default_price_xof: number | null }
-interface Named { id: string; name: string; code?: string }
+interface Named { id: string; name: string; code?: string; company_id?: string | null }
 interface LotRow {
   lot_id: string; sku: string; product_name: string; lot_number: string; depot_code: string; room_name: string | null;
   quantity: number; unit_type: string; expiry_date: string | null; cost_unit_xof: number | null; company: string | null;
@@ -118,7 +118,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
     (async () => {
       const [p, c, d, l] = await Promise.all([
         supabase.from('products').select('id,sku,name,unit_type,default_price_xof').eq('active', true).order('name'),
-        supabase.from('clients').select('id,name').eq('active', true).order('name'),
+        supabase.from('clients').select('id,name,company_id').eq('active', true).order('name'),
         supabase.from('depots').select('id,name,code').eq('active', true).order('code'),
         supabase.from('v_stock_lots').select('lot_id,sku,product_name,lot_number,depot_code,room_name,quantity,unit_type,expiry_date,cost_unit_xof,company')
           .gt('quantity', 0).order('product_name').limit(300),
@@ -263,6 +263,8 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
   // ── Options ───────────────────────────────────────────────────────────────
   const productOpts = products.map((p) => ({ value: p.sku, label: `${p.name} (${p.unit_type})` }));
   const clientOpts = clients.map((c) => ({ value: c.name, label: c.name }));
+  // Une de nos sociétés n’est pas locataire : sa marchandise se reçoit à son nom, plus haut
+  const locataires = clients.filter((c) => !c.company_id).map((c) => ({ value: c.name, label: c.name }));
   const depotOpts = depots.map((d) => ({ value: d.code!, label: `${d.code} — ${d.name}` }));
   const lotOpts = lots.map((l) => ({
     value: `${l.sku}|${l.lot_number}|${l.depot_code}`,
@@ -423,7 +425,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
             <Field label="N° de lot"><Input value={v.lot ?? ''} onChange={set('lot')} /></Field>
           </div>
           <Field label="Date d’expiration"><Input type="date" value={v.expiry ?? ''} onChange={set('expiry')} /></Field>
-          <Field label="Marchandise d’un locataire (optionnel)"><Select options={clientOpts} value={v.owner ?? ''} onChange={set('owner')} /></Field>
+          <Field label="Marchandise d’un locataire (optionnel)"><Select options={locataires} value={v.owner ?? ''} onChange={set('owner')} /></Field>
           {v.ouryWork&&<Field label="Dépôt"><Select options={depotOpts} value={v.depot} onChange={e=>setV({...v,depot:e.target.value,room:''})}/></Field>}
           <Field label="Chambre froide"><Select options={v.ouryWork?receptionRooms.filter(opt=>rooms.some(r=>r.room_id===opt.value&&r.depot_code===v.depot)):receptionRooms} value={v.room ?? ''} onChange={set('room')} /></Field>
           <div className="grid grid-cols-2 gap-3">
