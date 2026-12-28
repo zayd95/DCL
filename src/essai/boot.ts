@@ -121,7 +121,7 @@ export async function answer(turns, emit, signal, log, ouverte, voix = false) {
   const s = await client();
   const [c, p, f, e] = await Promise.all([s.from('clients').select('name'), s.from('products').select('sku,name,unit_type,default_price_xof').eq('active', true), s.from('app_settings').select('value').eq('key', 'company_name').maybeSingle(), s.from('companies').select('code,name,is_default,ready').eq('active', true).order('code')]);
   const clients = c.data.map((x) => x.name);
-  return converse({ societes: e.data ?? [], ouverte, voix, db: s, userId: WHO, turns, emit, clients, products: p.data, names: names(clients, p.data.map((x) => x.name), []), signal, stream: relay(log),
+  return converse({ societes: e.data ?? [], ouverte, voix, db: s, userId: WHO, turns, emit, clients, products: p.data, names: names(clients, p.data.map((x) => x.name), [], e.data ?? []), signal, stream: relay(log),
     system: instructions({ company: f.data?.value, role: WHO === OWNER ? 'Super Admin' : 'Magasinier', language: 'Français', detailed: false, products: p.data, societes: e.data ?? [] }) });
 }
 async function chat(body) {
