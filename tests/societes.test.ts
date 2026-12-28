@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { names } from '../backend/names';
 import { autreSociete, direVente, fixerSocietes, preparerVentes, quelleSociete, venteArgs, type Societe, type Vente } from '../backend/vente';
 
 const S: Societe[] = [['ODS', 'Essai Viandes SARL'], ['BOXUS', 'Essai Boxus SARL'], ['NEXTRADE', 'Essai Nextrade SUARL']].map(([code, name], i) => ({ code, name, is_default: !i, ready: i < 2 }));
@@ -36,4 +37,10 @@ test('réception, paiement, location : la société est celle qui a été dite, 
   assert.equal(vu('reception_lot', {}, 'BOXUS', 'reçois 10 foie'), 'BOXUS'); assert.equal(vu('reception_lot', {}, 'ODS ou BOXUS ?'), undefined, 'deux nommées : on demande');
   assert.equal(vu('encaissement_client', { client: 'BOXUS' }, 'boxus a payé 500000'), undefined, 'celle qui paie n’est pas celle qui reçoit'); assert.equal(vu('transfert', { societe: 'NEXTRADE' }, 'transfère le stock de next trade'), 'NEXTRADE');
   const seule = [{ tool: 'reception_lot', args: { societe: 'ODS' } as Record<string, unknown> }]; fixerSocietes(seule, S.slice(0, 1), ['reçois']); assert.equal(seule[0].args.societe, undefined, 'une seule société : rien à préciser');
+});
+test('nos sociétés restent lisibles pour OURY, les clients non', () => {
+  const n = names([...clients, 'Boxus Traders'], produits.map((p) => p.name), [], S);
+  assert.equal(n.mask('ODS vend 200 buffle à Boxus à 47000', true), 'ODS vend 200 buffle à Boxus à 47000');
+  assert.equal(n.mask('Essai Boxus SARL doit à ODS', true), 'Essai Boxus SARL doit à ODS');
+  assert.match(n.mask('vends 5 foie à moussa', true), /à CLT\d+$/); assert.match(n.mask('Boxus Traders', true), /^CLT\d+$/);
 });

@@ -14,16 +14,17 @@ nouvelle bon bonne freres fils famille maison centre ville port plage gare route
 prix vente ventes facture credit argent jour mois semaine point fast king royal star soleil lagon oury diallo`.split(/\s+/));
 
 export type Names = ReturnType<typeof names>;
-export function names(clients: string[], products: string[] = [], reps: string[] = []) {
+export function names(clients: string[], products: string[] = [], reps: string[] = [], /** nos sociétés : elles restent lisibles, sinon « ODS vend à BOXUS » n'a plus de vendeur */ ours: { code: string; name: string }[] = []) {
+  const nous = new Set(ours.flatMap((s) => [fold(s.code), ...fold(s.name).split(/[^\p{L}\d]+/u)])), notre = new Set(ours.map((s) => fold(s.name.trim())));
   const tidy = (l: string[], tag: string) => [...new Set(l.map((c) => c.trim()).filter((c) => c.length > 1))].map((name, i) => ({ name, code: `${tag}${i + 1}` }));
-  const list = [...tidy(clients, 'CLT'), ...tidy(reps, 'COM')];
+  const list = [...tidy(clients.filter((c) => !notre.has(fold(c.trim()))), 'CLT'), ...tidy(reps, 'COM')];
   const real = new Map(list.map((x) => [x.code, x.name]));
   const byLength = list.map(({ name, code }) => ({ code, key: fold(name) })).sort((a, b) => b.key.length - a.key.length);
   const goods = new Set(products.flatMap((p) => fold(p).split(/[^\p{L}\d]+/u)));
   const parts = new Map<string, string[]>();
   list.forEach(({ name, code }) => {
     for (const w of new Set(fold(name).split(/[^\p{L}\d]+/u)))
-      if (w.length > 2 && !/^\d+$/.test(w) && !COMMON.has(w) && !goods.has(w)) parts.set(w, [...(parts.get(w) ?? []), code]);
+      if (w.length > 2 && !/^\d+$/.test(w) && !COMMON.has(w) && !goods.has(w) && !nous.has(w)) parts.set(w, [...(parts.get(w) ?? []), code]);
   });
   const words = new Map(list.map((x) => [x.code, fold(x.name).split(/[^\p{L}\d]+/u).filter(Boolean)]));
   const phones: string[] = [];
