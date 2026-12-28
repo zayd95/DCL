@@ -91,6 +91,11 @@ export function fakeFetch(input, init = {}) {
 }
 async function client() { return (await import('../hub/supabase')).supabase; }
 async function decide(body) {
+  if (!body.action_id) {
+    let t = ''; const v = [];
+    await answer(body.messages.map((m) => ({ role: m.role, text: m.text })), (e) => { if (e.type === 'text') t += e.value; if (e.type === 'reset') t = ''; if (e.type === 'ventes') { t = e.texte; v.push(...e.ventes); } if (e.type === 'choix') t = e.question; }, AbortSignal.timeout(40000));
+    return { reply: t || '⚠️ Pas de réponse.', ...(v.length ? { ventes: v } : {}) };
+  }
   const s = await client(); const { data: a } = await s.from('assistant_actions').select('*').eq('id', body.action_id).maybeSingle();
   if (!a) return { error: 'Action introuvable' };
   if (body.decision !== 'confirm') return { reply: '❌ Action annulée.' };
@@ -117,7 +122,7 @@ export async function answer(turns, emit, signal, log, ouverte, voix = false) {
   const [c, p, f, e] = await Promise.all([s.from('clients').select('name'), s.from('products').select('sku,name,unit_type,default_price_xof').eq('active', true), s.from('app_settings').select('value').eq('key', 'company_name').maybeSingle(), s.from('companies').select('code,name,is_default,ready').eq('active', true).order('code')]);
   const clients = c.data.map((x) => x.name);
   return converse({ societes: e.data ?? [], ouverte, voix, db: s, userId: WHO, turns, emit, clients, products: p.data, names: names(clients, p.data.map((x) => x.name), []), signal, stream: relay(log),
-    system: instructions({ company: f.data?.value, role: 'Super Admin', language: 'Français', detailed: false, products: p.data, societes: e.data ?? [] }) });
+    system: instructions({ company: f.data?.value, role: WHO === OWNER ? 'Super Admin' : 'Magasinier', language: 'Français', detailed: false, products: p.data, societes: e.data ?? [] }) });
 }
 async function chat(body) {
   const enc = new TextEncoder();
