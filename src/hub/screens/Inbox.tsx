@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ChoixSociete, Pastille, useSocietes } from '../facture/societes';
 import { CircleAlert, ChevronDown, Search, X, CheckCheck, Clock3 } from 'lucide-react';
 import { Cash, Expiry, Document } from '../icons';
 import { supabase, rpc, type Profile } from '../supabase';
@@ -15,7 +16,7 @@ export interface Task {
   severity: 'info' | 'warning' | 'critical';
   title: string;
   body: string;
-  action: { tool: string } | null;
+  action: { tool: string } | null; company_id?: string | null;
   link: string | null;
   status: string;
   result: { error?: string } | null;
@@ -187,6 +188,9 @@ export function Inbox({
     };
   }, []);
 
+  const societes = useSocietes(), [chez, setChez] = useState<Record<string, string>>({});
+  // Un document lu ne dit pas à qui est la marchandise : la personne le dit avant de valider
+  const aDire = (t: Task) => societes.length > 1 && t.kind === 'document' && !t.company_id && (t.action?.tool === 'reception' || t.action?.tool === 'encaissement');
   const decide = async (t: Task, decision: 'valider' | 'refuser') => {
     setBusy(t.id);
     setError(null);
@@ -194,6 +198,7 @@ export function Inbox({
       const r = await rpc<{ status: string; error?: string }>('decide_task', {
         p_task: t.id,
         p_decision: decision,
+        ...(decision === 'valider' && chez[t.id] ? { p_args: { societe: chez[t.id] } } : {}),
       });
       if (r.status === 'echec') setError(`${t.title} : ${r.error}`);
       await reload.current();
@@ -304,7 +309,7 @@ export function Inbox({
                         {STATUS_LABEL[t.status] ?? t.status}
                       </Badge>
                     ) : (
-                      summary?.value && <span className="task-value">{summary.value}</span>
+                      (summary?.value || t.company_id) && <span className="task-value">{summary?.value} <Pastille code={societes.find((s) => s.id === t.company_id)?.code} /></span>
                     )}
                     <ChevronDown size={16} className={cx('task-toggle', active && 'rotate-180')} />
                   </button>
@@ -318,6 +323,9 @@ export function Inbox({
                       <p>{t.body}</p>
                       {history && t.result?.error && <p role="alert">{t.result.error}</p>}
                     </div>
+                  )}
+                  {active && !history && aDire(t) && (
+                    <ChoixSociete titre={t.action!.tool === 'reception' ? 'Cette marchandise est à quelle société ?' : 'Quelle société a reçu cet argent ?'} value={chez[t.id]} onChange={(c) => setChez({ ...chez, [t.id]: c })} profile={profile} disabled={busy !== null} />
                   )}
                   {active && !history && (
                     <div className="task-buttons">
@@ -335,7 +343,7 @@ export function Inbox({
                           WhatsApp
                         </a>
                       )}
-                      <button disabled={busy !== null} onClick={() => decide(t, 'valider')}>
+                      <button disabled={busy !== null || (aDire(t) && !chez[t.id])} onClick={() => decide(t, 'valider')}>
                         {t.action ? 'Valider' : 'Noté'}
                       </button>
                       <button disabled={busy !== null} onClick={() => decide(t, 'refuser')}>

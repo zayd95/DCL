@@ -4,6 +4,7 @@ import { supabase, rpc, type Profile, canSeeFinance } from '../supabase';
 import { fcfa } from '../ui';
 import { cx } from '../cx';
 import { useNav } from '../nav';
+import { LigneGroupe } from './Groupe';
 import { canOpenOp } from './Operations';
 import { headline, today, type Alert, type TodayItem } from '../brain/today';
 
@@ -77,6 +78,7 @@ export function Today({ profile }: { profile: Profile }) {
       <p className="today-lead">{headline(total, alerts.filter((t) => t.severity === 'critical').length)}
         {sold && <> {day!.sales_count} vente{day!.sales_count > 1 ? 's' : ''} aujourd’hui{finance ? `, ${fcfa(day!.payments_xof).replace(/ /g, '\u00a0')} encaissés` : ''}.</>}</p>
       {note && <p className="today-note" role="status">{note}</p>}
+      <LigneGroupe profile={profile} />
       {items.length > 0 && <div className="today-list">
         {items.map((i) => (
           <div key={i.id} className="today-row">

@@ -53,7 +53,6 @@ const APP_URL = Deno.env.get("APP_URL") ?? "https://depotek.vercel.app";
 
 // deno-lint-ignore no-explicit-any
 type Any = Record<string, any>;
-type Role = "magasinier" | "manager" | "cfo" | "admin";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -107,11 +106,15 @@ async function readDocument(admin: SupabaseClient, doc: Any): Promise<void> {
   if (file.error || !file.data) return void await fail(file.error?.message ?? "Fichier introuvable");
   const bytes = new Uint8Array(await file.data.arrayBuffer());
 
-  const [{ data: products }, { data: clients }] = await Promise.all([
-    admin.from("products").select("sku,name,unit_type").eq("active", true),
-    admin.from("clients").select("name").eq("active", true),
+  // Le répertoire et le catalogue des sociétés de la personne qui a envoyé le document, jamais ceux d'une autre
+  const { data: siennes } = doc.company_id ? { data: [doc.company_id] } : doc.uploaded_by ? await admin.rpc("user_companies", { p_user: doc.uploaded_by }) : { data: null };
+  const miennes = (siennes ?? []) as string[];
+  const [{ data: products }, { data: clients }, { data: societes }] = await Promise.all([
+    admin.from("products").select("sku,name,unit_type").eq("active", true).or(`company_ids.eq.{},company_ids.ov.{${miennes.join(",")}}`),
+    admin.from("clients").select("name").eq("active", true).overlaps("company_ids", miennes),
+    admin.from("companies").select("name").eq("active", true).in("id", miennes),
   ]);
-  const prompt = `Tu lis un document pour ODS, importateur de produits congelés à Dakar (viande, abats, volaille, poisson, fromage).
+  const prompt = `Tu lis un document pour ${(societes ?? []).map((s) => s.name).filter(Boolean).join(", ") || "une société d'import"}, à Dakar (import et vente en gros).
 Identifie son type : facture fournisseur (marchandise reçue), reçu de paiement d'un client (Wave, Orange Money, virement…),
 bon de commande d'un client, ou autre. Extrais les données. N'invente rien : mets null si une valeur est illisible ou absente.
 Pour chaque ligne de produit, choisis le SKU du catalogue qui correspond (même si le libellé est en anglais),
@@ -176,15 +179,15 @@ async function push(admin: SupabaseClient, subs: Any[], message: Any): Promise<v
 
 /** Le point du matin : une seule notification, à la direction et à la finance. Telegram reçoit déjà le briefing de 7 h. */
 async function morningPoint(admin: SupabaseClient): Promise<boolean> {
-  const { data: point } = await admin.rpc("morning_point");
-  if (!point) return false;
-  const { data: people } = await admin.from("profiles").select("id").eq("active", true).in("role", ["admin", "manager", "cfo"]);
-  const ids = (people ?? []).map((p) => p.id);
-  const { data: subs } = await admin.from("push_subscriptions").select("*").in("user_id", ids);
+  // Un point par personne : chacun ne lit que les sociétés où il travaille
+  const { data } = await admin.rpc("morning_points");
+  const points = (data ?? []) as Any[];
+  if (!points.length) return false;
+  const { data: subs } = await admin.from("push_subscriptions").select("*").in("user_id", points.map((p) => p.user_id));
   const vapid = subs?.length ? await ensureVapid(admin) : null;
   if (!vapid) return false;
   webpush.setVapidDetails("mailto:depotek@ods.sn", vapid.public, vapid.private);
-  await push(admin, subs ?? [], { ...point, url: `${APP_URL}/`, tag: "point-du-matin" });
+  for (const { user_id, ...point } of points) await push(admin, (subs ?? []).filter((s) => s.user_id === user_id), { ...point, url: `${APP_URL}/`, tag: "point-du-matin" });
   return true;
 }
 
@@ -194,15 +197,23 @@ async function notify(admin: SupabaseClient): Promise<number> {
     .is("notified_at", null).eq("status", "ouverte").select("*");
   if (!tasks?.length) return 0;
 
-  const { data: people } = await admin.from("profiles").select("id, role, telegram_chat_id").eq("active", true);
+  const { data: people } = await admin.from("profiles").select("id, telegram_chat_id").eq("active", true);
+  // Rôle et société : la base dit qui a le droit de lire chaque alerte
+  const { data: droits } = await admin.rpc("task_people", { p_tasks: tasks.map((t) => t.id) });
   const { data: subs } = await admin.from("push_subscriptions").select("*");
   const vapid = subs?.length ? await ensureVapid(admin) : null;
   if (vapid) webpush.setVapidDetails("mailto:depotek@ods.sn", vapid.public, vapid.private);
 
+  // Les sociétés de chaque personne, pour les boutons d'un document
+  const lues = new Map<string, Promise<string[]>>();
+  const codes = (id: string) => lues.get(id) ?? lues.set(id, (async () => {
+    const { data } = await admin.rpc("user_companies", { p_user: id });
+    return ((await admin.from("companies").select("code").eq("active", true).in("id", data ?? []).order("code")).data ?? []).map((c) => c.code as string);
+  })()).get(id)!;
   for (const t of tasks) {
-    const who = (people ?? []).filter((p) => p.role === "admin" || (t.audience as Role[]).includes(p.role));
+    const who = (people ?? []).filter((p) => ((droits ?? []) as Any[]).some((d) => d.task_id === t.id && d.user_id === p.id));
     const ids = new Set(who.map((p) => p.id));
-    for (const p of who) if (p.telegram_chat_id) await telegram("sendMessage", { chat_id: p.telegram_chat_id, ...telegramMessage(t, APP_URL) });
+    for (const p of who) if (p.telegram_chat_id) await telegram("sendMessage", { chat_id: p.telegram_chat_id, ...telegramMessage(t, APP_URL, await codes(p.id)) });
     if (vapid) await push(admin, (subs ?? []).filter((s) => ids.has(s.user_id)), { title: t.title, body: String(t.body).slice(0, 180), url: `${APP_URL}/?tache=${t.id}`, tag: t.id });
   }
   return tasks.length;

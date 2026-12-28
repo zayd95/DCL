@@ -10,7 +10,7 @@ insert into storage_units(depot_id,code,name,kind,capacity_tonnes,categories) se
 insert into products(sku,name,category,unit_type,unit_weight_kg,default_price_xof,min_stock,lead_time_days) values
 ('BUF-20','Buffle désossé 20 kg','viande','carton',20,62000,100,45),('FOI-10','Foie de bœuf 10 kg','abats','carton',10,14500,50,45),('CUI-10','Cuisses de poulet 10 kg','volaille','carton',10,15000,150,30),('MOZ-10','Mozzarella 10 kg','fromage','carton',10,38000,20,30),('THI-20','Thiof 20 kg','poisson','carton',20,70000,20,20);
 insert into clients(name,phone,type,credit_limit_xof,payment_terms_days) values('Moussa Traders','771234567','grossiste',10000000,7),('Restaurant Le Lagon','772345678','restaurant',3000000,15),('Mor Ndiaye','773456789','detaillant',2000000,0),('Supermarché Bayal','774567890','supermarche',15000000,30),('Fatou Sarr','775678901','grossiste',5000000,7);
-insert into app_settings(key,value) values('company_name','OURY DIALLO SARL'),('company_address','Almadies 2, Dakar') on conflict(key) do update set value=excluded.value;`);
+update companies set code='ODS',profile=profile||'{"company_name":"OURY DIALLO SARL","company_address":"Almadies 2, Dakar"}' where is_default;`);
   return db;
 }
 export const as=async(db,uid,fn)=>db.transaction(async tx=>{await tx.query(`select set_config('request.jwt.claims',$1,true)`,[JSON.stringify({sub:uid,role:'authenticated'})]);await tx.exec('set local role authenticated');return fn(tx);});

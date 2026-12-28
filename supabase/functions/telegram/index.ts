@@ -93,9 +93,10 @@ async function decide(admin: SupabaseClient, cb: Any) {
   const user = chatId ? await profileByChat(admin, chatId) : null;
   if (!user) return tg("answerCallbackQuery", { callback_query_id: cb.id, text: "Compte non lié", show_alert: true });
 
-  const [kind, taskId] = String(cb.data ?? "").split(":");
+  const [kind, taskId, societe] = String(cb.data ?? "").split(":");
   const { data, error } = await admin.rpc("decide_task", {
     p_task: taskId, p_decision: kind === "v" ? "valider" : "refuser", p_as_user: user.id,
+    ...(societe ? { p_args: { societe } } : {}),
   });
   const r = (data ?? {}) as Any;
   const line = error ? `⚠️ ${error.message}`

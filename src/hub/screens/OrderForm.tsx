@@ -6,12 +6,14 @@ import { Button, ErrorNote, Field, Input, Select, fcfa, qty as fmtQty, useDocPic
 import { prepareFile, type Attachment } from '../attach';
 import { cx } from '../cx';
 import { fromAi, readLocally, type RawOrder } from '../brain/order';
-import { waNumber, type Quote } from './Billing';
+import { DeQuelleSociete, Pastille, QuiFacture } from '../facture/societes';
+import '../facture/facture.css';
+import { waNumber, type Quote, type Vendu } from './Billing';
 
 interface Product { sku: string; name: string; unit_type: string; default_price_xof: number | null }
 interface Client { name: string; phone: string | null }
-type Line = { key: number; sku: string; text: string; qty: string; price: string };
-type Sale = { invoice_id: string; invoice_number: string; total_xof: number };
+type Line = { key: number; sku: string; text: string; qty: string; price: string; company?: string };
+type Sale = Vendu;
 
 const num = (s: string) => Number(s.replace(/\s/g, '').replace(',', '.')) || 0;
 let nextKey = 1;
@@ -94,7 +96,7 @@ export function OrderForm({ profile, initialText = '', onSaved, onClose }: { pro
   const byHand = () => { setClient(''); setSigned(''); setLines([]); setNote(''); setQuestions([]); setForce(false); setError(null); setStep(2); };
 
   const payload = useMemo(() => lines.filter((l) => l.sku).map((l) => ({
-    product: l.sku, qty: num(l.qty), ...(num(l.price) ? { price: Math.round(num(l.price)) } : {}),
+    product: l.sku, qty: num(l.qty), ...(num(l.price) ? { price: Math.round(num(l.price)) } : {}), ...(l.company ? { company: l.company } : {}),
   })), [lines]);
   const quoteKey = JSON.stringify([client, depot, payload]);
   useEffect(() => {
@@ -114,13 +116,14 @@ export function OrderForm({ profile, initialText = '', onSaved, onClose }: { pro
   const fresh = !!q && quote!.key === quoteKey;
   const incomplete = lines.some((l) => !l.sku || !(num(l.qty) > 0));
   const blocked = fresh && !q!.ok;
-  const canForce = blocked && canManage(profile.role) && q!.lines.every((l) => l.qty > 0 && l.price != null && l.qty <= l.available);
+  const attend = fresh && (q!.lines.some((l) => l.choices?.length) || !!q!.companies?.some((c) => !c.ready));
+  const canForce = blocked && !attend && canManage(profile.role) && q!.lines.every((l) => l.qty > 0 && l.price != null && l.qty <= l.available);
   const total = payload.reduce((s, l) => s + Math.round(l.qty * (l.price ?? products.find((p) => p.sku === l.product)?.default_price_xof ?? 0)), 0);
 
   const patch = (key: number, v: Partial<Line>) => { setForce(false); setLines((cur) => cur.map((l) => (l.key === key ? { ...l, ...v } : l))); };
   const choose = (key: number, sku: string) => {
     if (sku && lines.some((l) => l.key !== key && l.sku === sku)) { setError('Ce produit est déjà dans la commande. Modifiez sa quantité.'); return; }
-    setError(null); patch(key, { sku, price: '' });
+    setError(null); patch(key, { sku, price: '', company: undefined });
   };
   const bump = (l: Line, d: number) => { const v = num(l.qty) + d; if (v > 0) patch(l.key, { qty: String(v) }); };
   const remove = (key: number) => { setForce(false); setLines((cur) => cur.filter((l) => l.key !== key)); };
@@ -175,11 +178,11 @@ export function OrderForm({ profile, initialText = '', onSaved, onClose }: { pro
     const confirm = `Bonjour ${client}, votre commande est enregistrée :\n${payload.map((l) => {
       const p = products.find((x) => x.sku === l.product);
       return `• ${fmtQty(l.qty)} × ${p?.name} : ${fcfa(l.qty * (l.price ?? p?.default_price_xof ?? 0))}`;
-    }).join('\n')}\nTotal : ${fcfa(sale.total_xof)}${note ? `\n${note}` : ''}\nFacture ${sale.invoice_number}. Merci !`;
+    }).join('\n')}\nTotal : ${fcfa(sale.total_xof)}${note ? `\n${note}` : ''}\n${(sale.invoices?.length ?? 0) > 1 ? `Factures ${sale.invoices!.map((f) => f.invoice_number).join(' et ')}` : `Facture ${sale.invoice_number}`}. Merci !`;
     return (
       <div className="space-y-4">
         {dots}
-        <p className="text-body text-text-secondary">Facture {sale.invoice_number} créée, stock mis à jour. Prévenez {client}.</p>
+        <p className="text-body text-text-secondary">{(sale.invoices?.length ?? 0) > 1 ? `Factures ${sale.invoices!.map((f) => f.invoice_number).join(' et ')} créées` : `Facture ${sale.invoice_number} créée`}, stock mis à jour. Prévenez {client}.</p>
         <p className="whitespace-pre-wrap rounded-2xl bg-status-success-bg p-4 text-body text-text-primary">{confirm}</p>
         <a href={wa(confirm)} target="_blank" rel="noreferrer" className={cx(waClass, 'bg-brand text-white')}><MessageCircle size={18} /> Confirmer sur WhatsApp</a>
         <Button variant="ghost" className="w-full" onClick={onClose}>Terminé</Button>
@@ -208,7 +211,7 @@ export function OrderForm({ profile, initialText = '', onSaved, onClose }: { pro
           const ql = fresh ? q!.lines.find((x) => x.sku === l.sku) : undefined;
           const price = num(l.price) || p?.default_price_xof || 0;
           const expanded = open === l.key || !p;
-          const alert = !p ? 'Produit à choisir' : ql?.warnings[0] ?? (num(l.qty) > 0 ? null : 'Quantité à saisir');
+          const alert = !p ? 'Produit à choisir' : (ql?.choices?.length ? 'Société à choisir' : ql?.warnings[0]) ?? (num(l.qty) > 0 ? null : 'Quantité à saisir');
           return (
             <div key={l.key} className={cx('py-3', i > 0 && 'border-t border-border-default')}>
               <div className="flex items-center gap-3">
@@ -218,7 +221,7 @@ export function OrderForm({ profile, initialText = '', onSaved, onClose }: { pro
                   <span className="min-w-0 flex-1">
                     <span className="block text-body font-semibold text-text-primary">{p?.name ?? (l.text ? `« ${l.text} »` : 'Produit')}</span>
                     <span className={cx('flex items-center gap-1 text-caption', alert ? 'text-status-danger font-semibold' : 'text-text-secondary')}>
-                      {alert ?? fcfa(num(l.qty) * price)}{p && <ChevronDown size={14} className={cx('transition', expanded && 'rotate-180')} />}</span>
+                      {alert ?? fcfa(num(l.qty) * price)}{(q?.companies?.length ?? 0) > 1 && <Pastille code={ql?.company} />}{p && <ChevronDown size={14} className={cx('transition', expanded && 'rotate-180')} />}</span>
                   </span>
                 </button>
                 {p && (
@@ -229,6 +232,7 @@ export function OrderForm({ profile, initialText = '', onSaved, onClose }: { pro
                   </span>
                 )}
               </div>
+              <DeQuelleSociete ligne={ql} disabled={busy} onPick={(code) => patch(l.key, { company: code })} />
               {expanded && (
                 <div className="mt-3 space-y-2 rounded-2xl bg-surface-subtle p-3">
                   <Field label="Produit"><Select options={products.map((x) => ({ value: x.sku, label: x.name }))} value={l.sku} onChange={(e) => choose(l.key, e.target.value)} /></Field>
@@ -259,10 +263,11 @@ export function OrderForm({ profile, initialText = '', onSaved, onClose }: { pro
           <input type="checkbox" className="w-5 h-5" checked={force} onChange={(e) => setForce(e.target.checked)} /> Accepter quand même (sera signalé)
         </label>
       )}
+      <QuiFacture parts={fresh ? q!.companies : undefined} vers={q?.to_company} profile={profile} />
       <ErrorNote error={error} />
       <div className="sticky bottom-0 z-10 rounded-xl bg-surface-card">
-        <Button className="w-full flex items-center justify-between" disabled={busy || !client || !lines.length || incomplete || !fresh || (blocked && !force)} onClick={submit}>
-          <span>{busy ? 'Création…' : 'Créer la facture'}</span><span className="tabular-nums">{fcfa(total)}</span>
+        <Button className="w-full flex items-center justify-between" disabled={busy || !client || !lines.length || incomplete || !fresh || attend || (blocked && !force)} onClick={submit}>
+          <span>{busy ? 'Création…' : (q?.companies?.length ?? 0) > 1 ? `Créer les ${q!.companies!.length} factures` : 'Créer la facture'}</span><span className="tabular-nums">{fcfa(total)}</span>
         </Button>
       </div>
     </div>

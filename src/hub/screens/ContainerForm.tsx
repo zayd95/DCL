@@ -5,6 +5,7 @@ import { Button, ErrorNote, Field, Input, Select, fcfa, qty } from '../ui';
 import { Parcel } from '../icons';
 import { cx } from '../cx';
 import { useRooms } from './Rooms';
+import { ChoixSociete, Pastille, useSocietes } from '../facture/societes';
 import { claim, gaps, num, validContainer, type ContainerRow } from '../brain/container';
 
 type Product = { sku: string; name: string; category: string; unit_type: string; unit_weight_kg: number | null };
@@ -12,7 +13,7 @@ type Plan = { sku: string; expected: string; cost: string };
 type Count = { received: string; damaged: string; lot: string; expiry: string; room: string; room2: string; qty2: string };
 const FEES = [['fret', 'Fret'], ['douane', 'Douane'], ['transit', 'Transit et port'], ['manutention', 'Manutention'], ['autre', 'Autres']] as const;
 const day = (d: string) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' });
-const emptyHead = { id: '', number: '', supplier: '', invoice_ref: '', currency: 'USD', fx: '', eta: '' };
+const emptyHead = { id: '', number: '', supplier: '', invoice_ref: '', currency: 'USD', fx: '', eta: '', company: '' };
 
 /** Conteneur : préparé avant l'arrivée, compté au déchargement, puis chargé de ses frais. */
 export function ContainerForm({ profile, initial, onDone }: { profile: Profile; initial?: string; onDone: (msg: string) => void }) {
@@ -21,6 +22,7 @@ export function ContainerForm({ profile, initial, onDone }: { profile: Profile; 
   const [products, setProducts] = useState<Product[]>([]);
   const [depots, setDepots] = useState<{ code: string; name: string }[]>([]);
   const { rooms } = useRooms();
+  const plusieurs = useSocietes().length > 1;
   const [current, setCurrent] = useState<ContainerRow | null>(null);
   const [head, setHead] = useState(emptyHead);
   const [plan, setPlan] = useState<Plan[]>([]);
@@ -55,7 +57,7 @@ export function ContainerForm({ profile, initial, onDone }: { profile: Profile; 
   const act = async (f: () => Promise<void>) => { setBusy(true); setError(null); try { await f(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } };
   const go = (v: typeof view) => { setError(null); setView(v); };
   const edit = (c?: ContainerRow) => {
-    setHead(c ? { id: c.id, number: c.number, supplier: c.supplier ?? '', invoice_ref: c.invoice_ref, currency: c.currency, fx: c.fx_rate_to_xof ? String(c.fx_rate_to_xof) : '', eta: c.eta ?? '' } : emptyHead);
+    setHead(c ? { id: c.id, number: c.number, supplier: c.supplier ?? '', invoice_ref: c.invoice_ref, currency: c.currency, fx: c.fx_rate_to_xof ? String(c.fx_rate_to_xof) : '', eta: c.eta ?? '', company: c.company ?? '' } : emptyHead);
     setPlan(c ? c.lines.map((l) => ({ sku: l.sku, expected: String(l.expected), cost: l.cost_unit == null ? '' : String(l.cost_unit) })) : [{ sku: '', expected: '', cost: '' }]);
     go('plan');
   };
@@ -120,10 +122,11 @@ export function ContainerForm({ profile, initial, onDone }: { profile: Profile; 
   const productName = (sku: string) => products.find((p) => p.sku === sku)?.name ?? sku;
 
   if (view === 'plan') {
-    const complete = head.number && plan.every((l) => l.sku && num(l.expected) > 0) && (head.currency !== 'USD' || num(head.fx) > 0);
+    const complete = head.number && (!plusieurs || head.company) && plan.every((l) => l.sku && num(l.expected) > 0) && (head.currency !== 'USD' || num(head.fx) > 0);
     return (
       <div className="space-y-4">
         {back}
+        <ChoixSociete titre="Ce conteneur est à quelle société ?" value={head.company} onChange={(company) => setHead({ ...head, company })} profile={profile} disabled={busy} />
         <Field label="N° du conteneur"><Input value={head.number} autoCapitalize="characters" placeholder="MSCU 1234567" onChange={(e) => setHead({ ...head, number: e.target.value })} /></Field>
         {head.number.replace(/\W/g, '').length >= 11 && !validContainer(head.number) && <p className="text-caption text-status-danger">Ce numéro semble contenir une faute. Vérifiez-le sur le connaissement.</p>}
         <div className="grid grid-cols-2 gap-3">
@@ -157,7 +160,7 @@ export function ContainerForm({ profile, initial, onDone }: { profile: Profile; 
   if (view === 'count' && current) return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">{back}{manage && <button onClick={() => edit(current)} className="min-h-11 text-body font-semibold text-brand">Modifier la fiche</button>}</div>
-      <p className="text-body font-semibold text-text-primary">{current.number}{current.supplier ? ` · ${current.supplier}` : ''}</p>
+      <p className="text-body font-semibold text-text-primary">{current.number}{current.supplier ? ` · ${current.supplier}` : ''} <Pastille code={current.company} /></p>
       {depots.length > 1 && <Field label="Dépôt"><Select options={depots.map((d) => ({ value: d.code, label: d.name }))} value={depot} onChange={(e) => { setDepot(e.target.value); setCounts(counts.map((c) => ({ ...c, room: '', room2: '', qty2: '' }))); }} /></Field>}
       {current.lines.map((l, i) => {
         const c = counts[i]; if (!c) return null;
@@ -201,7 +204,7 @@ export function ContainerForm({ profile, initial, onDone }: { profile: Profile; 
     return (
       <div className="space-y-4">
         {back}
-        <p className="text-body font-semibold text-text-primary">{current.number} · {qty(stocked)} cartons en stock</p>
+        <p className="text-body font-semibold text-text-primary">{current.number} · {qty(stocked)} cartons en stock <Pastille code={current.company} /></p>
         <div>{current.lines.map((l, i) => { const g = gaps(l); return (
           <div key={i} className={cx('flex items-center justify-between gap-3 py-3', i > 0 && 'border-t border-border-default')}>
             <span><span className="block text-body text-text-primary">{l.product}</span><span className="text-caption text-text-secondary">Lot {l.lot} · {(l.rooms ?? []).map((r) => rooms.find((x) => x.room_code === r.room && (!depot || x.depot_code === depot))?.room_name ?? r.room).join(', ')}</span>
@@ -223,7 +226,7 @@ export function ContainerForm({ profile, initial, onDone }: { profile: Profile; 
   const list = (s: ContainerRow['status']) => (rows ?? []).filter((r) => r.status === s);
   const card = (c: ContainerRow, i: number) => (
     <button key={c.id} onClick={() => open(c)} className={cx('w-full flex items-center gap-3 py-3 text-left', i > 0 && 'border-t border-border-default')}>
-      <span className="flex-1 min-w-0"><span className="block text-body font-semibold text-text-primary">{c.number}</span>
+      <span className="flex-1 min-w-0"><span className="block text-body font-semibold text-text-primary">{c.number} <Pastille code={c.company} /></span>
         <span className="block text-caption text-text-secondary">{c.lines.map((l) => productName(l.sku) || l.product).join(', ')}</span></span>
       <span className="text-caption text-text-secondary">{c.status === 'recu' ? (c.fees_xof || !finance ? 'Complet' : 'Frais à saisir') : c.eta ? day(c.eta) : 'Sans date'}</span>
       <ChevronRight size={18} className="text-text-muted" />

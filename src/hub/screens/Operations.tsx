@@ -5,13 +5,14 @@ import { Receive, Invoice, Transfer, Cash, Inventory, RoomExit, Rental, Relocate
 import { supabase, rpc, type Profile, type Role, canSeeFinance, uploadDocument } from '../supabase';
 import { cx } from '../cx';
 import { useRooms } from './Rooms';
-import { InvoiceForm } from './Billing';
+import { InvoiceForm, direFactures } from './Billing';
 import { OrderForm } from './OrderForm';
 import { ContainerForm } from './ContainerForm';
 import { CashClose } from './CashClose';
 import { useFullView } from '../prefs';
 import type { PendingOp, OpForm } from '../nav';
 import { CarteFacture } from '../facture/CarteFacture';
+import { ChoixSociete, useSocietes } from '../facture/societes';
 import { numeros } from '../facture/charger';
 import { Screen, Sheet, Field, Input, Select, Button, ErrorNote, fcfa, qty, useDocPicker } from '../ui';
 
@@ -19,7 +20,7 @@ interface Product { id: string; sku: string; name: string; unit_type: string; de
 interface Named { id: string; name: string; code?: string }
 interface LotRow {
   lot_id: string; sku: string; product_name: string; lot_number: string; depot_code: string; room_name: string | null;
-  quantity: number; unit_type: string; expiry_date: string | null; cost_unit_xof: number | null;
+  quantity: number; unit_type: string; expiry_date: string | null; cost_unit_xof: number | null; company: string | null;
 }
 interface JournalItem { at: string; kind: string; title: string; detail: string | null; amount_xof: number | null; by: string | null }
 interface Day {
@@ -83,6 +84,8 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const plusieurs = useSocietes().length > 1;
+  const [dus, setDus] = useState<{ client: string; chez: string[] }>({ client: '', chez: [] });
 
   const docPicker = useDocPicker((f) => scanDoc(f));
   const scanDoc = async (file: File) => {
@@ -117,7 +120,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
         supabase.from('products').select('id,sku,name,unit_type,default_price_xof').eq('active', true).order('name'),
         supabase.from('clients').select('id,name').eq('active', true).order('name'),
         supabase.from('depots').select('id,name,code').eq('active', true).order('code'),
-        supabase.from('v_stock_lots').select('lot_id,sku,product_name,lot_number,depot_code,room_name,quantity,unit_type,expiry_date,cost_unit_xof')
+        supabase.from('v_stock_lots').select('lot_id,sku,product_name,lot_number,depot_code,room_name,quantity,unit_type,expiry_date,cost_unit_xof,company')
           .gt('quantity', 0).order('product_name').limit(300),
       ]);
       setProducts((p.data ?? []) as Product[]);
@@ -133,6 +136,17 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
     setForm(pending.form); setV(pending.preset); setError(null); setDone(null);
   }, [pending?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Le client doit à plusieurs sociétés : l'argent va dans une seule caisse
+  useEffect(() => {
+    if (form !== 'encaissement' || !v.client || !plusieurs) return;
+    let on = true;
+    supabase.from('v_client_balances').select('companies').eq('client_name', v.client).maybeSingle()
+      .then(({ data }) => { if (on) setDus({ client: v.client, chez: ((data?.companies ?? []) as { code: string; balance_xof: number }[]).filter((x) => Number(x.balance_xof) > 0).map((x) => x.code) }); });
+    return () => { on = false; };
+  }, [form, v.client, plusieurs]);
+  // Le produit à transférer est chez plusieurs sociétés dans cet entrepôt
+  const chezQui = form === 'transfert' && v.product && v.from ? [...new Set(lots.filter((l) => l.sku === v.product && l.depot_code === v.from && l.company).map((l) => l.company!))] : [];
+  const aPreciser = plusieurs && !v.societe && (form === 'reception' || form === 'location' || (form === 'encaissement' && dus.client === v.client && dus.chez.length > 1) || chezQui.length > 1);
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV({ ...v, [k]: e.target.value });
   const openForm = (f: Form) => { setForm(f); setV({}); setError(null); setDone(null); };
   const product = products.find((p) => p.sku === v.product);
@@ -172,22 +186,22 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
             p_product: v.product, p_qty: n(v.qty), p_lot_number: v.lot, p_depot: room?.depot_code ?? (depotCode || undefined),
             p_expiry_date: v.expiry || undefined, p_cost_unit: n(v.cost), p_cost_currency: v.currency || 'XOF',
             p_fx_rate_to_xof: n(v.fx), p_supplier: v.supplier, p_container_no: v.container,
-            p_owner_client: v.owner || undefined, p_storage_unit: room?.room_code,
+            p_owner_client: v.owner || undefined, p_storage_unit: room?.room_code, ...(v.societe ? { p_company: v.societe } : {}),
           });
-          msg = `Lot ${v.lot} reçu : ${qty(v.qty)} × ${product?.name ?? v.product}${room ? ` → ${room.room_name}` : ''}.`;
+          msg = `Lot ${v.lot} reçu${v.societe ? ` pour ${v.societe}` : ''} : ${qty(v.qty)} × ${product?.name ?? v.product}${room ? ` → ${room.room_name}` : ''}.`;
           break;
         }
         case 'encaissement': {
           const r = await rpc<{ amount_xof: number; remaining_balance_xof: number }>('record_client_payment', {
-            p_client: v.client, p_amount_xof: int(v.amount), p_method: v.method || 'especes', p_reference: v.ref,
+            p_client: v.client, p_amount_xof: int(v.amount), p_method: v.method || 'especes', p_reference: v.ref, ...(v.societe ? { p_company: v.societe } : {}),
           });
-          msg = `${fcfa(r.amount_xof)} encaissés de ${v.client}. Reste dû : ${fcfa(r.remaining_balance_xof)}.`;
+          msg = `${fcfa(r.amount_xof)} encaissés de ${v.client}${v.societe ? ` pour ${v.societe}` : ''}. Reste dû : ${fcfa(r.remaining_balance_xof)}.`;
           break;
         }
         case 'transfert':
           await rpc('transfer_stock', {
             p_product: v.product, p_qty: n(v.qty), p_from_depot: v.from, p_to_depot: v.to,
-            p_to_room: rooms.find((r) => r.room_id === v.room)?.room_code,
+            p_to_room: rooms.find((r) => r.room_id === v.room)?.room_code, ...(v.societe ? { p_company: v.societe } : {}),
           });
           msg = `${qty(v.qty)} × ${product?.name ?? v.product} transférés ${v.from} → ${v.to}${v.room ? ` (${rooms.find((r) => r.room_id === v.room)?.room_name})` : ''}.`;
           break;
@@ -217,7 +231,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
           const r = await rpc<{ invoices: { invoice_number: string; total_xof: number }[] }>('rent_room', {
             p_client: v.client, p_room: room?.room_code, p_depot: room?.depot_code, p_billing: v.billing || 'mensuel',
             p_price_xof: int(v.price), p_start: v.start || undefined, p_end: v.end || undefined,
-            p_electricity_by_tenant: v.elec !== 'non', p_deposit_xof: int(v.deposit),
+            p_electricity_by_tenant: v.elec !== 'non', p_deposit_xof: int(v.deposit), ...(v.societe ? { p_company: v.societe } : {}),
           });
           const inv = r.invoices?.[0];
           msg = `Chambre ${room?.room_name} louée à ${v.client}.` + (inv ? ` Facture ${inv.invoice_number} : ${fcfa(inv.total_xof)}.` : '');
@@ -252,7 +266,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
   const depotOpts = depots.map((d) => ({ value: d.code!, label: `${d.code} — ${d.name}` }));
   const lotOpts = lots.map((l) => ({
     value: `${l.sku}|${l.lot_number}|${l.depot_code}`,
-    label: `${l.product_name} · lot ${l.lot_number} · ${qty(l.quantity)} ${l.unit_type} · ${l.depot_code}${l.room_name ? ` · ${l.room_name}` : ''}`,
+    label: `${plusieurs && l.company ? `${l.company} · ` : ''}${l.product_name} · lot ${l.lot_number} · ${qty(l.quantity)} ${l.unit_type} · ${l.depot_code}${l.room_name ? ` · ${l.room_name}` : ''}`,
   }));
   const roomLabel = (r: (typeof rooms)[number]) => `${r.depot_code} · ${r.room_name}${r.fill_pct != null ? ` (${r.fill_pct} %)` : ''}`;
   const receptionRooms = rooms.filter((r) => r.status !== 'louee' || (v.owner && r.tenant === v.owner)).map((r) => ({ value: r.room_id, label: roomLabel(r) }));
@@ -261,7 +275,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
     ? lots.filter((l) => l.depot_code === presetRoom.depot_code && l.room_name !== presetRoom.room_name) : lots)
     .map((l) => ({
       value: `${l.sku}|${l.lot_number}|${l.depot_code}`,
-      label: `${l.product_name} · lot ${l.lot_number} · ${qty(l.quantity)} ${l.unit_type} · ${l.depot_code}${l.room_name ? ` · ${l.room_name}` : ' · sans chambre'}`,
+      label: `${plusieurs && l.company ? `${l.company} · ` : ''}${l.product_name} · lot ${l.lot_number} · ${qty(l.quantity)} ${l.unit_type} · ${l.depot_code}${l.room_name ? ` · ${l.room_name}` : ' · sans chambre'}`,
     }));
   const moveRooms = rooms.filter((r) => (lot ? r.depot_code === lot.depot_code && r.room_name !== lot.room_name : r.room_id === v.room))
     .map((r) => ({ value: r.room_id, label: roomLabel(r) }));
@@ -382,17 +396,18 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
       <Sheet open={form !== null} title={title} onClose={() => setForm(null)}>
         {form === 'commande' && (
           <OrderForm key={pending?.n} profile={profile} initialText={v.text} onClose={() => setForm(null)}
-            onSaved={(r) => { setDone(`Facture ${r.invoice_number} créée : ${fcfa(r.total_xof)}.`); loadDay(); }} />
+            onSaved={(r) => { setDone(direFactures(r)); loadDay(); }} />
         )}
         {form === 'caisse' && <CashClose key={pending?.n} initialDay={v.day} onDone={(m) => { setForm(null); setDone(m); loadDay(); }} />}
         {form === 'conteneur' && <ContainerForm key={pending?.n} initial={v.container} profile={profile} onDone={(m) => { setDone(m); loadDay(); }} />}
         {form === 'vente' && (
           <InvoiceForm key={v.ouryWork} profile={profile} initialClient={v.client}
             initial={v.ouryWork?v:undefined} currentDraft={currentDraft}
-            onDone={(r) => { finishDraft(); setForm(null); setDone(`Facture ${r.invoice_number} créée : ${fcfa(r.total_xof)}.`); loadDay(); }} />
+            onDone={(r) => { finishDraft(); setForm(null); setDone(direFactures(r)); loadDay(); }} />
         )}
 
         {form === 'reception' && <>
+          <ChoixSociete titre="Cette marchandise est à quelle société ?" value={v.societe} onChange={(x) => setV({ ...v, societe: x })} profile={profile} disabled={busy} />
           <button onClick={docPicker.open} disabled={busy}
             className="w-full flex items-center gap-3 rounded-2xl bg-surface-subtle px-4 py-3 text-left">
             <Camera size={20} className="text-brand shrink-0" />
@@ -424,7 +439,8 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
         </>}
 
         {form === 'encaissement' && <>
-          <Field label="Client"><Select options={clientOpts} value={v.client ?? ''} onChange={set('client')} /></Field>
+          <Field label="Client"><Select options={clientOpts} value={v.client ?? ''} onChange={(e) => setV({ ...v, client: e.target.value, societe: '' })} /></Field>
+          {dus.client === v.client && dus.chez.length > 1 && <ChoixSociete titre={`${v.client} doit à plusieurs sociétés. Laquelle a reçu l’argent ?`} parmi={dus.chez} value={v.societe} onChange={(x) => setV({ ...v, societe: x })} profile={profile} disabled={busy} />}
           <Field label="Montant (FCFA)"><Input inputMode="numeric" value={v.amount ?? ''} onChange={set('amount')} /></Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Mode"><Select options={PAY} value={v.method ?? 'especes'} onChange={set('method')} /></Field>
@@ -434,12 +450,13 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
         </>}
 
         {form === 'transfert' && <>
-          <Field label="Produit"><Select options={productOpts} value={v.product ?? ''} onChange={set('product')} /></Field>
+          <Field label="Produit"><Select options={productOpts} value={v.product ?? ''} onChange={(e) => setV({ ...v, product: e.target.value, societe: '' })} /></Field>
           <Field label="Quantité"><Input inputMode="decimal" value={v.qty ?? ''} onChange={set('qty')} /></Field>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="De"><Select options={depotOpts} value={v.from ?? ''} onChange={set('from')} /></Field>
+            <Field label="De"><Select options={depotOpts} value={v.from ?? ''} onChange={(e) => setV({ ...v, from: e.target.value, societe: '' })} /></Field>
             <Field label="Vers"><Select options={depotOpts.filter((d) => d.value !== v.from)} value={v.to ?? ''} onChange={set('to')} /></Field>
           </div>
+          {chezQui.length > 1 && <ChoixSociete titre="Le stock de quelle société ?" parmi={chezQui} value={v.societe} onChange={(x) => setV({ ...v, societe: x })} profile={profile} disabled={busy} />}
           {v.to && <Field label="Chambre d’arrivée"><Select options={rooms.filter((r) => r.depot_code === v.to && r.status !== 'louee')
             .map((r) => ({ value: r.room_id, label: roomLabel(r) }))} value={v.room ?? ''} onChange={set('room')} /></Field>}
           {depots.length < 2 && <p className="text-caption text-text-muted">Ajoute un deuxième entrepôt dans Réglages pour transférer.</p>}
@@ -477,6 +494,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
         </>}
 
         {form === 'location' && <>
+          <ChoixSociete titre="Quelle société loue cette chambre ?" facture value={v.societe} onChange={(x) => setV({ ...v, societe: x })} profile={profile} disabled={busy} />
           <Field label="Client"><Select options={clientOpts} value={v.client ?? ''} onChange={set('client')} /></Field>
           <Field label="Chambre (libres uniquement)"><Select options={freeRooms} value={v.room ?? ''} onChange={set('room')} /></Field>
           {freeRooms.length === 0 && <p className="text-caption text-text-muted">Aucune chambre libre : une chambre doit être vide pour être louée.</p>}
@@ -522,7 +540,7 @@ export function Operations({ profile, pending }: { profile: Profile; pending?: P
 
         {form !== 'vente' && form !== 'commande' && form !== 'conteneur' && form !== 'caisse' && <>
           <ErrorNote error={error} />
-          <Button className="w-full" disabled={busy || !ready(form, v) || !!v.ouryWork && form==='reception' && !v.depot} onClick={submit}>{busy ? '…' : 'Valider'}</Button>
+          <Button className="w-full" disabled={busy || aPreciser || !ready(form, v) || !!v.ouryWork && form==='reception' && !v.depot} onClick={submit}>{busy ? '…' : 'Valider'}</Button>
         </>}
       </Sheet>
     </Screen>
