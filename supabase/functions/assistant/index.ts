@@ -16,7 +16,7 @@ import { corsHeaders, json } from "../_shared/format.ts";
 import {
   checkOps, demanderSociete, describeResult, readTools, runReadTool, runWriteTool, summarizeWrite, WRITE_TOOL_NAMES, writeTools,
 } from "./tools.ts";
-import { direVente, fixerSocietes, preparerVentes, type Societe } from "../_shared/vente.ts";
+import { direSocietes, direVente, fixerSocietes, preparerVentes, type Societe } from "../_shared/vente.ts";
 
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 
@@ -66,15 +66,15 @@ type Msg = { role: "user" | "model"; text: string; files?: FileIn[] };
 type Part = Record<string, any>;
 type Content = { role: "user" | "model"; parts: Part[] };
 
-function systemPrompt(role: string, name: string): string {
+function systemPrompt(role: string, name: string, societes: Societe[]): string {
   const today = new Date().toLocaleDateString("fr-CA", { timeZone: "Africa/Dakar" });
-  return `Tu es DEPOTEK, l'assistant de gestion du hub froid d'ODS (Oury Diallo SARL) à Dakar :
-viande, abats, volaille, poisson et fromage congelés ; ventes aux grossistes ; location de chambres froides entières à des tiers.
+  return `Tu es DEPOTEK, l'assistant de gestion ${societes.length ? `de ${societes.map((s) => s.name).join(", ")}` : "d'un entrepôt"} à Dakar :
+stock, réceptions, ventes aux grossistes, créances ; location de chambres froides entières à des tiers.
 Plusieurs entrepôts (Almadies, Sodida…), chacun avec plusieurs chambres froides de capacités différentes (en tonnes ou en cartons).
 Date du jour : ${today} (Africa/Dakar). Utilisateur : ${name || "inconnu"}, rôle : ${role}.
 
 Règles :
-- Ne JAMAIS inventer un chiffre : utilise toujours un outil pour lire les données réelles.
+${direSocietes(societes, role === "admin")}- Ne JAMAIS inventer un chiffre : utilise toujours un outil pour lire les données réelles.
 - Réponds en français, court et clair (lu sur téléphone). Montants en FCFA avec séparateurs (ex. 1 250 000 FCFA).
 - Mise en forme : commence par la réponse directe en une phrase. Ensuite, si besoin, une liste à puces "- " (5 lignes max),
   chiffres clés en **gras**. Pas de tableau, pas de titre "#", pas de jargon technique (SKU, FEFO, RPC…) sauf si on te le demande.
@@ -200,7 +200,8 @@ Deno.serve(async (req) => {
   }
 
   const { data: profile } = await db.from("profiles").select("full_name, role").eq("id", user.id).maybeSingle();
-  const system = systemPrompt(profile?.role ?? "magasinier", profile?.full_name ?? "");
+  const { data: miennes } = await db.from("companies").select("code,name,is_default,ready").eq("active", true).order("code");
+  const system = systemPrompt(profile?.role ?? "magasinier", profile?.full_name ?? "", (miennes ?? []) as Societe[]);
   // Pièces jointes : lues directement par Gemini (images, PDF, texte/CSV)
   const OK_MIME = /^(image\/(jpeg|png|webp|heic|heif)|application\/pdf|text\/(plain|csv))$/;
   let hasFiles = false;

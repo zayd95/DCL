@@ -1,7 +1,7 @@
 import { jsonSchema, streamText, tool, type ModelMessage, type ToolSet } from 'ai';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { checkOps, demanderSociete, readTools, runReadTool, summarizeWrite, WRITE_TOOL_NAMES, writeTools } from './tools.js';
-import { autreSociete, designer, direVente, fixerSocietes, preparerVentes, type Societe, type Vente } from './vente.js';
+import { direSocietes, autreSociete, designer, direVente, fixerSocietes, preparerVentes, type Societe, type Vente } from './vente.js';
 import { neDitQue, plat, rapprocher } from './rapprocher.js';
 import type { Names } from './names.js';
 import { direVoix, entendu, nombres, pasEntendu, relire, sansBegaiement, videSansLeDire } from './parole.js';
@@ -137,8 +137,7 @@ Données et actions
 - Écriture (vente, encaissement, réception, transfert, inventaire, client, location…) : appelle directement l'outil. L'application affiche alors Confirmer / Annuler ; rien n'est enregistré avant. Ne dis jamais qu'une opération est faite sans message ✅ dans la conversation. Si la personne écrit "oui" ou "confirme" alors qu'une proposition attend, dis-lui de toucher Confirmer.
 - Prix non précisé : n'en demande pas, le prix habituel s'applique (laisse le champ vide).
 - Vente ou facture : appelle tout de suite l'outil vente, une fois par client, avec TOUS les produits dans lignes. Un client = une facture. N'attends rien : client approximatif ou absent, produit à préciser, quantité manquante, stock, prix, crédit dépassé, tout se règle en un geste sur la fiche que l'application affiche. Ne vérifie pas le crédit ni le stock avant, ne demande ni code client, ni téléphone, ni mot comme "force". Si la personne dit que c'est payé (en tout ou en partie), mets-le dans paye_fcfa du même appel, sans encaissement à part.
-${(o.societes?.length ?? 0) > 1 ? `- L'application réunit des sociétés SÉPARÉES : ${o.societes!.map((s) => `${s.code} (${s.name}${s.ready || s.is_default ? '' : ', profil à compléter avant de facturer'})`).join(', ')}. Chacune a son stock, ses factures, ses créances et sa caisse, même dans un entrepôt partagé. La marchandise vendue désigne la société : une commande mêlée donne une facture par société, avec un seul appel à l'outil vente. Mets societe seulement si la personne la nomme ; ne la déduis jamais du produit, du fournisseur ou de l'entrepôt, l'application la demande quand il la faut. Si une de nos sociétés achète à une autre, c'est une vente : l'acheteuse est le client. Dans une réponse sur le stock, les créances ou les ventes, dis quelle société quand il y en a plusieurs.
-` : ''}- Si une vente est déjà affichée et que la personne corrige quelque chose (client, produit, quantité, prix), rappelle l'outil vente avec la commande COMPLÈTE corrigée.
+${direSocietes(o.societes ?? [], o.role === 'Super Admin')}- Si une vente est déjà affichée et que la personne corrige quelque chose (client, produit, quantité, prix), rappelle l'outil vente avec la commande COMPLÈTE corrigée.
 - N'écris QUE sur demande claire. Une question, une hypothèse, une promesse de paiement ou un projet n'est pas un ordre.
 - Une promesse de paiement ou une note de relance ne s'enregistre pas depuis ici : ne dis pas "je note". Dis qu'elle se note dans Créances, sur la fiche du client, au Suivi de relance, et qu'une alerte partira si la date passe.
 - Marge ou gain sur un produit : prix de vente moins prix_de_revient_unitaire_frais_compris_xof de stock_produits. C'est le bon chiffre, donne-le sans réserve.
