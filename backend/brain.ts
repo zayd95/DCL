@@ -1,7 +1,7 @@
 import { jsonSchema, streamText, tool, type ModelMessage, type ToolSet } from 'ai';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { checkOps, readTools, runReadTool, summarizeWrite, WRITE_TOOL_NAMES, writeTools } from './tools.js';
-import { autreSociete, designer, direVente, preparerVentes, quelleSociete, societeNommee, type Societe, type Vente } from './vente.js';
+import { checkOps, demanderSociete, readTools, runReadTool, summarizeWrite, WRITE_TOOL_NAMES, writeTools } from './tools.js';
+import { autreSociete, designer, direVente, fixerSocietes, preparerVentes, type Societe, type Vente } from './vente.js';
 import { neDitQue, plat, rapprocher } from './rapprocher.js';
 import type { Names } from './names.js';
 import { direVoix, entendu, nombres, pasEntendu, relire, sansBegaiement, videSansLeDire } from './parole.js';
@@ -137,7 +137,7 @@ Données et actions
 - Écriture (vente, encaissement, réception, transfert, inventaire, client, location…) : appelle directement l'outil. L'application affiche alors Confirmer / Annuler ; rien n'est enregistré avant. Ne dis jamais qu'une opération est faite sans message ✅ dans la conversation. Si la personne écrit "oui" ou "confirme" alors qu'une proposition attend, dis-lui de toucher Confirmer.
 - Prix non précisé : n'en demande pas, le prix habituel s'applique (laisse le champ vide).
 - Vente ou facture : appelle tout de suite l'outil vente, une fois par client, avec TOUS les produits dans lignes. Un client = une facture. N'attends rien : client approximatif ou absent, produit à préciser, quantité manquante, stock, prix, crédit dépassé, tout se règle en un geste sur la fiche que l'application affiche. Ne vérifie pas le crédit ni le stock avant, ne demande ni code client, ni téléphone, ni mot comme "force". Si la personne dit que c'est payé (en tout ou en partie), mets-le dans paye_fcfa du même appel, sans encaissement à part.
-${(o.societes?.length ?? 0) > 1 ? `- Sociétés qui facturent dans cette application : ${o.societes!.map((s) => `${s.code} (${s.name}${s.is_default ? ', par défaut' : ''}${s.ready || s.is_default ? '' : ', profil à compléter'})`).join(', ')}. "Au nom de X", "sous X", "avec le logo de X" : mets X dans societe. Si la personne ne nomme pas de société, laisse societe vide et n'en parle pas. Une société qui facture n'est pas un client, sauf si la personne lui vend.
+${(o.societes?.length ?? 0) > 1 ? `- L'application réunit des sociétés SÉPARÉES : ${o.societes!.map((s) => `${s.code} (${s.name}${s.ready || s.is_default ? '' : ', profil à compléter avant de facturer'})`).join(', ')}. Chacune a son stock, ses factures, ses créances et sa caisse, même dans un entrepôt partagé. La marchandise vendue désigne la société : une commande mêlée donne une facture par société, avec un seul appel à l'outil vente. Mets societe seulement si la personne la nomme ; ne la déduis jamais du produit, du fournisseur ou de l'entrepôt, l'application la demande quand il la faut. Si une de nos sociétés achète à une autre, c'est une vente : l'acheteuse est le client. Dans une réponse sur le stock, les créances ou les ventes, dis quelle société quand il y en a plusieurs.
 ` : ''}- Si une vente est déjà affichée et que la personne corrige quelque chose (client, produit, quantité, prix), rappelle l'outil vente avec la commande COMPLÈTE corrigée.
 - N'écris QUE sur demande claire. Une question, une hypothèse, une promesse de paiement ou un projet n'est pas un ordre.
 - Une promesse de paiement ou une note de relance ne s'enregistre pas depuis ici : ne dis pas "je note". Dis qu'elle se note dans Créances, sur la fiche du client, au Suivi de relance, et qu'une alerte partira si la date passe.
@@ -305,16 +305,10 @@ export async function converse(o: {
         return doute ? demander(`J’ai entendu « ${doute.dit} ». C’est qui ?`, doute.r.choix.slice(0, 4)) : demander(chiffre!.question, chiffre!.choix);
       }
     }
-    // Location, ou vente mêlée à autre chose : la société nommée, sous son nom exact
-    const inconnues: string[] = [];
-    for (const { tool: nom, args } of ops as { tool: string; args: Record<string, unknown> }[]) {
-      if (nom !== 'vente' && nom !== 'louer_chambre') { delete args.societe; continue; }
-      const dite = societeNommee(dernier, societes) ?? quelleSociete(args.societe, societes);
-      if (dite) { if (dite.is_default) delete args.societe; else if (dite.ready) args.societe = dite.code; else inconnues.push(`Le profil de ${dite.code} est incomplet : il se complète dans Réglages › Entreprise et factures. Dis-le.`); }
-      else if (args.societe && societes.length > 1) inconnues.push(`Société « ${args.societe} » inconnue. Demande laquelle : ${societes.map((s) => s.code).join(', ')}.`);
-      else delete args.societe;
-    }
+    // Hors vente seule : la société dite par la personne, sinon une question à toucher. OURY ne la devine jamais.
+    const inconnues = fixerSocietes(ops, societes, [dernier, ...dits]), manque = ops.length && !early ? await demanderSociete(o.db, ops, societes) : undefined;
     const problems = ops.length ? [...inconnues, ...checkPeople(ops, clients), ...await checkOps(o.db, ops)] : [];
+    if (manque && !problems.length) { if (said) o.emit({ type: 'reset' }); return demander(manque.question, manque.choix); }
     for (const x of ops) if (x.tool === 'inventaire' && videSansLeDire(x.args, dernier)) problems.push(`quantite_comptee ne peut pas être 0 : la personne n’a pas dit que tout est perdu. C’est ce qui RESTE, ${(x.args as Record<string, unknown>).avant ? `${(x.args as Record<string, unknown>).avant} en stock` : 'le stock lu'} moins la perte.`);
     if (ops.length && !problems.length && !early) {
       const lines = ops.map((x) => summarizeWrite(x.tool, x.args, label));

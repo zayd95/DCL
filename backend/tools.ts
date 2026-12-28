@@ -23,12 +23,12 @@ const obj = (properties: Record<string, unknown>, required: string[] = []) =>
 export const readTools = [
   {
     name: "stock_produits",
-    description: "Stock d'ODS par produit : quantité, valeur FCFA, prochaine péremption, couverture en jours, besoin de réappro.",
+    description: "Stock de l’entreprise par produit : quantité, sociétés qui le détiennent (companies), valeur FCFA, prochaine péremption, couverture en jours, besoin de réappro.",
     parameters: obj({ recherche: { ...S, description: "Nom ou SKU partiel (optionnel)" } }),
   },
   {
     name: "stock_lots",
-    description: "Détail par lot, celui qui expire le premier d’abord (sans filtre pour savoir ce qui expire bientôt) : entrepôt, chambre froide, quantité, date d'expiration, statut FEFO, conteneur, fournisseur, propriétaire (stock tiers).",
+    description: "Détail par lot, celui qui expire le premier d’abord (sans filtre pour savoir ce qui expire bientôt) : entrepôt, chambre froide, quantité, date d'expiration, statut FEFO, conteneur, fournisseur, société propriétaire (company), client propriétaire (stock tiers).",
     parameters: obj({
       produit: { ...S, description: "Nom ou SKU partiel (optionnel)" },
       depot: { ...S, description: "Code entrepôt (optionnel)" },
@@ -37,7 +37,7 @@ export const readTools = [
   },
   {
     name: "creances",
-    description: "Encours clients : solde, montant en retard, jours de retard. Avec un client : liste de ses factures ouvertes.",
+    description: "Encours clients : solde, montant en retard, jours de retard, et ce qui est dû à chacune de nos sociétés (companies). Avec un client : liste de ses factures ouvertes.",
     parameters: obj({ client: { ...S, description: "Nom du client (optionnel)" } }),
   },
   {
@@ -47,6 +47,11 @@ export const readTools = [
       date_debut: { ...S, description: "AAAA-MM-JJ" },
       date_fin: { ...S, description: "AAAA-MM-JJ" },
     }, ["date_debut", "date_fin"]),
+  },
+  {
+    name: "groupe",
+    description: "Vue groupe : stock, ventes du mois, créances et caisse de CHAQUE société, puis le total sans ce que nos sociétés se vendent entre elles (between : ce qu’elles se doivent). Pour toute question sur une société ou une comparaison. Direction seulement.",
+    parameters: obj({}),
   },
   {
     name: "briefing",
@@ -116,6 +121,7 @@ export const writeTools = [
           mots: { ...S, description: "Le produit tel que la personne l’a dit, ex. poulet" },
           quantite: { ...N, description: "Dans l’unité du catalogue (cartons le plus souvent). Vide si elle n’est pas dite." },
           prix_unitaire_fcfa: { ...I, description: "Seulement si la personne donne un prix" },
+          societe: { ...S, description: "Notre société dont vient ce produit, seulement si la personne la nomme pour cette ligne" },
         }, ["produit", "mots"]),
       },
       depot: { ...S, description: "Seulement si la personne nomme un entrepôt" },
@@ -123,7 +129,8 @@ export const writeTools = [
       paye_fcfa: { ...I, description: "Montant déjà reçu pour cette vente, si la personne le dit. Payé comptant sans montant : -1" },
       mode_paiement: { ...S, description: "especes | wave | orange_money | virement | cheque, si la personne le dit" },
       note: { ...S, description: "Consigne de livraison, seulement si elle est dite" },
-      societe: { ...S, description: "La société qui FACTURE (« au nom de BOXUS »), seulement si la personne la nomme. Ce n’est jamais le client." },
+      societe: { ...S, description: "Notre société qui VEND, seulement si la personne la nomme. Sinon laisse vide : la marchandise la désigne. Une de nos sociétés qui ACHÈTE se met dans client." },
+      paye_societe: { ...S, description: "Notre société qui a reçu l’argent, seulement si c’est dit" },
     }, ["lignes"]),
   },
   {
@@ -133,6 +140,7 @@ export const writeTools = [
       client: S, montant_fcfa: I,
       mode: { ...S, description: "especes | wave | orange_money | virement | cheque | autre" },
       reference: S,
+      societe: { ...S, description: "Notre société qui reçoit l’argent, seulement si la personne la nomme" },
     }, ["client", "montant_fcfa"]),
   },
   {
@@ -151,12 +159,13 @@ export const writeTools = [
       fournisseur: S, conteneur: S, reference_facture: { ...S, description: "N° de la facture fournisseur (optionnel)" },
       chambre: { ...S, description: "Chambre froide où ranger le lot (code ou nom)" },
       client_proprietaire: { ...S, description: "Si la marchandise appartient à un client (chambre louée)" },
+      societe: { ...S, description: "Notre société à qui appartient ce lot, telle que la personne l’a nommée. Jamais devinée d’après le produit, le fournisseur ou l’entrepôt : vide si elle n’est pas dite" },
     }, ["produit", "quantite", "numero_lot"]),
   },
   {
     name: "transfert",
     description: "Transfert de stock entre deux entrepôts (FEFO).",
-    parameters: obj({ produit: S, quantite: N, depot_depart: S, depot_arrivee: S, chambre_arrivee: { ...S, description: "Chambre froide d'arrivée (optionnel)" } },
+    parameters: obj({ produit: S, quantite: N, depot_depart: S, depot_arrivee: S, chambre_arrivee: { ...S, description: "Chambre froide d'arrivée (optionnel)" }, societe: { ...S, description: "Notre société dont on déplace le stock, seulement si elle est nommée" } },
       ["produit", "quantite", "depot_depart", "depot_arrivee"]),
   },
   {
@@ -230,7 +239,7 @@ export async function runReadTool(db: SupabaseClient, name: string, a: Args): Pr
     }
     case "stock_lots": {
       let q = db.from("v_stock_lots").select(
-        "sku,product_name,depot_code,room_name,lot_number,quantity,unit_type,weight_kg,value_xof,cost_unit_xof,expiry_date,days_to_expiry,fefo_status,container_no,supplier,owner_client",
+        "sku,product_name,depot_code,room_name,lot_number,quantity,unit_type,weight_kg,value_xof,cost_unit_xof,expiry_date,days_to_expiry,fefo_status,container_no,supplier,owner_client,company",
       ).order("expiry_date", { ascending: true, nullsFirst: false });
       if (a.produit) q = q.or(`product_name.ilike.${orLike(a.produit)},sku.ilike.${orLike(a.produit)}`);
       if (a.depot) q = q.ilike("depot_code", a.depot);
@@ -250,6 +259,8 @@ export async function runReadTool(db: SupabaseClient, name: string, a: Args): Pr
     }
     case "ventes":
       return unwrap(await db.rpc("sales_summary", { p_from: a.date_debut, p_to: a.date_fin }));
+    case "groupe":
+      return unwrap(await db.rpc("group_view"));
     case "briefing":
       return unwrap(await db.rpc("daily_briefing"));
     case "alertes":
@@ -322,25 +333,25 @@ export function summarizeWrite(name: string, raw: Args, label: Label = () => und
   const paid = a.mode ? ` ${how[payMethod(a.mode)] ?? `(${a.mode})`}` : "";
   switch (name) {
     case "vente":
-      return `Une facture ${a.societe ? `au nom de ${a.societe} ` : ""}pour ${a.client} :\n` + ((a.lignes ?? []) as Args[]).map((l) => {
+      return `${(a.lignes ?? []).some((l: Args) => l.societe) ? "Vente" : `Une facture${a.societe ? ` au nom de ${a.societe}` : ""}`} pour ${a.client} :\n` + ((a.lignes ?? []) as Args[]).map((l) => {
         const p = label(l.produit), n = Number(l.quantite), u = p?.unit === "piece" ? "pièce" : p?.unit;
         return `- ${qty(n)} ${u ? `${u}${n >= 2 && u !== "kg" ? "s" : ""} de` : "×"} ${p?.name ?? l.nom ?? l.produit}` +
-          (l.prix_unitaire_fcfa ? ` à ${fcfa(l.prix_unitaire_fcfa)}` : "");
+          (l.prix_unitaire_fcfa ? ` à ${fcfa(l.prix_unitaire_fcfa)}` : "") + (l.societe ? `, chez ${l.societe}` : "");
       }).join("\n") + (a.depot ? `\nDepuis ${a.depot}` : "") + (Number(a.paye_fcfa) > 0 ? `\n${fcfa(a.paye_fcfa)} payés maintenant` : "") + (a.forcer_credit ? "\nMalgré le blocage (sera signalé)" : "");
     case "sortie_vente":
       return `Vendre ${units(a.quantite)} ${a.produit} à ${a.client}` +
         (a.prix_unitaire_fcfa ? `, ${fcfa(a.prix_unitaire_fcfa)} l’unité, total ${fcfa(a.quantite * a.prix_unitaire_fcfa)}` : " au prix habituel") +
         (a.depot ? ` depuis ${a.depot}` : "") + ", avec facture" + (a.forcer_credit ? ", malgré le blocage (sera signalé)" : "");
     case "encaissement_client":
-      return `Encaisser ${fcfa(a.montant_fcfa)} de ${a.client}${paid}, sur ses plus anciennes factures`;
+      return `Encaisser ${fcfa(a.montant_fcfa)} de ${a.client}${paid}, sur ses plus anciennes factures${a.societe ? ` chez ${a.societe}` : ""}`;
     case "encaissement_facture":
       return `Encaisser ${fcfa(a.montant_fcfa)}${paid} sur la facture ${a.numero_facture}`;
     case "reception_lot":
-      return `Réception de ${units(a.quantite)} ${a.produit}, lot ${a.numero_lot}` +
+      return `Réception ${a.societe ? `pour ${a.societe} : ` : "de "}${units(a.quantite)} ${a.produit}, lot ${a.numero_lot}` +
         (a.date_expiration ? `, expire le ${a.date_expiration}` : "") + (a.depot ? ` à ${a.depot}` : "") +
         (a.chambre ? `, chambre ${a.chambre}` : "") + (a.client_proprietaire ? ` (marchandise de ${a.client_proprietaire})` : "");
     case "transfert":
-      return `Transfert de ${units(a.quantite)} ${a.produit} de ${a.depot_depart} vers ${a.depot_arrivee}${a.chambre_arrivee ? `, chambre ${a.chambre_arrivee}` : ""}`;
+      return `Transfert de ${units(a.quantite)} ${a.produit} de ${a.depot_depart} vers ${a.depot_arrivee}${a.chambre_arrivee ? `, chambre ${a.chambre_arrivee}` : ""}${a.societe ? `, stock de ${a.societe}` : ""}`;
     case "inventaire":
       if (a.perte && a.avant > a.quantite_comptee) return `Perte déclarée : ${units(a.avant - a.quantite_comptee)} ${a.produit} en moins, lot ${a.numero_lot}${a.depot ? ` à ${a.depot}` : ""}. Il en restera ${qty(a.quantite_comptee)} sur ${qty(a.avant)} (motif : ${a.motif})`;
       return `${a.perte ? "Perte déclarée" : "Correction d'inventaire"} : ${a.produit} lot ${a.numero_lot}, ${qty(a.quantite_comptee)} comptés (motif : ${a.motif})`;
@@ -371,12 +382,20 @@ export function runWriteTool(db: SupabaseClient, name: string, a: Args): Promise
     case "vente": {
       const vente = call("create_sale", {
         p_client: a.client, p_depot: a.depot, p_due_days: a.delai_paiement_jours, p_force: a.forcer_credit ?? false, p_notes: a.note, p_company: a.societe,
-        p_lines: ((a.lignes ?? []) as Args[]).map((l) => stripUndefined({ product: l.produit, qty: l.quantite, price: l.prix_unitaire_fcfa })),
+        p_lines: ((a.lignes ?? []) as Args[]).map((l) => stripUndefined({ product: l.produit, qty: l.quantite, price: l.prix_unitaire_fcfa, company: l.societe })),
       }) as Promise<Args>;
       if (!(Number(a.paye_fcfa) > 0)) return vente;
       // La facture existe : un encaissement refusé se dit, il n'annule pas la vente
-      return vente.then(async (r) => ({ ...r, paiement: await call("record_payment", { p_invoice_number: r.invoice_number, p_amount_xof: a.paye_fcfa, p_method: payMethod(a.mode_paiement) ?? "especes" })
-        .catch((e) => ({ erreur: e instanceof Error ? e.message : String(e) })) }));
+      return vente.then(async (r) => {
+        const factures = (r.invoices ?? [r]) as Args[], somme = Number(a.paye_fcfa), chez = factures.find((f) => f.company === a.paye_societe);
+        // Tout est payé : chaque société reçoit le sien. Une partie seulement : la société qui l'a reçue a été dite.
+        const parts = factures.length === 1 ? [[factures[0], somme]] : somme === Number(r.total_xof) ? factures.map((f) => [f, Number(f.total_xof)]) : chez ? [[chez, somme]] : [];
+        if (!parts.length) return { ...r, paiement: { erreur: "dis quelle société a reçu l’argent" } };
+        const recus = await Promise.all(parts.map(([f, x]) => call("record_payment", { p_invoice_number: (f as Args).invoice_number, p_amount_xof: x, p_method: payMethod(a.mode_paiement) ?? "especes" })
+          .catch((e) => ({ erreur: e instanceof Error ? e.message : String(e) })) as Promise<Args>));
+        const rate = recus.find((x) => x.erreur);
+        return { ...r, paiement: rate ?? { paid_xof: recus.reduce((s, x) => s + Number(x.paid_xof), 0), balance_xof: Number(r.total_xof) - recus.reduce((s, x) => s + Number(x.paid_xof), 0) } };
+      });
     }
     // Ventes d'un seul produit proposées avant la commande à plusieurs lignes
     case "sortie_vente":
@@ -387,7 +406,7 @@ export function runWriteTool(db: SupabaseClient, name: string, a: Args): Promise
       });
     case "encaissement_client":
       return call("record_client_payment", {
-        p_client: a.client, p_amount_xof: a.montant_fcfa, p_method: payMethod(a.mode), p_reference: a.reference,
+        p_client: a.client, p_amount_xof: a.montant_fcfa, p_method: payMethod(a.mode), p_reference: a.reference, p_company: a.societe,
       });
     case "encaissement_facture":
       return call("record_payment", {
@@ -398,11 +417,11 @@ export function runWriteTool(db: SupabaseClient, name: string, a: Args): Promise
         p_product: a.produit, p_qty: a.quantite, p_lot_number: a.numero_lot, p_depot: a.depot,
         p_expiry_date: a.date_expiration, p_cost_unit: a.cout_unitaire, p_cost_currency: a.devise ? String(a.devise).toUpperCase() : undefined,
         p_fx_rate_to_xof: a.taux_change_xof, p_supplier: a.fournisseur, p_container_no: a.conteneur,
-        p_invoice_ref: a.reference_facture, p_storage_unit: a.chambre, p_owner_client: a.client_proprietaire,
+        p_invoice_ref: a.reference_facture, p_storage_unit: a.chambre, p_owner_client: a.client_proprietaire, p_company: a.societe,
       });
     case "transfert":
       return call("transfer_stock", {
-        p_product: a.produit, p_qty: a.quantite, p_from_depot: a.depot_depart, p_to_depot: a.depot_arrivee, p_to_room: a.chambre_arrivee,
+        p_product: a.produit, p_qty: a.quantite, p_from_depot: a.depot_depart, p_to_depot: a.depot_arrivee, p_to_room: a.chambre_arrivee, p_company: a.societe,
       });
     case "inventaire":
       return call("adjust_stock", {
@@ -441,18 +460,19 @@ export function runWriteTool(db: SupabaseClient, name: string, a: Args): Promise
 export function describeResult(name: string, r: Args): string {
   switch (name) {
     case "vente":
-      return `✅ Facture ${r.invoice_number} : ${fcfa(r.total_xof)} pour ${r.client}, stock mis à jour.` +
+      return ((r.invoices ?? []).length > 1 ? `✅ ${r.invoices.length} factures pour ${r.client}, stock mis à jour.\n` + r.invoices.map((f: Args) => `${f.company} : ${f.invoice_number}, ${fcfa(f.total_xof)}`).join("\n")
+        : `✅ Facture ${r.invoice_number} : ${fcfa(r.total_xof)} pour ${r.client}, stock mis à jour.`) + (r.to_company ? `\nLa marchandise est maintenant dans le stock de ${r.to_company}.` : "") +
         (!r.paiement ? "" : r.paiement.erreur ? `\n⚠️ Le paiement n’est pas enregistré : ${r.paiement.erreur}. Ajoute-le depuis la facture.`
           : `\n${fcfa(r.paiement.paid_xof)} encaissés, ${Number(r.paiement.balance_xof) > 0 ? `reste ${fcfa(r.paiement.balance_xof)}` : "facture payée"}.`);
     case "sortie_vente":
       return `✅ Sortie enregistrée. Facture ${r.invoice_number} : ${fcfa(r.total_xof)} pour ${r.client}.\n` +
         `Lots prélevés : ${(r.picks ?? []).map((p: Args) => `${p.lot_number} (${qty(p.qty)})`).join(", ")}`;
     case "encaissement_client":
-      return `✅ ${fcfa(r.amount_xof)} encaissés pour ${r.client}. Reste dû : ${fcfa(r.remaining_balance_xof)}.`;
+      return `✅ ${fcfa(r.amount_xof)} encaissés pour ${r.client}${r.company ? ` chez ${r.company}` : ""}. Reste dû : ${fcfa(r.remaining_balance_xof)}.`;
     case "encaissement_facture":
       return `✅ Facture ${r.invoice_number} : payé ${fcfa(r.paid_xof)}, reste ${fcfa(r.balance_xof)} (${r.status}).`;
     case "reception_lot":
-      return `✅ Lot ${r.lot_number} reçu : ${qty(r.quantity)} × ${r.product} à ${r.depot}${r.room ? `, chambre ${r.room}` : ""}.`;
+      return `✅ Lot ${r.lot_number} reçu${r.company ? ` pour ${r.company}` : ""} : ${qty(r.quantity)} × ${r.product} à ${r.depot}${r.room ? `, chambre ${r.room}` : ""}.`;
     case "transfert":
       return `✅ Transfert ${r.from} → ${r.to} : ${qty(r.quantity)} × ${r.product}.`;
     case "inventaire":
@@ -481,6 +501,29 @@ function unwrap<T>(res: { data: T; error: any }): T {
 
 function stripUndefined(o: Args): Args {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== ""));
+}
+
+/** Une opération qui dépend de la société, sans qu'elle soit dite : la question à poser, avec ses réponses à toucher. */
+export async function demanderSociete(db: SupabaseClient, ops: { tool: string; args: Args }[], societes: { code: string }[]): Promise<{ question: string; choix: string[] } | undefined> {
+  if (societes.length < 2) return undefined;
+  const codes = societes.map((s) => s.code);
+  for (const { tool, args } of ops) {
+    if (args.societe) continue;
+    if (tool === "reception_lot") return { question: "Ce lot appartient à quelle société ?", choix: codes };
+    if (tool === "louer_chambre") return { question: "Quelle société facture cette location ?", choix: codes };
+    if (tool === "encaissement_client" && args.client) {
+      const { data } = await db.from("v_client_balances").select("client_name,companies").ilike("client_name", String(args.client).trim().replace(/[%_\\]/g, "_")).limit(2);
+      const dus = data?.length === 1 ? ((data[0].companies ?? []) as Args[]).filter((x) => Number(x.balance_xof) > 0) : [];
+      if (dus.length > 1) return { question: `${args.client} doit à ${dus.map((x) => `${x.code} (${fcfa(x.balance_xof)})`).join(" et ")}. Quelle société a reçu les ${fcfa(args.montant_fcfa)} ?`, choix: dus.map((x) => String(x.code)) };
+    }
+    if (tool === "transfert" && args.produit) {
+      const { data } = await db.from("v_stock_lots").select("company,sku,product_name,depot_code,depot_name").is("owner_client_id", null).limit(1000);
+      const p = plat(args.produit), d = plat(args.depot_depart), ici = ((data ?? []) as Args[]).filter((x) => plat(x.sku) === p || plat(x.product_name) === p).filter((x) => plat(x.depot_code) === d || plat(x.depot_name).includes(d));
+      const chez = [...new Set(ici.map((x) => String(x.company)))];
+      if (chez.length > 1) return { question: `${ici[0].product_name} : le stock de quelle société ?`, choix: chez };
+    }
+  }
+  return undefined;
 }
 
 // ─── Vérification avant de proposer une écriture ─────────────────────────────
@@ -549,11 +592,11 @@ export async function checkOps(db: SupabaseClient, ops: { tool: string; args: Ar
       }
       if (problems.length || !o.args.client) continue;
       const known = !ops.some((x) => x.tool === "creer_client" && plat(x.args.nom) === plat(o.args.client));
-      const quote = async () => (await db.rpc("sale_quote", stripUndefined({ p_client: known ? o.args.client : undefined, p_depot: o.args.depot,
-        p_lines: lines.map((l) => stripUndefined({ product: l.produit, qty: l.quantite, price: l.prix_unitaire_fcfa })) }))).data as Args | null;
+      const quote = async () => (await db.rpc("sale_quote", stripUndefined({ p_client: known ? o.args.client : undefined, p_depot: o.args.depot, p_company: o.args.societe,
+        p_lines: lines.map((l) => stripUndefined({ product: l.produit, qty: l.quantite, price: l.prix_unitaire_fcfa, company: l.societe })) }))).data as Args | null;
       // Contrôle muet ou en panne : la base refusera de toute façon une vente interdite
       const q = await quote().catch(() => null);
-      const why = [...((q?.lines ?? []) as Args[]).flatMap((l) => ((l.warnings ?? []) as string[]).map((w) => `${l.product} : ${w}`)),
+      const why = [...((q?.lines ?? []) as Args[]).flatMap((l) => l.choices ? [`${l.product} est chez ${(l.choices as Args[]).map((c) => c.company).join(" et ")} : demande de quelle société, puis mets societe sur la ligne`] : []), ...((q?.lines ?? []) as Args[]).flatMap((l) => ((l.warnings ?? []) as string[]).map((w) => `${l.product} : ${w}`)),
         ...(q?.over_limit ? [q.balance == null ? "le crédit du client doit être validé par la direction" : `crédit du client dépassé (doit ${fcfa(q.balance)}, limite ${fcfa(q.credit_limit ?? 0)}, vente ${fcfa(q.total)})`] : [])];
       if (Number(o.args.paye_fcfa) < 0 && q?.total) o.args.paye_fcfa = Number(q.total);
       if (why.length) problems.push(`${n}${why.join(" ; ")}. Propose la vente seule, avec l’outil vente : la fiche dira quoi faire.`);

@@ -403,6 +403,13 @@ revoke all on function public.shares_company(uuid) from public, anon;
 grant execute on function public.shares_company(uuid) to authenticated;
 alter policy profiles_self_read on public.profiles using (id = auth.uid() or (public.has_role('manager', 'cfo') and public.shares_company(id)));
 
+-- Les fournisseurs d'une société sont à elle : on ne voit que ceux des lots qu'on voit
+drop policy suppliers_read on public.suppliers;
+drop policy suppliers_write on public.suppliers;
+create policy suppliers_read on public.suppliers for select to authenticated using ((select public.all_access()) or exists (select 1 from public.lots l where l.supplier_id = suppliers.id));
+create policy suppliers_add on public.suppliers for insert to authenticated with check (public.has_role('manager', 'cfo'));
+create policy suppliers_write on public.suppliers for update to authenticated using (public.has_role('manager', 'cfo') and ((select public.all_access()) or exists (select 1 from public.lots l where l.supplier_id = suppliers.id)));
+
 -- ─── 6. Recevoir ─────────────────────────────────────────────────────────────
 
 do $$
@@ -979,6 +986,10 @@ select patch_fn('decide_task(uuid,text,uuid,jsonb)', E'    v_uid := p_as_user;\n
   'v_res := create_purchase_order(a->>''produit''', E'perform set_config(''depotek.view'', coalesce(t.company_id::text, ''''), true);\n      v_res := create_purchase_order(a->>''produit''',
   'a->>''fournisseur'', a->>''conteneur'', a->>''reference'');', 'a->>''fournisseur'', a->>''conteneur'', a->>''reference'', null, null, coalesce(nullif(a->>''societe'', ''''), company_code(t.company_id)));',
   'coalesce(nullif(a->>''mode'', ''''), ''autre'')::payment_method, a->>''reference'');', 'coalesce(nullif(a->>''mode'', ''''), ''autre'')::payment_method, a->>''reference'', coalesce(nullif(a->>''societe'', ''''), company_code(t.company_id)));');
+
+-- Une vente entre nos sociétés qu'on annule n'est pas une perte, ni un inventaire
+select patch_fn('engine_scan()', 'where m.type in (''loss'', ''adjustment'') and m.qty < 0', 'where m.type in (''loss'', ''adjustment'') and m.qty < 0 and not (coalesce(m.reason, '''') like ''Annulation %'' and exists (select 1 from lot_origins o where o.lot_id = m.lot_id))');
+select patch_fn('operations_day(date,integer)', 'then ''Vente annulée, remise en stock — ''', 'then case when qty < 0 then ''Achat annulé, retour à la société — '' else ''Vente annulée, remise en stock — '' end');
 
 -- ─── 13. Totaux : une vente entre nos sociétés ne compte pas deux fois ───────
 

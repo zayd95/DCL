@@ -14,9 +14,9 @@
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders, json } from "../_shared/format.ts";
 import {
-  checkOps, describeResult, readTools, runReadTool, runWriteTool, summarizeWrite, WRITE_TOOL_NAMES, writeTools,
+  checkOps, demanderSociete, describeResult, readTools, runReadTool, runWriteTool, summarizeWrite, WRITE_TOOL_NAMES, writeTools,
 } from "./tools.ts";
-import { direVente, preparerVentes, type Societe } from "../_shared/vente.ts";
+import { direVente, fixerSocietes, preparerVentes, type Societe } from "../_shared/vente.ts";
 
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 
@@ -235,16 +235,18 @@ Deno.serve(async (req) => {
       const writes = calls.filter((c) => WRITE_TOOL_NAMES.has(c.functionCall.name));
       if (writes.length) {
         const ops = writes.map((c) => ({ tool: c.functionCall.name as string, args: c.functionCall.args ?? {} }));
+        const e = await db.from("companies").select("code,name,is_default,ready").eq("active", true).order("code").limit(20);
+        const societes = (e.data ?? []) as Societe[], dits = messages.filter((x) => x.role === "user").map((x) => String(x.text ?? "")).reverse();
         // Des ventes seules : une fiche par client, où tout doute se règle en un geste
         if (body.cartes === true && ops.every((o) => o.tool === "vente")) {
-          const [p, c, e] = await Promise.all([
-            db.from("products").select("sku,name,unit_type").eq("active", true).limit(1000), db.from("clients").select("name").eq("active", true).limit(2000),
-            db.from("companies").select("code,name,is_default,ready").eq("active", true).limit(20)]);
-          const dit = String([...messages].reverse().find((x) => x.role === "user")?.text ?? "");
-          const ventes = preparerVentes(ops.map((o) => o.args), p.data ?? [], (c.data ?? []).map((x) => x.name as string), undefined, (e.data ?? []) as Societe[], dit);
+          const [p, c] = await Promise.all([
+            db.from("products").select("sku,name,unit_type").eq("active", true).limit(1000), db.from("clients").select("name").eq("active", true).limit(2000)]);
+          const ventes = preparerVentes(ops.map((o) => o.args), p.data ?? [], (c.data ?? []).map((x) => x.name as string), undefined, societes, dits[0] ?? "");
           if (!p.error && !c.error && ventes.length && ventes.every((v) => v.lignes.length)) return json({ reply: ventes.map(direVente).join("\n"), ventes });
         }
-        const problems = await checkOps(db, ops);
+        const vides = fixerSocietes(ops, societes, dits), manque = await demanderSociete(db, ops, societes);
+        const problems = [...vides, ...await checkOps(db, ops)];
+        if (manque && !problems.length) return json({ reply: `${manque.question} ${manque.choix.join(", ")}.`, choix: manque.choix });
         if (problems.length && step < MAX_STEPS - 2) {
           // On renvoie les erreurs au modèle : il corrige (bonne chambre, bon produit) ou pose la question
           const fix: Part[] = [];

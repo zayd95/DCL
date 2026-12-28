@@ -5,13 +5,13 @@ import { estDit, plat, rapprocher } from "./rapprocher.ts";
 
 export type Article = { sku: string; nom: string; unite: string };
 export type LigneVente = Article & { qte: number; prix?: number; /** mots de la personne, quand le produit reste à choisir */ dit?: string; choix?: Article[];
-  /** dit à voix haute sans certitude : la personne touche la bonne valeur */ quantites?: number[]; prixChoix?: number[] };
+  /** société choisie pour cette ligne, quand plusieurs ont le produit */ societe?: string; /** dit à voix haute sans certitude : la personne touche la bonne valeur */ quantites?: number[]; prixChoix?: number[] };
 /** Commande affichée dans la conversation. Rien n'est enregistré : la base contrôle prix, stock et crédit, puis la personne confirme. */
 export type Vente = {
   /** nom exact du client, vide tant qu'il reste à choisir */ client: string; /** ce que la personne a écrit */ dit?: string;
   approche?: boolean; /** client à créer avec la facture */ nouveau?: boolean; choix?: string[]; lignes: LigneVente[]; depot?: string; delai?: number; note?: string;
   /** reçu avec la vente ; -1 : tout, le total n'étant connu qu'une fois les prix lus */ paye?: number; mode?: string;
-  /** nom court de la société qui facture, quand ce n'est pas celle par défaut */ societe?: string; /** société nommée que l'application ne connaît pas */ societeDite?: string;
+  /** société nommée par la personne ; sinon la marchandise la désigne */ societe?: string; /** qui a reçu l'argent, quand deux sociétés facturent */ payeSociete?: string; /** société nommée que l'application ne connaît pas */ societeDite?: string;
   /** commande dictée */ voix?: boolean; /** paiement annoncé mais somme mal entendue */ payeChoix?: number[];
 };
 // deno-lint-ignore no-explicit-any
@@ -27,11 +27,12 @@ export const trouver = <T extends Produit>(ecrit: unknown, products: T[]): T | u
   return nom ? products.find((x) => x.name === nom) : undefined;
 };
 
-function lireLigne(l: Args, products: Produit[], deja: Set<string>): LigneVente {
+function lireLigne(l: Args, products: Produit[], deja: Set<string>, societes: Societe[]): LigneVente {
   const article = (p: Produit): Article => ({ sku: p.sku, nom: p.name, unite: p.unit_type ?? "" });
   const parNom = (noms: string[]) => noms.flatMap((x) => products.filter((p) => p.name === x)).map(article);
   const n = Number(l.quantite), prix = Math.round(Number(l.prix_unitaire_fcfa));
-  const reste = { qte: n > 0 ? n : 0, ...(prix > 0 ? { prix } : {}) };
+  const chez = l.societe && societes.length > 1 ? quelleSociete(l.societe, societes) : undefined;
+  const reste = { qte: n > 0 ? n : 0, ...(prix > 0 ? { prix } : {}), ...(chez ? { societe: chez.code } : {}) };
   const dit = String(l.mots ?? "").trim();
   const vu = trouver(l.produit, products);
   const parole = dit ? rapprocher(dit, products.map((p) => p.name)) : { choix: [] };
@@ -66,8 +67,31 @@ export function societeNommee(texte: string, societes: Societe[]): Societe | und
 }
 const poserSociete = (v: Vente, s: Societe | undefined): Vente => {
   const { societe: _s, societeDite: _d, ...r } = v;
-  return s && !s.is_default ? { ...r, societe: s.code } : r;
+  return s ? { ...r, societe: s.code, lignes: r.lignes.map(({ societe: _x, ...l }) => l) } : r;
 };
+/** Une de nos sociétés achète : le client porte sa raison sociale, sa facture reste une vraie facture. */
+export const societeCliente = (ecrit: unknown, societes: Societe[], clients: string[]): string | undefined => {
+  const s = societes.length > 1 && ecrit && !clients.includes(String(ecrit).trim()) ? quelleSociete(ecrit, societes) : undefined;
+  return s && clients.includes(s.name) ? s.name : undefined;
+};
+/** Les sociétés que la personne nomme elle-même dans une phrase. */
+function societesDites(phrase: string, societes: Societe[]): Societe[] {
+  const mots = plat(phrase).split(" ").filter(Boolean), codes = societes.map((s) => s.code);
+  return societes.filter((s) => (s.name && plat(phrase).includes(plat(s.name))) || mots.some((m, i) => [m, m + (mots[i + 1] ?? "")].some((x) => x === plat(s.code) || (x.length > 4 && rapprocher(x, codes).sur === s.code))));
+}
+/** Réception, paiement, location, transfert : la société est celle que la personne a dite, jamais une supposition. Rend ce qui empêche d'avancer. */
+export function fixerSocietes(ops: { tool: string; args: Args }[], societes: Societe[], phrases: string[]): string[] {
+  const problemes: string[] = [], [ici = [], avant = []] = phrases.slice(0, 2).map((p) => societesDites(p, societes));
+  for (const { tool, args } of ops) {
+    const donnee = args.societe; delete args.societe;
+    if (societes.length < 2 || !["vente", "reception_lot", "encaissement_client", "transfert", "louer_chambre"].includes(tool)) continue;
+    const lue = donnee ? quelleSociete(donnee, societes) : undefined;
+    const s = lue && [...ici, ...avant].includes(lue) ? lue : tool !== "vente" && !lue && ici.length === 1 && quelleSociete(args.client, societes) !== ici[0] ? ici[0] : tool === "vente" ? societeNommee(phrases[0] ?? "", societes) : undefined;
+    if (s) args.societe = s.code;
+    if (s && !s.ready && !s.is_default && tool === "louer_chambre") problemes.push(`Le profil de ${s.code} est incomplet : il se complète dans Réglages › Entreprise et factures. Dis-le.`);
+  }
+  return problemes;
+}
 /** « Au nom de BOXUS », « non, ODS », « mets NEXTRADE » : seule la société change, la commande affichée reste entière. */
 export function autreSociete(texte: string, ouverte: Vente, societes: Societe[], clients: string[]): Vente | undefined {
   if (societes.length < 2 || /[?\d]/.test(texte)) return undefined;
@@ -96,19 +120,20 @@ export function preparerVentes(calls: Args[], products: Produit[], clients: stri
   const deja = new Set((ouverte?.lignes ?? []).map((l) => l.sku).filter(Boolean));
   const ventes: Vente[] = [];
   for (const appel of calls) {
-    // « Au nom de BOXUS » pris pour un client : c'est la société qui facture
-    const prise = societes.length > 1 && appel.client && !rapprocher(appel.client, clients).sur ? quelleSociete(appel.client, societes) : undefined;
-    const a: Args = prise && (!nommee || nommee.code === prise.code) ? { ...appel, client: undefined, societe: appel.societe || prise.code } : appel;
+    const notre = societes.length > 1 && appel.client ? quelleSociete(appel.client, societes) : undefined;
+    // « Au nom de BOXUS » pris pour un client : c'est la société qui facture. Sans ces mots, BOXUS achète : c'est le client.
+    const a: Args = notre && nommee?.code === notre.code ? { ...appel, client: undefined } : { ...appel, client: societeCliente(appel.client, societes, clients) ?? appel.client };
     const lignes: LigneVente[] = [];
-    for (const l of (Array.isArray(a.lignes) ? a.lignes : []) as Args[]) lignes.push(lireLigne(l, products, deja));
+    for (const l of (Array.isArray(a.lignes) ? a.lignes : []) as Args[]) lignes.push(lireLigne(l, products, deja, societes));
     const base: Vente = { client: "", lignes: lignes.length || !ouverte ? lignes : ouverte.lignes,
       ...(a.depot ? { depot: String(a.depot) } : ouverte?.depot ? { depot: ouverte.depot } : {}),
       ...(Number(a.delai_paiement_jours) > 0 ? { delai: Math.round(Number(a.delai_paiement_jours)) } : ouverte?.delai ? { delai: ouverte.delai } : {}),
       ...(Number(a.paye_fcfa) ? { paye: Number(a.paye_fcfa) < 0 ? -1 : Math.round(Number(a.paye_fcfa)) } : ouverte?.paye ? { paye: ouverte.paye } : {}),
       ...(a.mode_paiement ? { mode: String(a.mode_paiement).slice(0, 30) } : ouverte?.mode ? { mode: ouverte.mode } : {}),
       ...(a.note ? { note: String(a.note).slice(0, 200) } : ouverte?.note ? { note: ouverte.note } : {}),
+      ...(societes.length > 1 && a.paye_societe && quelleSociete(a.paye_societe, societes) ? { payeSociete: quelleSociete(a.paye_societe, societes)!.code } : ouverte?.payeSociete ? { payeSociete: ouverte.payeSociete } : {}),
       ...(ouverte?.societe ? { societe: ouverte.societe } : {}) };
-    const dite = nommee ?? (a.societe ? quelleSociete(a.societe, societes) : undefined);
+    const dite = societes.length < 2 ? undefined : nommee ?? (a.societe ? quelleSociete(a.societe, societes) : undefined);
     const nue = a.client ? designer(base, a.client, clients)
       : ouverte ? { ...base, client: ouverte.client, ...(ouverte.nouveau ? { nouveau: true } : {}), ...(ouverte.client ? {} : { dit: ouverte.dit, choix: ouverte.choix }) } : base;
     const v: Vente = dite ? poserSociete(nue, dite)
@@ -120,7 +145,7 @@ export function preparerVentes(calls: Args[], products: Produit[], clients: stri
   for (const v of ventes) {
     const lignes: LigneVente[] = [];
     for (const l of v.lignes) {
-      const x = l.sku ? lignes.find((y) => y.sku === l.sku && y.prix === l.prix) : undefined;
+      const x = l.sku ? lignes.find((y) => y.sku === l.sku && y.prix === l.prix && y.societe === l.societe) : undefined;
       if (x) x.qte += l.qte; else lignes.push({ ...l });
     }
     v.lignes = lignes.slice(0, 40);
@@ -130,12 +155,12 @@ export function preparerVentes(calls: Args[], products: Produit[], clients: stri
 
 /** Ce qui est enregistré avec la confirmation (assistant_actions), puis exécuté en une seule opération. */
 export const venteArgs = (v: Vente, forcer = false): Args => ({
-  client: v.client, lignes: v.lignes.map((l) => ({ produit: l.sku, nom: l.nom, quantite: l.qte, ...(l.prix ? { prix_unitaire_fcfa: l.prix } : {}) })),
-  ...(v.depot ? { depot: v.depot } : {}), ...(v.delai ? { delai_paiement_jours: v.delai } : {}), ...(v.note ? { note: v.note } : {}), ...(v.paye && v.paye > 0 ? { paye_fcfa: v.paye, ...(v.mode ? { mode_paiement: v.mode } : {}) } : {}), ...(v.societe ? { societe: v.societe } : {}), ...(forcer ? { forcer_credit: true } : {}),
+  client: v.client, lignes: v.lignes.map((l) => ({ produit: l.sku, nom: l.nom, quantite: l.qte, ...(l.prix ? { prix_unitaire_fcfa: l.prix } : {}), ...(l.societe ? { societe: l.societe } : {}) })),
+  ...(v.depot ? { depot: v.depot } : {}), ...(v.delai ? { delai_paiement_jours: v.delai } : {}), ...(v.note ? { note: v.note } : {}), ...(v.paye && v.paye > 0 ? { paye_fcfa: v.paye, ...(v.mode ? { mode_paiement: v.mode } : {}), ...(v.payeSociete ? { paye_societe: v.payeSociete } : {}) } : {}), ...(v.societe ? { societe: v.societe } : {}), ...(forcer ? { forcer_credit: true } : {}),
 });
 /** La commande en mots : pour la suite de la conversation, la lecture à voix haute et l'historique. */
-export const direVente = (v: Vente): string => `Vente ${v.client ? `à ${v.client}` : v.dit ? `(client à préciser : ${v.dit})` : "(client à préciser)"}, une seule facture${v.societe ? ` au nom de ${v.societe}` : ""} : ` +
-  v.lignes.map((l) => `${l.qte ? qty(l.qte) : "?"} ${l.nom || l.dit || "produit à préciser"}${l.prix ? ` à ${fcfa(l.prix)}` : ""}`).join(" + ") +
+export const direVente = (v: Vente): string => `Vente ${v.client ? `à ${v.client}` : v.dit ? `(client à préciser : ${v.dit})` : "(client à préciser)"}${v.lignes.some((l) => l.societe) ? "" : ", une seule facture"}${v.societe ? ` au nom de ${v.societe}` : ""} : ` +
+  v.lignes.map((l) => `${l.qte ? qty(l.qte) : "?"} ${l.nom || l.dit || "produit à préciser"}${l.prix ? ` à ${fcfa(l.prix)}` : ""}${l.societe ? ` (${l.societe})` : ""}`).join(" + ") +
   (v.paye ? `, ${v.paye < 0 ? "payée comptant" : `${fcfa(v.paye)} payés maintenant`}` : "");
 
 /** Même commande retouchée, ou nouvelle vente à garder à côté ? */
