@@ -49,7 +49,7 @@
 .fiche-vente .ligne:disabled { opacity: 1; }
 .fiche-vente .ligne > span { min-width: 0; }
 .fiche-vente .ligne b { font-weight: 600; }
-.fiche-vente .ligne .pastille { margin-left: 4px; }
+.fiche-vente .ligne .montant { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: none; }
 .fiche-vente .ligne svg { display: inline; vertical-align: -2px; color: var(--color-text-muted); }
 .fiche-vente .ligne[aria-expanded='true'] svg { transform: rotate(180deg); }
 .fiche-vente .montant, .fiche-vente .total > b { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -115,7 +115,7 @@
 .ligne-groupe > span { flex: 1; min-width: 0; text-align: left; }
 .ligne-groupe b, .ligne-groupe small { display: block; }
 .ligne-groupe b { font-size: 15.5px; font-weight: 620; color: var(--color-text-primary); }
-.ligne-groupe small { font-size: 13px; line-height: 1.35; margin-top: 2px; color: var(--color-text-secondary); }
+.ligne-groupe small { text-align: left; font-size: 13px; line-height: 1.35; margin-top: 2px; color: var(--color-text-secondary); }
 .ligne-groupe svg { flex: none; color: var(--color-text-muted); }
 .vue-groupe { display: flex; flex-direction: column; gap: 12px; }
 .vue-groupe section { padding: 14px 16px; border-radius: 18px; background: var(--color-surface-subtle); }
