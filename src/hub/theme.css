@@ -206,7 +206,8 @@
   top: 0;
   z-index: 1;
   margin-inline: -20px;
-  padding: max(10px, env(safe-area-inset-top)) 20px 8px;
+  margin-bottom: -8px;
+  padding: max(6px, env(safe-area-inset-top)) 20px 4px;
   background: var(--color-surface-page);
 }
 .hub-shell.office-shell .hub-sheet.hub-sheet-full {
