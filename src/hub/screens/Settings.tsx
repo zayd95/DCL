@@ -2,12 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { ArrowUpRight, ChevronRight, Plus, Settings2 } from 'lucide-react';
 import { Alerts, Depot, Cold, Parcel, Clients, Access, type HubIcon } from '../icons';
 import { supabase, rpc, type Profile, type Role, canManage, canSeeFinance } from '../supabase';
-import { Screen, Sheet, Field, Input, Select, Button, ErrorNote, Badge, Avatar, fcfa, shortDate } from '../ui';
+import { Screen, Sheet, Button, ErrorNote, Avatar, fcfa, shortDate } from '../ui';
 import type { SettingsPanel } from '../nav';
 import { cx } from '../cx';
 import { NotificationSettings } from './Notifications';
 import { Logo, manqueA, PageSociete, useFiches } from './Entreprise';
-import './reglages.css';
+import { Champ, Choix } from './champs';
 import { CocherSocietes, useSocietes } from '../facture/societes';
 import { CATEGORIES, RoomForm, RoomSheet, useRooms, type Room } from './Rooms';
 import { setFullView, useFullView } from '../prefs';
@@ -42,6 +42,7 @@ const ago = (d?: string | null) => {
 };
 const CLIENT_TYPES = [['grossiste', 'Grossiste'], ['detaillant', 'Détaillant'], ['restaurant', 'Restaurant'], ['supermarche', 'Supermarché'],
   ['locataire_froid', 'Locataire de chambre'], ['autre', 'Autre']].map(([value, label]) => ({ value, label }));
+const UNITES = [['carton', 'Carton'], ['kg', 'Kilo'], ['sac', 'Sac'], ['piece', 'Pièce'], ['tonne', 'Tonne']].map(([value, label]) => ({ value, label }));
 const DEPOT_TYPES = [{ value: 'frozen', label: 'Congelé' }, { value: 'chilled', label: 'Frais' }, { value: 'dry', label: 'Sec' }, { value: 'mixed', label: 'Mixte' }];
 
 /** Une ligne à toucher : ce que c'est, l'essentiel dessous. */
@@ -132,20 +133,21 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
   const str = (x: unknown) => (x == null ? '' : String(x));
   const activeDepots = depots.filter((d) => d.active);
 
+  // Ce qui était écrit à l'ouverture : « Enregistrer » n'apparaît que si quelque chose a changé
+  const [avant, setAvant] = useState('');
   const openEdit = (e: Edit) => {
-    setError(null); setEdit(e); setSiennes([]);
-    if (!e?.id) { setV({}); return; }
-    if (e.kind === 'depot') { const d = depots.find((x) => x.id === e.id)!; setV({ code: d.code, name: d.name, type: d.type, address: str(d.address) }); }
+    const pose = (w: Record<string, string>, codes: string[] = []) => { setV(w); setSiennes(codes); setAvant(JSON.stringify([w, codes])); };
+    setError(null); setEdit(e); pose({});
+    if (!e?.id) return;
+    if (e.kind === 'depot') { const d = depots.find((x) => x.id === e.id)!; pose({ code: d.code, name: d.name, type: d.type, address: str(d.address) }); }
     if (e.kind === 'product') {
       const p = products.find((x) => x.id === e.id)!;
-      setSiennes(firmes.filter((f) => p.company_ids?.includes(f.id!)).map((f) => f.code));
-      setV({ sku: p.sku, name: p.name, category: p.category, unit: p.unit_type, weight: str(p.unit_weight_kg), price: str(p.default_price_xof),
-        min: str(p.min_stock), lead: str(p.lead_time_days) });
+      pose({ sku: p.sku, name: p.name, category: p.category, unit: p.unit_type, weight: str(p.unit_weight_kg), price: str(p.default_price_xof),
+        min: str(p.min_stock), lead: str(p.lead_time_days) }, firmes.filter((f) => p.company_ids?.includes(f.id!)).map((f) => f.code));
     }
     if (e.kind === 'client') {
       const c = clients.find((x) => x.id === e.id)!;
-      setSiennes(c.companies ?? []);
-      setV({ name: c.name, phone: str(c.phone), type: c.type, limit: str(c.credit_limit_xof), terms: str(c.payment_terms_days) });
+      pose({ name: c.name, phone: str(c.phone), type: c.type, limit: str(c.credit_limit_xof), terms: str(c.payment_terms_days) }, c.companies ?? []);
     }
   };
 
@@ -224,6 +226,14 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
     setPanel(null); setDone('Profil mis à jour.'); onProfileChange();
   };
 
+  const change = !edit?.id || JSON.stringify([v, siennes]) !== avant;
+  const pied = (table: 'depots' | 'products' | 'clients', quoi: string, pret: boolean) => <>
+    <ErrorNote error={error} />
+    {edit?.id && current && <Button variant="ghost" className="w-full" disabled={busy} onClick={() => toggleActive(table, edit.id!, !current.active)}>
+      {current.active ? `Archiver ${quoi}` : `Réactiver ${quoi}`}</Button>}
+    {change && <div className="rg-barre"><Button className="w-full" disabled={busy || !pret} onClick={save}>{edit?.id ? 'Enregistrer' : 'Ajouter'}</Button></div>}
+  </>;
+
   const pending = team.filter((t) => !t.active);
   const personne = team.find((t) => t.id === membre && t.active);
   const mine = team.find((t) => t.id === profile.id);
@@ -296,7 +306,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
             <Group titre={d.name}>
               {rooms.filter((r) => r.depot_id === d.id).map((r) => (
                 <Row key={r.room_id} title={r.room_name}
-                  sub={`${r.status === 'louee' ? `Louée à ${r.tenant}` : r.status === 'libre' ? 'Vide' : `Remplie à ${r.fill_pct ?? 0} %`}, ${r.capacity_tonnes != null ? `${r.capacity_tonnes} tonnes` : `${r.capacity_cartons} cartons`}`}
+                  sub={`${r.status === 'louee' ? `Louée à ${r.tenant}` : r.status === 'libre' ? 'Vide' : `Remplie à ${Math.round(Number(r.fill_pct ?? 0))} %`}, ${r.capacity_tonnes != null ? `${r.capacity_tonnes} tonnes` : `${r.capacity_cartons} cartons`}`}
                   onClick={() => setRoom(r)} />
               ))}
               {rooms.filter((r) => r.depot_id === d.id).length === 0 && <p className="rg-faits text-text-secondary">Aucune chambre.</p>}
@@ -332,64 +342,52 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
       </Sheet>
 
       {/* ── Formulaires création / modification ── */}
-      <Sheet open={edit?.kind === 'room'} title="Nouvelle chambre" onClose={() => setEdit(null)}>
+      <Sheet full open={edit?.kind === 'room'} title="Nouvelle chambre" onClose={() => setEdit(null)}>
         <RoomForm depots={activeDepots} onDone={(m) => { setDone(m); setEdit(null); refresh(); }} />
       </Sheet>
 
-      <Sheet open={edit?.kind === 'depot'} title={edit?.id ? 'Modifier l’entrepôt' : 'Nouvel entrepôt'} onClose={() => setEdit(null)}>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Code"><Input value={v.code ?? ''} onChange={set('code')} placeholder="ALM" /></Field>
-          <Field label="Type"><Select options={DEPOT_TYPES} value={v.type ?? 'frozen'} onChange={set('type')} /></Field>
-        </div>
-        <Field label="Nom"><Input value={v.name ?? ''} onChange={set('name')} placeholder="Entrepôt Almadies" /></Field>
-        <Field label="Adresse ou quartier"><Input value={v.address ?? ''} onChange={set('address')} placeholder="Almadies, Sodida…" /></Field>
-        <ErrorNote error={error} />
-        <Button className="w-full" disabled={busy || !v.code || !v.name} onClick={save}>{edit?.id ? 'Enregistrer' : 'Ajouter'}</Button>
-        {edit?.id && current && (
-          <Button variant="ghost" className="w-full" disabled={busy} onClick={() => toggleActive('depots', edit.id!, !current.active)}>
-            {current.active ? 'Archiver l’entrepôt' : 'Réactiver l’entrepôt'}</Button>
-        )}
+      <Sheet full open={edit?.kind === 'depot'} title={edit?.id ? 'Entrepôt' : 'Nouvel entrepôt'} onClose={() => setEdit(null)}>
+        <Group>
+          <Champ nom="Nom" value={v.name ?? ''} onChange={set('name')} placeholder="Entrepôt Almadies" />
+          <Champ nom="Adresse ou quartier" value={v.address ?? ''} onChange={set('address')} placeholder="Almadies, Sodida…" />
+          <Choix nom="Type" options={DEPOT_TYPES} value={v.type || 'frozen'} onChange={set('type')} />
+          <Champ nom="Code court" value={v.code ?? ''} onChange={set('code')} placeholder="ALM" />
+        </Group>
+        {pied('depots', 'l’entrepôt', !!v.code && !!v.name)}
       </Sheet>
 
-      <Sheet open={edit?.kind === 'product'} title={edit?.id ? 'Modifier le produit' : 'Nouveau produit'} onClose={() => setEdit(null)}>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Référence"><Input value={v.sku ?? ''} onChange={set('sku')} placeholder="BOE-FOI-20" /></Field>
-          <Field label="Catégorie"><Select options={CATEGORIES.map((x) => ({ value: x, label: x }))}
-            value={v.category ?? 'viande'} onChange={set('category')} /></Field>
-        </div>
-        <Field label="Nom"><Input value={v.name ?? ''} onChange={set('name')} placeholder="Foie de bœuf 20 kg" /></Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Unité"><Select options={['carton', 'kg', 'sac', 'piece', 'tonne'].map((x) => ({ value: x, label: x }))}
-            value={v.unit ?? 'carton'} onChange={set('unit')} /></Field>
-          <Field label="Poids d’une unité (kg)"><Input inputMode="decimal" value={v.weight ?? ''} onChange={set('weight')} /></Field>
-          <Field label="Prix de vente (FCFA)"><Input inputMode="numeric" value={v.price ?? ''} onChange={set('price')} /></Field>
-          <Field label="M’alerter sous"><Input inputMode="decimal" value={v.min ?? ''} onChange={set('min')} /></Field>
-          <Field label="Délai de livraison (jours)"><Input inputMode="numeric" value={v.lead ?? ''} onChange={set('lead')} placeholder="45" /></Field>
-        </div>
-        {admin && <CocherSocietes titre="Qui vend ce produit ? Son équipe le verra." value={siennes} onChange={setSiennes} disabled={busy} />}
-        <ErrorNote error={error} />
-        <Button className="w-full" disabled={busy || !v.sku || !v.name} onClick={save}>{edit?.id ? 'Enregistrer' : 'Ajouter'}</Button>
-        {edit?.id && current && (
-          <Button variant="ghost" className="w-full" disabled={busy} onClick={() => toggleActive('products', edit.id!, !current.active)}>
-            {current.active ? 'Archiver le produit' : 'Réactiver le produit'}</Button>
-        )}
+      <Sheet full open={edit?.kind === 'product'} title={edit?.id ? 'Produit' : 'Nouveau produit'} onClose={() => setEdit(null)}>
+        <Group>
+          <Champ nom="Nom" value={v.name ?? ''} onChange={set('name')} placeholder="Foie de bœuf 20 kg" />
+          <Champ nom="Prix de vente (FCFA)" inputMode="numeric" value={v.price ?? ''} onChange={set('price')} placeholder="À définir" />
+          <Choix nom="Se vend par" options={UNITES} value={v.unit || 'carton'} onChange={set('unit')} />
+          {!edit?.id && <Champ nom="Référence" value={v.sku ?? ''} onChange={set('sku')} placeholder="BOE-FOI-20" />}
+        </Group>
+        {admin && firmes.length > 1 && <div className="rg-carte rg-coches"><CocherSocietes titre="Qui vend ce produit ? Son équipe le verra." value={siennes} onChange={setSiennes} disabled={busy} /></div>}
+        <div className="rg-carte"><details className="rg-plie"><summary><span>Plus de détails<small>{edit?.id && 'Référence, '}{edit?.id ? 'catégorie' : 'Catégorie'}, poids, alerte de stock, délai</small></span><ChevronRight size={19} aria-hidden="true" /></summary>
+          <div className="bord">
+            {edit?.id && <Champ nom="Référence" value={v.sku ?? ''} onChange={set('sku')} placeholder="BOE-FOI-20" />}
+            <Choix nom="Catégorie" options={CATEGORIES.map((x) => ({ value: x, label: x.charAt(0).toUpperCase() + x.slice(1) }))} value={v.category || 'viande'} onChange={set('category')} />
+            <Champ nom="Poids d’une unité (kg)" inputMode="decimal" value={v.weight ?? ''} onChange={set('weight')} placeholder="Facultatif" />
+            <Champ nom="M’alerter quand il en reste moins de" inputMode="decimal" value={v.min ?? ''} onChange={set('min')} placeholder="0" />
+            <Champ nom="Délai de livraison (jours)" inputMode="numeric" value={v.lead ?? ''} onChange={set('lead')} placeholder="45" />
+          </div>
+        </details></div>
+        {pied('products', 'le produit', !!v.sku && !!v.name)}
       </Sheet>
 
-      <Sheet open={edit?.kind === 'client'} title={edit?.id ? 'Modifier le client' : 'Nouveau client'} onClose={() => setEdit(null)}>
-        <Field label="Nom"><Input value={v.name ?? ''} onChange={set('name')} /></Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Téléphone"><Input inputMode="tel" value={v.phone ?? ''} onChange={set('phone')} placeholder="77 000 00 00" /></Field>
-          <Field label="Type"><Select options={CLIENT_TYPES} value={v.type ?? 'grossiste'} onChange={set('type')} /></Field>
-          <Field label="Limite de crédit"><Input inputMode="numeric" value={v.limit ?? ''} onChange={set('limit')} placeholder="0 = aucune" /></Field>
-          <Field label="Délai pour payer (jours)"><Input inputMode="numeric" value={v.terms ?? ''} onChange={set('terms')} placeholder="0" /></Field>
-        </div>
-        {admin && <CocherSocietes titre="Client de quelle société ? Son équipe le verra." value={siennes} onChange={setSiennes} disabled={busy} />}
-        <ErrorNote error={error} />
-        <Button className="w-full" disabled={busy || !v.name} onClick={save}>{edit?.id ? 'Enregistrer' : 'Ajouter'}</Button>
-        {edit?.id && current && (
-          <Button variant="ghost" className="w-full" disabled={busy} onClick={() => toggleActive('clients', edit.id!, !current.active)}>
-            {current.active ? 'Archiver le client' : 'Réactiver le client'}</Button>
-        )}
+      <Sheet full open={edit?.kind === 'client'} title={edit?.id ? 'Client' : 'Nouveau client'} onClose={() => setEdit(null)}>
+        <Group>
+          <Champ nom="Nom" value={v.name ?? ''} onChange={set('name')} placeholder="Nom du client" />
+          <Champ nom="Téléphone" inputMode="tel" value={v.phone ?? ''} onChange={set('phone')} placeholder="77 000 00 00" />
+          <Choix nom="Type" options={CLIENT_TYPES} value={v.type || 'grossiste'} onChange={set('type')} />
+        </Group>
+        <Group titre="Crédit">
+          <Champ nom="Limite de crédit (FCFA)" inputMode="numeric" value={v.limit ?? ''} onChange={set('limit')} placeholder="0 : pas de crédit" />
+          <Champ nom="Délai pour payer (jours)" inputMode="numeric" value={v.terms ?? ''} onChange={set('terms')} placeholder="0" />
+        </Group>
+        {admin && firmes.length > 1 && <div className="rg-carte rg-coches"><CocherSocietes titre="Client de quelle société ? Son équipe le verra." value={siennes} onChange={setSiennes} disabled={busy} /></div>}
+        {pied('clients', 'le client', !!v.name)}
       </Sheet>
 
       {/* ── Mon profil ── */}
@@ -404,7 +402,8 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
         </div>
         <div className="rg-carte"><dl className="rg-faits">
           <div><dt>Email</dt><dd>{profile.email}</dd></div>
-          <div><dt>Connexion</dt><dd>{mine?.provider === 'google' ? 'Google' : 'Email'}, {ago(mine?.last_sign_in_at)}</dd></div>
+          <div><dt>Connexion</dt><dd>{mine?.provider === 'google' ? 'Avec Google' : 'Par email'}</dd></div>
+          {mine?.last_sign_in_at && <div><dt>Dernière connexion</dt><dd>{ago(mine.last_sign_in_at)}</dd></div>}
           {mine?.depot && <div><dt>Entrepôt</dt><dd>{mine.depot}</dd></div>}
         </dl></div>
         <p className="rg-aide">{label(profile.role)} : {ROLE_HELP[profile.role].charAt(0).toLowerCase() + ROLE_HELP[profile.role].slice(1)}{profile.role !== 'admin' && ' C’est la direction qui choisit ton rôle.'}</p>
@@ -438,7 +437,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
           {team.filter((u) => u.active).map((u) => {
             const ligne = <><span><Avatar name={u.full_name} url={u.avatar_url} size={44} /></span>
               <span className="mots"><b>{u.full_name || 'Sans nom'}{u.id === profile.id ? ' (toi)' : ''}</b>
-                <small>{label(u.role)}{firmes.length > 1 && admin && `, ${u.role === 'admin' ? 'toutes les sociétés' : u.companies?.length ? u.companies.join(', ') : 'aucune société'}`}</small></span></>;
+                <small>{label(u.role)}{firmes.length > 1 && admin && (u.role === 'admin' ? ', toutes les sociétés' : u.companies?.length ? ` chez ${u.companies.join(', ').replace(/, ([^,]*)$/, ' et $1')}` : ', aucune société')}</small></span></>;
             return admin && u.id !== profile.id
               ? <button type="button" key={u.id} className="rg-ligne" onClick={() => { setError(null); setSur(false); setMembre(u.id); }}>{ligne}<ChevronRight size={19} aria-hidden="true" /></button>
               : <div key={u.id} className="rg-ligne">{ligne}</div>;
@@ -447,28 +446,28 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
         <p className="rg-aide">{admin ? 'Pour ajouter quelqu’un, demande-lui de créer son compte sur l’app. Sa demande arrive ici et personne n’entre sans ton accord.' : 'Les nouveaux comptes sont validés par la direction.'}</p>
         {!personne && <ErrorNote error={error} />}
       </Sheet>
-      <Sheet open={!!personne && panel === 'team'} title={personne?.full_name || 'Sans nom'} onClose={() => { setMembre(null); setSur(false); }}>
+      <Sheet full open={!!personne && panel === 'team'} title="Membre de l’équipe" onClose={() => { setMembre(null); setSur(false); }}>
         {personne && <>
-          <div className="rg-carte !shadow-none border border-border-default"><dl className="rg-faits">
-            <div><dt>Rôle</dt><dd>{label(personne.role)}</dd></div>
-            {personne.email && <div><dt>Email</dt><dd>{personne.email}</dd></div>}
-            <div><dt>Dernière visite</dt><dd>{ago(personne.last_seen_at ?? personne.last_sign_in_at)}{personne.provider === 'google' ? ', par Google' : ''}</dd></div>
-          </dl></div>
-          {!profile.direction && <Field label="Changer son rôle"><select value={personne.role} disabled={busy} onChange={(e) => setMember(personne.id, { role: e.target.value })}
-            className="w-full rounded-xl border border-border-strong px-3 py-3 text-body bg-surface-card">
-            {Object.entries(ROLE_LABEL).map(([value, l]) => <option key={value} value={value}>{l}</option>)}
-          </select></Field>}
-          <Field label="Son entrepôt"><select value="" disabled={busy} onChange={(e) => e.target.value && setMember(personne.id, { depot: e.target.value })}
-            className="w-full rounded-xl border border-border-strong px-3 py-3 text-body bg-surface-card">
-            <option value="">{personne.depot ?? 'Choisir…'}</option>
-            {activeDepots.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select></Field>
+          <div className="rg-carte"><div className="rg-tete">
+            <Avatar name={personne.full_name} url={personne.avatar_url} size={72} />
+            <div className="min-w-0"><h3>{personne.full_name || 'Sans nom'}</h3><p>{label(personne.role)}</p></div>
+          </div></div>
+          <Group>
+            {!profile.direction && <Choix nom="Rôle" options={Object.entries(ROLE_LABEL).map(([value, l]) => ({ value, label: l }))} value={personne.role} disabled={busy} onChange={(e) => setMember(personne.id, { role: e.target.value })} />}
+            <Choix nom="Entrepôt" options={[{ value: '', label: personne.depot ?? 'Choisir…' }, ...activeDepots.filter((d) => d.name !== personne.depot).map((d) => ({ value: d.id, label: d.name }))]}
+              value="" disabled={busy} onChange={(e) => e.target.value && setMember(personne.id, { depot: e.target.value })} />
+          </Group>
           {firmes.length > 1 && (personne.role === 'admin' ? <p className="rg-aide">Voit toutes les sociétés.</p>
-            : <CocherSocietes titre={personne.companies?.length ? 'Travaille chez' : 'Ne voit rien tant qu’aucune société n’est cochée'} value={personne.companies ?? []} onChange={(c) => void setSocietes(personne.id, c)} disabled={busy} />)}
+            : <div className="rg-carte rg-coches"><CocherSocietes titre={personne.companies?.length ? 'Travaille chez' : 'Ne voit rien tant qu’aucune société n’est cochée'} value={personne.companies ?? []} onChange={(c) => void setSocietes(personne.id, c)} disabled={busy} /></div>)}
+          <div className="rg-carte"><dl className="rg-faits">
+            {personne.email && <div><dt>Email</dt><dd>{personne.email}</dd></div>}
+            <div><dt>Connexion</dt><dd>{personne.provider === 'google' ? 'Avec Google' : 'Par email'}</dd></div>
+            <div><dt>Dernière visite</dt><dd>{ago(personne.last_seen_at ?? personne.last_sign_in_at)}</dd></div>
+          </dl></div>
           <ErrorNote error={error} />
           {sur ? <div className="space-y-2"><p className="rg-aide">{personne.full_name || 'Cette personne'} ne pourra plus ouvrir l’app. Tu pourras valider son compte à nouveau.</p>
             <Button variant="danger" className="w-full" disabled={busy} onClick={() => { void setMember(personne.id, { active: false }); setMembre(null); setSur(false); }}>Oui, retirer l’accès</Button></div>
-            : <button type="button" className="rg-danger" disabled={busy} onClick={() => setSur(true)}>Retirer l’accès</button>}
+            : <div className="rg-carte"><button type="button" className="rg-danger" disabled={busy} onClick={() => setSur(true)}>Retirer l’accès</button></div>}
         </>}
       </Sheet>
 
