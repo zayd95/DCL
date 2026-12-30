@@ -206,7 +206,7 @@
   top: 0;
   z-index: 1;
   margin-inline: -20px;
-  margin-bottom: -8px;
+  margin-bottom: 4px;
   padding: max(6px, env(safe-area-inset-top)) 20px 4px;
   background: var(--color-surface-page);
 }
