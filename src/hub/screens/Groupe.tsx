@@ -2,15 +2,14 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight } from 'lucide-react';
 import { rpc, type Profile } from '../supabase';
-import { ErrorNote, Sheet, fcfa, qty } from '../ui';
+import { ErrorNote, Sheet, fcfa } from '../ui';
+import { millions } from './millions';
 import { useSocietes } from '../facture/societes';
 import '../facture/facture.css';
 
 type Chiffres = { stock_xof: number; sales_xof: number; due_xof: number; overdue_xof: number; cash_xof: number };
 export type VueGroupe = { month: string; companies: (Chiffres & { code: string; name: string; ready: boolean; cash_day: string | null })[]; total: Chiffres; between: { from: string; to: string; balance_xof: number; invoices: number }[] };
 const LIGNES: [keyof Chiffres, string][] = [['stock_xof', 'Stock'], ['sales_xof', 'Ventes du mois'], ['due_xof', 'Créances'], ['cash_xof', 'Caisse']];
-
-const millions = (n: number) => { const a = Math.abs(n); return a >= 1e6 ? `${(n / 1e6).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: a >= 1e8 ? 0 : 1 })} M` : a >= 1e3 ? `${Math.round(n / 1e3)} k` : qty(n); };
 
 /** Le total exact d'abord, puis les sociétés côte à côte : ce qu'elles se vendent et se doivent ne compte pas dans le total. */
 export function Groupe({ vue }: { vue: VueGroupe }) {
