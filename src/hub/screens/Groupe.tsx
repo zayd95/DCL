@@ -16,17 +16,16 @@ export function Groupe({ vue }: { vue: VueGroupe }) {
   const cases = (de: { [K in (typeof MONTANTS)[number][0]]: number } & { overdue_xof: number }) => <dl>{MONTANTS.map(([k, titre]) => <div key={k}><dt>{titre}</dt><dd>{nombre(de[k])}</dd>
     {k === 'due_xof' && de.overdue_xof > 0 && <dd className="retard">{nombre(de.overdue_xof)} en retard</dd>}</div>)}</dl>;
   return <div className="vue-groupe">
-    <p className="unite">Montants en FCFA</p>
-    <section className="ensemble"><h3>Les {vue.companies.length} ensemble</h3>{cases(tout)}
+    <section className="ensemble"><h3>Les {vue.companies.length} ensemble<small>en FCFA</small></h3>{cases(tout)}
       {tout.sansFacture.xof > 0 && <p className="apart"><span>Vendu sans facture</span><b>{nombre(tout.sansFacture.xof)}</b></p>}
       {(tout.demo || vue.between.length > 0) && <p className="note">{[tout.demo && 'la démo', vue.between.length > 0 && 'ce que tes sociétés se vendent entre elles'].filter(Boolean).join(' ni ').replace(/^/, 'Sans compter ')}.</p>}</section>
     {vue.companies.map((c) => {
       const v = vrai(c), sf = c.unbilled, vide = MONTANTS.every(([k]) => v[k] === 0) && !(sf && sf.qty > 0);
       const demo = MONTANTS.filter(([k]) => k !== 'cash_xof' && (c.demo?.[k as 'stock_xof'] ?? 0) > 0);
-      return <section key={c.code} aria-label={c.code}><h3>{c.code}</h3>
-        {vide ? <p className="rien">Stock, ventes, créances et caisse à 0.</p> : cases(v)}
+      return <section key={c.code} aria-label={c.code}><h3>{c.code}{vide && <small>Tout est à 0</small>}</h3>
+        {!vide && cases(v)}
         {sf && sf.qty > 0 && <p className="apart"><span>Vendu sans facture<small>{qty(sf.qty)} pièces, dates pas encore notées</small></span><b>{nombre(sf.xof)}</b></p>}
-        {demo.length > 0 && <div className="demo"><b>Démo, pas compté</b>{demo.map(([k, titre]) => <p key={k}><span>{titre}</span><span>{nombre(c.demo![k as 'stock_xof'])}</span></p>)}</div>}
+        {demo.length > 0 && <p className="demo"><b>Démo, pas compté.</b> {demo.map(([k, titre], i) => <span key={k}>{i ? titre.toLowerCase() : titre} {nombre(c.demo![k as 'stock_xof']).replace(/ /g, '\u00a0')}{i < demo.length - 1 ? ', ' : '.'}</span>)}</p>}
       </section>;
     })}
     {vue.between.length > 0 && <section><h3>Entre tes sociétés</h3>{vue.between.map((b) => <p key={b.from + b.to} className="apart"><span>{b.from} doit à {b.to}</span><b>{nombre(b.balance_xof)}</b></p>)}</section>}

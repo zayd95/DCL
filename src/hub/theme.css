@@ -195,7 +195,7 @@
 .hub-sheet > div:first-child {
   gap: 12px;
 }
-.hub-shell .hub-sheet-full {
+.hub-shell .hub-sheet.hub-sheet-full {
   height: 100%;
   padding-top: 0;
   border-radius: 0;
@@ -209,7 +209,7 @@
   padding: max(10px, env(safe-area-inset-top)) 20px 8px;
   background: var(--color-surface-page);
 }
-.office-shell .hub-sheet.hub-sheet-full {
+.hub-shell.office-shell .hub-sheet.hub-sheet-full {
   height: auto;
   max-height: 88dvh;
   border-radius: 24px;
