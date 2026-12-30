@@ -446,7 +446,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
         <p className="rg-aide">{admin ? 'Pour ajouter quelqu’un, demande-lui de créer son compte sur l’app. Sa demande arrive ici et personne n’entre sans ton accord.' : 'Les nouveaux comptes sont validés par la direction.'}</p>
         {!personne && <ErrorNote error={error} />}
       </Sheet>
-      <Sheet full open={!!personne && panel === 'team'} title="Membre de l’équipe" onClose={() => { setMembre(null); setSur(false); }}>
+      <Sheet full open={!!personne && panel === 'team'} title="Membre de l’équipe" onClose={() => { setMembre(null); setSur(false); setError(null); }}>
         {personne && <>
           <div className="rg-carte"><div className="rg-tete">
             <Avatar name={personne.full_name} url={personne.avatar_url} size={72} />
