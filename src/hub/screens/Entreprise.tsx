@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight, ImagePlus } from 'lucide-react';
+import { ChevronDown, ImagePlus } from 'lucide-react';
 import { rpc, supabase } from '../supabase';
 import { Button, ErrorNote } from '../ui';
 import { cx } from '../cx';
@@ -107,14 +107,14 @@ export function PageSociete({ fiche, retirees, onSaved }: { fiche?: Fiche; retir
       <h3 className="rg-titre">Factures</h3>
       {champs(BAS)}
       <div className="rg-carte">
-        <details className="rg-plie"><summary><span>Modèle et couleur<small>{MODELES.find((m) => m.value === modele)?.label}</small></span><ChevronRight size={19} aria-hidden="true" /></summary>
+        <details className="rg-plie"><summary><span>Modèle et couleur<small>{MODELES.find((m) => m.value === modele)?.label}</small></span><ChevronDown size={19} aria-hidden="true" /></summary>
           <div className="space-y-4">
             <div role="group" aria-label="Modèle de facture" className="modeles-grille">{MODELES.map((m) => <button key={m.value} type="button" aria-pressed={modele === m.value} onClick={() => set('invoice_template', m.value)}>
               <span className="vue"><Papier page={dessiner(e, exemple, m.value)[0]} className={m.value === 'ticket' ? 'ticket' : undefined} /></span><b>{m.label}</b><small>{m.sub}</small></button>)}</div>
             <div role="group" aria-label="Couleur" className="flex flex-wrap gap-2">{[...duLogo, ...COULEURS].map((c, i) => { const [a, b] = c.split(','); return <button key={c + i} type="button" aria-pressed={color === c} aria-label={i < duLogo.length ? 'Couleurs du logo' : `Couleur ${i - duLogo.length + 1}`} onClick={() => set('invoice_color', c)}
               className={cx('w-11 h-11 rounded-full border-4', color === c ? 'border-brand' : 'border-surface-subtle')} style={{ background: b ? `linear-gradient(135deg, ${a} 50%, ${b} 50%)` : a }} />; })}</div>
           </div></details>
-        {fiche && <details className="rg-plie"><summary><span>Nom court{fiche.is_default ? '' : ' et retrait'}<small>{fiche.code}</small></span><ChevronRight size={19} aria-hidden="true" /></summary>
+        {fiche && <details className="rg-plie"><summary><span>Nom court{fiche.is_default ? '' : ' et retrait'}<small>{fiche.code}</small></span><ChevronDown size={19} aria-hidden="true" /></summary>
           <div className="bord">{court}{!fiche.is_default && <button type="button" disabled={busy} onClick={() => void save(false)} className="rg-danger">Retirer {fiche.code} de l’app</button>}</div></details>}
       </div>
       <p className="rg-aide">Un champ vide n’apparaît pas sur la facture. Les factures déjà faites gardent leurs coordonnées : seul ce qui leur manquait s’y ajoute.</p>
