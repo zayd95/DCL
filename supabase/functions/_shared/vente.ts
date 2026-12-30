@@ -92,7 +92,7 @@ export function fixerSocietes(ops: { tool: string; args: Args }[], societes: Soc
     const lue = donnee ? quelleSociete(donnee, societes) : undefined;
     const s = lue && [...ici, ...avant].includes(lue) ? lue : tool !== "vente" && !lue && ici.length === 1 && quelleSociete(args.client, societes) !== ici[0] ? ici[0] : tool === "vente" ? societeNommee(phrases[0] ?? "", societes) : undefined;
     if (s) args.societe = s.code;
-    if (s && !s.ready && !s.is_default && tool === "louer_chambre") problemes.push(`Le profil de ${s.code} est incomplet : il se complète dans Réglages, sur la fiche de la société. Dis-le.`);
+    if (s && !s.ready && !s.is_default && tool === "louer_chambre") problemes.push(`Le profil de ${s.code} est incomplet : il se complète dans Réglages › Sociétés et factures. Dis-le.`);
   }
   return problemes;
 }
