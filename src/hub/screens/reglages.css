@@ -1,8 +1,8 @@
 /* Réglages : mêmes cartes et mêmes tailles que Vue groupe. */
 .rg-titre { padding: 10px 4px 0; font-size: 15px; font-weight: 650; color: var(--color-text-secondary); }
-.rg-carte { border-radius: 22px; background: var(--color-surface-card); box-shadow: var(--hub-shadow); overflow: hidden; }
+.rg-carte { border-radius: 22px; background: var(--color-surface-card); box-shadow: var(--hub-shadow); overflow: hidden; overflow: clip; }
 .rg-carte > * + * { border-top: 1px solid var(--color-border-default); }
-.rg-ligne { display: flex; align-items: center; gap: 13px; width: 100%; min-height: 60px; padding: 10px 14px 10px 16px; text-align: left; }
+.rg-ligne { display: flex; align-items: center; gap: 13px; width: 100%; min-height: 58px; padding: 8px 14px 8px 16px; text-align: left; }
 .rg-ligne:active { background: var(--color-surface-subtle); }
 .rg-ligne > span:nth-of-type(2), .rg-ligne > .mots { flex: 1; min-width: 0; }
 .rg-ligne b, .rg-ligne small { display: block; overflow-wrap: anywhere; }
@@ -14,7 +14,7 @@
 .rg-icone, .rg-logo { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--color-brand-tint); color: var(--color-brand); }
 .rg-logo { width: 52px; height: 40px; border: 1px solid var(--color-border-default); background: #fff; overflow: hidden; }
 .rg-logo img { max-width: 100%; max-height: 100%; object-fit: contain; padding: 3px; }
-.rg-moi { min-height: 84px; }
+.rg-moi { min-height: 72px; }
 .rg-aide { padding: 0 4px; font-size: 14px; line-height: 1.45; color: var(--color-text-secondary); }
 .rg-interrupteur { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 16px; }
 .rg-interrupteur b { display: block; font-size: 16.5px; font-weight: 600; }
@@ -24,7 +24,7 @@
 .hub-shell .rg-interrupteur input:checked { background: var(--color-brand); }
 .rg-interrupteur input:checked::after { transform: translateX(20px); }
 .rg-interrupteur input:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
-.rg-fait { padding: 12px 16px; border-radius: 18px; background: var(--color-status-success-bg); font-size: 14.5px; font-weight: 600; color: var(--color-status-success); }
+.rg-fait { position: fixed; z-index: 650; right: 16px; bottom: calc(20px + env(safe-area-inset-bottom)); left: 16px; max-width: 448px; margin-inline: auto; padding: 14px 16px; border-radius: 18px; background: var(--color-brand-ink); box-shadow: 0 10px 30px #11294540; text-align: left; font-size: 15px; font-weight: 600; line-height: 1.4; color: #fff; }
 .rg-faits { padding: 14px 16px; font-size: 15px; line-height: 1.45; }
 .rg-faits div { display: flex; justify-content: space-between; gap: 16px; padding: 5px 0; }
 .rg-faits dt { flex: none; color: var(--color-text-secondary); }
@@ -51,10 +51,34 @@
 .rg-plie > summary::-webkit-details-marker { display: none; }
 .rg-plie > summary small { display: block; font-size: 14px; font-weight: 400; color: var(--color-text-secondary); }
 .rg-plie > summary svg { flex: none; color: var(--color-text-muted); transition: transform .15s; }
-.rg-plie[open] > summary svg { transform: rotate(90deg); }
+.rg-plie[open] > summary svg { transform: rotate(180deg); }
 .rg-plie > div { padding: 4px 16px 16px; }
 .rg-plie > div.bord { padding: 0; border-top: 1px solid var(--color-border-default); }
 .rg-plie > div.bord > * + * { border-top: 1px solid var(--color-border-default); }
 .rg-danger { width: 100%; min-height: 52px; font-size: 16px; font-weight: 600; color: var(--color-status-danger); }
 /* Le bouton reste sous le pouce, au-dessus de la barre de l'iPhone. */
 .rg-barre { position: sticky; bottom: calc(-1 * max(32px, env(safe-area-inset-bottom) + 12px)); z-index: 1; margin: 16px -20px calc(-1 * max(32px, env(safe-area-inset-bottom) + 12px)); padding: 10px 20px max(16px, env(safe-area-inset-bottom)); background: var(--color-surface-page); border-top: 1px solid var(--color-border-default); }
+
+/* Ce qui s'ouvre sur place : une bande claire sous sa ligne, avec les mêmes cartes. */
+.rg-pli { scroll-margin-top: 6px; }
+.hub-sheet .rg-pli { scroll-margin-top: calc(60px + env(safe-area-inset-top)); }
+.rg-pli > .rg-ligne > svg:last-child { transition: transform .15s; }
+.rg-pli.ouvert > .rg-ligne > svg:last-child { transform: rotate(180deg); }
+.rg-sous { border-top: 1px solid var(--color-border-default); background: var(--color-surface-page); }
+.rg-sous > * + * { border-top: 1px solid var(--color-border-default); }
+.rg-sous > .rg-pli.ouvert > .rg-ligne { background: var(--color-surface-card); }
+.rg-dedans { display: flow-root; padding: 12px; border-top: 1px solid var(--color-border-default); background: var(--color-surface-page); }
+.rg-sous > .rg-dedans { border-top-width: 1px; }
+.rg-dedans > * + *, .rg-dedans > .space-y-4 > * + * { margin-top: 12px; }
+.rg-dedans .rg-carte { border-radius: 16px; box-shadow: 0 0 0 1px var(--color-border-default); }
+.rg-dedans .rg-titre { padding-top: 6px; }
+.rg-dedans .rg-aide { font-size: 13.5px; }
+.rg-note { padding: 12px 16px; }
+.rg-retrait { padding-left: 34px; }
+.rg-sortie { display: block; width: 100%; min-height: 46px; font-size: 16px; font-weight: 600; color: var(--color-brand); }
+.hub-shell .rg-champ :is(input, textarea, select) { scroll-margin-block: 90px 110px; }
+.rg-dedans .rg-barre { bottom: 0; margin: 12px -12px -12px; padding: 10px 12px max(12px, env(safe-area-inset-bottom)); }
+.hub-sheet .rg-dedans .rg-barre { bottom: calc(-1 * max(32px, env(safe-area-inset-bottom) + 12px)); }
+/* Le bas de l'écran appartient à la liste : le bouton collant touche le bord. */
+.hub-screen:has(.rg-liste) { padding-bottom: 0; }
+.hub-screen:has(.rg-liste) > .hub-stack { padding-bottom: calc(20px + env(safe-area-inset-bottom)); }

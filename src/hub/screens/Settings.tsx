@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowUpRight, ChevronRight, Plus, Settings2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowUpRight, Building2, ChevronDown, ChevronRight, Plus, Settings2 } from 'lucide-react';
 import { Alerts, Depot, Cold, Parcel, Clients, Access, type HubIcon } from '../icons';
 import { supabase, rpc, type Profile, type Role, canManage, canSeeFinance } from '../supabase';
 import { Screen, Sheet, Button, ErrorNote, Avatar, fcfa, shortDate } from '../ui';
@@ -9,11 +9,11 @@ import { NotificationSettings } from './Notifications';
 import { Logo, manqueA, PageSociete, useFiches } from './Entreprise';
 import { Champ, Choix } from './champs';
 import { CocherSocietes, useSocietes } from '../facture/societes';
-import { CATEGORIES, RoomForm, RoomSheet, useRooms, type Room } from './Rooms';
+import { CATEGORIES, RoomFiche, RoomForm, useRooms, type Room } from './Rooms';
 import { setFullView, useFullView } from '../prefs';
 
 type Panel = SettingsPanel | null;
-type Edit = { kind: 'depot' | 'product' | 'client' | 'room'; id?: string } | null;
+type Edit = { kind: 'depot' | 'product' | 'client'; id?: string } | null;
 
 interface Depot { id: string; code: string; name: string; type: string; address: string | null; active: boolean }
 interface Product {
@@ -45,22 +45,38 @@ const CLIENT_TYPES = [['grossiste', 'Grossiste'], ['detaillant', 'Détaillant'],
 const UNITES = [['carton', 'Carton'], ['kg', 'Kilo'], ['sac', 'Sac'], ['piece', 'Pièce'], ['tonne', 'Tonne']].map(([value, label]) => ({ value, label }));
 const DEPOT_TYPES = [{ value: 'frozen', label: 'Congelé' }, { value: 'chilled', label: 'Frais' }, { value: 'dry', label: 'Sec' }, { value: 'mixed', label: 'Mixte' }];
 
-/** Une ligne à toucher : ce que c'est, l'essentiel dessous. */
-function Row({ icon: Icon, avant, title, sub, alerte, onClick, muted }: {
-  icon?: HubIcon; avant?: React.ReactNode; title: React.ReactNode; sub?: React.ReactNode; alerte?: boolean; onClick?: () => void; muted?: boolean;
-}) {
+interface Ligne { icon?: HubIcon; avant?: React.ReactNode; title: React.ReactNode; sub?: React.ReactNode; alerte?: boolean; muted?: boolean; className?: string }
+const Mots = ({ icon: Icon, avant, title, sub, alerte }: Ligne) => <>{avant ?? (Icon && <span className="rg-icone"><Icon size={20} /></span>)}
+  <span className="mots"><b>{title}</b>{sub && <small className={alerte ? 'alerte' : undefined}>{sub}</small>}</span></>;
+/** Une ligne qui mène à une longue liste. */
+const Row = ({ onClick, ...l }: Ligne & { onClick: () => void }) => (
+  <button type="button" onClick={onClick} className={cx('rg-ligne', l.muted && 'eteint', l.className)}><Mots {...l} /><ChevronRight size={19} aria-hidden="true" /></button>
+);
+/**
+ * Une ligne qui s'ouvre sur place, sous elle. `garde` : ce qui a été écrit reste si on referme sans enregistrer.
+ * `liste` : elle s'ouvre sur d'autres lignes et non sur un formulaire.
+ */
+function Pli({ ouvert, onToggle, garde, liste, children, ...l }: Ligne & { ouvert: boolean; onToggle: () => void; garde?: boolean; liste?: boolean; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [vu, setVu] = useState(ouvert);
+  useEffect(() => {
+    if (!ouvert) return;
+    setVu(true);
+    // Ce qui dépasse de l'écran remonte ; ce qui tient ne bouge pas
+    const t = window.setTimeout(() => {
+      const e = ref.current;
+      if (e && e.getBoundingClientRect().bottom > window.innerHeight) e.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }, 30);
+    return () => window.clearTimeout(t);
+  }, [ouvert]);
   return (
-    <button type="button" onClick={onClick} className={cx('rg-ligne', muted && 'eteint')}>
-      {avant ?? (Icon && <span className="rg-icone"><Icon size={20} /></span>)}
-      <span className="mots"><b>{title}</b>{sub && <small className={alerte ? 'alerte' : undefined}>{sub}</small>}</span>
-      <ChevronRight size={19} aria-hidden="true" />
-    </button>
+    <div ref={ref} className={cx('rg-pli', ouvert && 'ouvert')}>
+      <button type="button" aria-expanded={ouvert} onClick={onToggle} className={cx('rg-ligne', l.muted && 'eteint', l.className)}><Mots {...l} /><ChevronDown size={19} aria-hidden="true" /></button>
+      {(ouvert || (garde && vu)) && <div hidden={!ouvert} className={liste ? 'rg-sous' : 'rg-dedans'}>{children}</div>}
+    </div>
   );
 }
-const Group = ({ titre, children }: { titre?: string; children: React.ReactNode }) => <>{titre && <h2 className="rg-titre">{titre}</h2>}<div className="rg-carte">{children}</div></>;
-function AddButton({ label, onClick }: { label: string; onClick: () => void }) {
-  return <Button type="button" onClick={onClick} className="w-full flex items-center justify-center gap-2"><Plus size={18} aria-hidden="true" /> {label}</Button>;
-}
+const PLUS = <span className="rg-icone"><Plus size={20} /></span>;
 
 export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, initialPanel }: {
   profile: Profile; onSignOut: () => void; onProfileChange: () => void; onStartDemo?: () => void;
@@ -72,7 +88,6 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
   const admin = profile.role === 'admin';
   const [panel, setPanel] = useState<Panel>(null);
   const [edit, setEdit] = useState<Edit>(null);
-  const [room, setRoom] = useState<Room | null>(null);
   const [v, setV] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -84,10 +99,11 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
   const [team, setTeam] = useState<Member[]>([]);
   const firmes = useSocietes();
   const { fiches, error: ficheError, reload: reloadFiches } = useFiches(admin);
-  const [societe, setSociete] = useState<string | null>(null);
-  const [membre, setMembre] = useState<string | null>(null);
+  // La ligne ouverte dans une liste : une seule à la fois
+  const [ligne, setLigne] = useState<string | null>(null);
   const [sur, setSur] = useState(false);
   const [me, setMe] = useState({ name: profile.full_name ?? '', phone: profile.phone ?? '' });
+  useEffect(() => { if (!done) return; const t = window.setTimeout(() => setDone(null), 5000); return () => window.clearTimeout(t); }, [done]);
   const [demoInstalled, setDemoInstalled] = useState(false);
   const full = useFullView();
   const [errors, setErrors] = useState<{ id: number; at: string; place: string; message: string }[] | null>(null);
@@ -126,7 +142,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
     reloadRooms(); if (admin) void reloadFiches();
   };
   useEffect(() => { refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (initialPanel?.p) setPanel(initialPanel.p); }, [initialPanel?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (initialPanel?.p) setPanel(initialPanel.p === 'rooms' ? 'depots' : initialPanel.p === 'demo' ? 'suivi' : initialPanel.p); }, [initialPanel?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV({ ...v, [k]: e.target.value });
   const num = (s?: string) => (s === undefined || s === '' ? null : Number(String(s).replace(',', '.').replace(/\s/g, '')));
@@ -235,293 +251,234 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
   </>;
 
   const pending = team.filter((t) => !t.active);
-  const personne = team.find((t) => t.id === membre && t.active);
   const mine = team.find((t) => t.id === profile.id);
   const current = edit?.id ? (edit.kind === 'depot' ? depots : edit.kind === 'product' ? products : clients).find((x) => x.id === edit.id) : undefined;
   const activeMembers = team.filter((t) => t.active).length;
   const actives = fiches.filter((f) => f.active);
-  // Sans société choisie (on vient d'une vente bloquée), celle qui reste à compléter s'ouvre
-  const page = societe ?? (actives.find((f) => !f.ready && !f.is_default) ?? actives[0])?.id ?? null;
-  const fiche = fiches.find((f) => f.id === page);
-  const ouvre = (p: Panel) => { setError(null); setPanel(p); };
-  const ferme = () => { setPanel(null); setSociete(null); };
   const n = (x: number, mot: string) => `${x} ${mot}${x > 1 ? 's' : ''}`;
+  const bascule = (p: Panel) => { setError(null); setEdit(null); setLigne(null); setSur(false); setPanel(panel === p ? null : p); };
+  const pli = (cle: string) => ({ ouvert: ligne === cle, onToggle: () => { setError(null); setSur(false); setLigne(ligne === cle ? null : cle); } });
+  /** Une ligne qui s'ouvre sur son formulaire. */
+  const fiche = (kind: 'depot' | 'product' | 'client', id?: string) => ({ ouvert: edit?.kind === kind && edit.id === id,
+    onToggle: () => { setLigne(null); openEdit(edit?.kind === kind && edit.id === id ? null : { kind, id }); } });
+  // On vient d'une vente bloquée : la société qui reste à compléter s'ouvre
+  useEffect(() => {
+    if (initialPanel?.p !== 'company' || !fiches.length) return;
+    const f = actives.find((x) => !x.ready && !x.is_default) ?? actives[0];
+    if (f) setLigne(`s${f.id}`);
+  }, [initialPanel?.n, fiches.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const societesDe = (titre: string) => admin && firmes.length > 1 && <div className="rg-carte rg-coches"><CocherSocietes titre={titre} value={siennes} onChange={setSiennes} disabled={busy} /></div>;
+  const formDepot = <>
+    <div className="rg-carte">
+      <Champ nom="Nom" value={v.name ?? ''} onChange={set('name')} placeholder="Entrepôt Almadies" />
+      <Champ nom="Adresse ou quartier" value={v.address ?? ''} onChange={set('address')} placeholder="Almadies, Sodida…" />
+      <Choix nom="Type" options={DEPOT_TYPES} value={v.type || 'frozen'} onChange={set('type')} />
+      <Champ nom="Code court" value={v.code ?? ''} onChange={set('code')} placeholder="ALM" />
+    </div>
+    {pied('depots', 'l’entrepôt', !!v.code && !!v.name)}
+  </>;
+  const formProduit = <>
+    <div className="rg-carte">
+      <Champ nom="Nom" value={v.name ?? ''} onChange={set('name')} placeholder="Foie de bœuf 20 kg" />
+      <Champ nom="Prix de vente (FCFA)" inputMode="numeric" value={v.price ?? ''} onChange={set('price')} placeholder="À définir" />
+      <Choix nom="Se vend par" options={UNITES} value={v.unit || 'carton'} onChange={set('unit')} />
+      {!edit?.id && <Champ nom="Référence" value={v.sku ?? ''} onChange={set('sku')} placeholder="BOE-FOI-20" />}
+    </div>
+    {societesDe('Qui vend ce produit ? Son équipe le verra.')}
+    <div className="rg-carte"><details className="rg-plie"><summary><span>Plus de détails<small>{edit?.id && 'Référence, '}{edit?.id ? 'catégorie' : 'Catégorie'}, poids, alerte de stock, délai</small></span><ChevronDown size={19} aria-hidden="true" /></summary>
+      <div className="bord">
+        {edit?.id && <Champ nom="Référence" value={v.sku ?? ''} onChange={set('sku')} placeholder="BOE-FOI-20" />}
+        <Choix nom="Catégorie" options={CATEGORIES.map((x) => ({ value: x, label: x.charAt(0).toUpperCase() + x.slice(1) }))} value={v.category || 'viande'} onChange={set('category')} />
+        <Champ nom="Poids d’une unité (kg)" inputMode="decimal" value={v.weight ?? ''} onChange={set('weight')} placeholder="Facultatif" />
+        <Champ nom="M’alerter quand il en reste moins de" inputMode="decimal" value={v.min ?? ''} onChange={set('min')} placeholder="0" />
+        <Champ nom="Délai de livraison (jours)" inputMode="numeric" value={v.lead ?? ''} onChange={set('lead')} placeholder="45" />
+      </div>
+    </details></div>
+    {pied('products', 'le produit', !!v.sku && !!v.name)}
+  </>;
+  const formClient = <>
+    <div className="rg-carte">
+      <Champ nom="Nom" value={v.name ?? ''} onChange={set('name')} placeholder="Nom du client" />
+      <Champ nom="Téléphone" inputMode="tel" value={v.phone ?? ''} onChange={set('phone')} placeholder="77 000 00 00" />
+      <Choix nom="Type" options={CLIENT_TYPES} value={v.type || 'grossiste'} onChange={set('type')} />
+      <Champ nom="Limite de crédit (FCFA)" inputMode="numeric" value={v.limit ?? ''} onChange={set('limit')} placeholder="0 : pas de crédit" />
+      <Champ nom="Délai pour payer (jours)" inputMode="numeric" value={v.terms ?? ''} onChange={set('terms')} placeholder="0" />
+    </div>
+    {societesDe('Client de quelle société ? Son équipe le verra.')}
+    {pied('clients', 'le client', !!v.name)}
+  </>;
+  const personne = (u: Member) => <>
+    <div className="rg-carte">
+      {!profile.direction && <Choix nom="Rôle" options={Object.entries(ROLE_LABEL).map(([value, l]) => ({ value, label: l }))} value={u.role} disabled={busy} onChange={(e) => setMember(u.id, { role: e.target.value })} />}
+      <Choix nom="Entrepôt" options={[{ value: '', label: u.depot ?? 'Choisir…' }, ...activeDepots.filter((d) => d.name !== u.depot).map((d) => ({ value: d.id, label: d.name }))]}
+        value="" disabled={busy} onChange={(e) => e.target.value && setMember(u.id, { depot: e.target.value })} />
+      {firmes.length > 1 && u.role !== 'admin' && <div className="rg-coches"><CocherSocietes titre={u.companies?.length ? 'Travaille chez' : 'Ne voit rien tant qu’aucune société n’est cochée'} value={u.companies ?? []} onChange={(c) => void setSocietes(u.id, c)} disabled={busy} /></div>}
+      <dl className="rg-faits">
+        {u.email && <div><dt>Email</dt><dd>{u.email}</dd></div>}
+        <div><dt>Connexion</dt><dd>{u.provider === 'google' ? 'Avec Google' : 'Par email'}</dd></div>
+        <div><dt>Dernière visite</dt><dd>{ago(u.last_seen_at ?? u.last_sign_in_at)}</dd></div>
+      </dl>
+      {!sur && <button type="button" className="rg-danger" disabled={busy} onClick={() => setSur(true)}>Retirer l’accès</button>}
+    </div>
+    <ErrorNote error={error} />
+    {sur && <><p className="rg-aide">{u.full_name || 'Cette personne'} ne pourra plus ouvrir l’app. Tu pourras valider son compte à nouveau.</p>
+      <Button variant="danger" className="w-full" disabled={busy} onClick={() => { void setMember(u.id, { active: false }); setLigne(null); setSur(false); }}>Oui, retirer l’accès</Button></>}
+  </>;
+  const attente = (u: Member) => (
+    <div key={u.id} className="rg-dedans">
+      <div className="flex items-center gap-3">
+        <Avatar name={u.full_name} url={u.avatar_url} size={44} />
+        <div className="min-w-0"><p className="text-body font-semibold break-words">{u.full_name || 'Sans nom'}</p>
+          <p className="rg-aide !p-0 break-words">{u.email}, demandé {ago(u.created_at)}</p></div>
+      </div>
+      <p className="rg-aide !p-0">À valider. Son rôle :</p>
+      <div className="flex gap-2">
+        {(profile.direction ? ['magasinier', 'cfo', ...(u.role === 'manager' ? ['manager'] : [])] : ['magasinier', 'manager', 'cfo']).map((r) => (
+          <Button key={r} type="button" disabled={busy} onClick={() => setMember(u.id, { role: r, active: true })} className="flex-1 !px-2">{profile.direction && r === 'manager' ? 'CEO' : ROLE_LABEL[r]}</Button>
+        ))}
+      </div>
+      <p className="rg-aide !p-0">Un magasinier reçoit, range et vend sans voir les coûts. Finance s’occupe des factures, des créances et de la caisse.</p>
+    </div>
+  );
   return (
     <Screen title="Réglages">
-      {done && <button type="button" className="rg-fait w-full text-left" onClick={() => setDone(null)}>{done}</button>}
+      {done && <button type="button" role="status" className="rg-fait" onClick={() => setDone(null)}>{done}</button>}
       {activeDepots.length === 0 && manage && <p className="rg-aide">Pour démarrer : tes entrepôts, leurs chambres, tes produits, puis tes clients.</p>}
-      <Group>
-        <button type="button" className="rg-ligne rg-moi" onClick={() => { setMe({ name: profile.full_name ?? '', phone: profile.phone ?? '' }); ouvre('profile'); }}>
-          <span><Avatar name={profile.full_name} url={profile.avatar_url} size={54} /></span>
-          <span className="mots"><b>{profile.full_name || profile.email}</b><small>{label(profile.role)}{mine?.depot ? `, ${mine.depot}` : ''}</small></span>
-          <ChevronRight size={19} aria-hidden="true" />
-        </button>
-      </Group>
-      {admin && <Group titre="Sociétés et factures">
-        {actives.map((f) => { const m = manqueA(f, f.profile); return <Row key={f.id} avant={<Logo profile={f.profile} code={f.code} />} title={f.code} alerte={!!m}
-          sub={m ? 'Fiche à compléter' : f.profile.company_name} onClick={() => { setSociete(f.id); ouvre('company'); }} />; })}
-        <Row avant={<span className="rg-icone"><Plus size={20} /></span>} title="Ajouter une société" onClick={() => { setSociete('nouvelle'); ouvre('company'); }} />
-      </Group>}
-      <Group titre="Au quotidien">
-        {manage && <Row icon={Parcel} title="Produits" sub={n(products.filter((p) => p.active).length, 'produit')} onClick={() => ouvre('products')} />}
-        {finance && <Row icon={Clients} title="Clients" sub={n(clients.filter((c) => c.active).length, 'client')} onClick={() => ouvre('clients')} />}
-        <Row icon={Access} title="Équipe" alerte={pending.length > 0} sub={pending.length ? `${n(pending.length, 'compte')} à valider` : n(activeMembers, 'personne')} onClick={() => ouvre('team')} />
-        {manage && <Row icon={Depot} title="Entrepôts" sub={activeDepots.map((d) => d.name).join(', ') || 'Aucun'} onClick={() => ouvre('depots')} />}
-        {manage && <Row icon={Cold} title="Chambres" sub={rooms.length ? n(rooms.length, 'chambre') : 'Aucune'} onClick={() => ouvre('rooms')} />}
-        <Row icon={Alerts} title="Notifications" sub={`Sur ton téléphone${profile.telegram_chat_id ? ' et Telegram' : ''}`} onClick={() => ouvre('notifications')} />
-      </Group>
-      {/* Only show the shortcut to the ODS owner. ODS authorizes every inbox request independently. */}
-      {full && profile.active && profile.role === 'admin' && profile.id === '9a781a1e-c5cc-43ed-bbaa-a09e5bdc6628' && (
-        <Group>
+
+      {/* ── Mon profil ── */}
+      <div className="rg-carte">
+        <Pli ouvert={panel === 'profile'} onToggle={() => { setMe({ name: profile.full_name ?? '', phone: profile.phone ?? '' }); bascule('profile'); }} className="rg-moi"
+          avant={<span><Avatar name={profile.full_name} url={profile.avatar_url} size={48} /></span>}
+          title={profile.full_name || profile.email} sub={`${label(profile.role)}${mine?.depot ? `, ${mine.depot}` : ''}`}>
+          <div className="rg-carte">
+            <Champ nom="Nom" value={me.name} onChange={(e) => setMe({ ...me, name: e.target.value })} />
+            <Champ nom="Téléphone" inputMode="tel" value={me.phone} placeholder="77 000 00 00" onChange={(e) => setMe({ ...me, phone: e.target.value })} />
+            <dl className="rg-faits">
+              <div><dt>Email</dt><dd>{profile.email}</dd></div>
+              <div><dt>Connexion</dt><dd>{mine?.provider === 'google' ? 'Avec Google' : 'Par email'}</dd></div>
+              {mine?.last_sign_in_at && <div><dt>Dernière connexion</dt><dd>{ago(mine.last_sign_in_at)}</dd></div>}
+              {mine?.depot && <div><dt>Entrepôt</dt><dd>{mine.depot}</dd></div>}
+            </dl>
+          </div>
+          <p className="rg-aide">{label(profile.role)} : {ROLE_HELP[profile.role].charAt(0).toLowerCase() + ROLE_HELP[profile.role].slice(1)}{profile.role !== 'admin' && ' C’est la direction qui choisit ton rôle.'}</p>
+          <ErrorNote error={error} />
+          {(me.name.trim() !== (profile.full_name ?? '') || me.phone !== (profile.phone ?? '')) &&
+            <div className="rg-barre"><Button className="w-full" disabled={busy || !me.name.trim()} onClick={saveMe}>Enregistrer</Button></div>}
+        </Pli>
+      </div>
+
+      <div className="rg-carte rg-liste">
+        {/* ── Sociétés ── */}
+        {admin && <Pli liste garde avant={<span className="rg-icone"><Building2 size={20} /></span>} title="Sociétés" sub={actives.map((f) => f.code).join(', ') || 'Aucune'} ouvert={panel === 'company'} onToggle={() => bascule('company')}>
+          {ficheError && <div className="rg-dedans"><ErrorNote error={ficheError} /></div>}
+          {actives.map((f) => { const m = manqueA(f, f.profile); return (
+            <Pli key={f.id} garde {...pli(`s${f.id}`)} avant={<Logo profile={f.profile} code={f.code} />} title={f.code} alerte={!!m} sub={m ? 'Fiche à compléter' : f.profile.company_name}>
+              <PageSociete key={JSON.stringify(f.profile)} fiche={f} retirees={[]} onSaved={(msg) => { setLigne(null); setDone(msg); refresh(); }} />
+            </Pli>); })}
+          <Pli {...pli('s+')} avant={PLUS} title="Ajouter une société">
+            <PageSociete retirees={fiches.filter((f) => !f.active)} onSaved={(msg) => { setLigne(null); setDone(msg); refresh(); }} />
+          </Pli>
+        </Pli>}
+        {/* ── Longues listes : une page ── */}
+        {manage && <Row icon={Parcel} title="Produits" sub={n(products.filter((p) => p.active).length, 'produit')} onClick={() => bascule('products')} />}
+        {finance && <Row icon={Clients} title="Clients" sub={n(clients.filter((c) => c.active).length, 'client')} onClick={() => bascule('clients')} />}
+        {/* ── Équipe ── */}
+        <Pli liste icon={Access} title="Équipe" alerte={pending.length > 0} sub={pending.length ? `${n(pending.length, 'compte')} à valider` : n(activeMembers, 'personne')} ouvert={panel === 'team'} onToggle={() => bascule('team')}>
+          {admin && pending.map(attente)}
+          {team.filter((u) => u.active).map((u) => {
+            const l = { avant: <span><Avatar name={u.full_name} url={u.avatar_url} size={38} /></span>, title: `${u.full_name || 'Sans nom'}${u.id === profile.id ? ' (toi)' : ''}`,
+              sub: `${label(u.role)}${firmes.length > 1 && admin ? (u.role === 'admin' ? ', toutes les sociétés' : u.companies?.length ? ` chez ${u.companies.join(', ').replace(/, ([^,]*)$/, ' et $1')}` : ', aucune société') : ''}` };
+            return admin && u.id !== profile.id ? <Pli key={u.id} {...l} {...pli(`m${u.id}`)}>{personne(u)}</Pli> : <div key={u.id} className="rg-ligne"><Mots {...l} /></div>;
+          })}
+          <p className="rg-aide rg-note">{admin ? 'Pour ajouter quelqu’un, demande-lui de créer son compte sur l’app. Sa demande arrive ici et personne n’entre sans ton accord.' : 'Les nouveaux comptes sont validés par la direction.'}</p>
+        </Pli>
+        {/* ── Entrepôts et chambres ── */}
+        {manage && <Pli liste icon={Depot} title="Entrepôts et chambres" sub={`${n(activeDepots.length, 'entrepôt')}, ${n(rooms.length, 'chambre')}`} ouvert={panel === 'depots'} onToggle={() => bascule('depots')}>
+          {depots.map((d) => (
+            <React.Fragment key={d.id}>
+              <Pli {...fiche('depot', d.id)} muted={!d.active} icon={Depot} title={`${d.name}${d.active ? '' : ' (archivé)'}`} sub={d.address}>{formDepot}</Pli>
+              {rooms.filter((r) => r.depot_id === d.id).map((r) => (
+                <Pli key={r.room_id} {...pli(`r${r.room_id}`)} className="rg-retrait" icon={Cold} title={r.room_name}
+                  sub={`${r.status === 'louee' ? `Louée à ${r.tenant}` : r.status === 'libre' ? 'Vide' : `Remplie à ${Math.round(Number(r.fill_pct ?? 0))} %`}, ${r.capacity_tonnes != null ? `${r.capacity_tonnes} tonnes` : `${r.capacity_cartons} cartons`}`}>
+                  <Chambre room={r} finance={finance} manage={manage} onChanged={() => { setLigne(null); setDone('Chambre mise à jour.'); refresh(); }} />
+                </Pli>
+              ))}
+            </React.Fragment>
+          ))}
+          {activeDepots.length > 0 && <Pli {...pli('r+')} avant={PLUS} title="Ajouter une chambre"><RoomForm depots={activeDepots} onDone={(m) => { setLigne(null); setDone(m); refresh(); }} /></Pli>}
+          <Pli {...fiche('depot')} avant={PLUS} title="Ajouter un entrepôt">{formDepot}</Pli>
+        </Pli>}
+        <Pli icon={Alerts} title="Notifications" sub={`Sur ton téléphone${profile.telegram_chat_id ? ' et Telegram' : ''}`} ouvert={panel === 'notifications'} onToggle={() => bascule('notifications')}>
+          <NotificationSettings profile={profile} onChange={onProfileChange} />
+        </Pli>
+        {/* Only show the shortcut to the ODS owner. ODS authorizes every inbox request independently. */}
+        {full && profile.active && profile.role === 'admin' && profile.id === '9a781a1e-c5cc-43ed-bbaa-a09e5bdc6628' && (
           <a href="https://oury-diallo-sarl.habzayy.chatgpt.site/inbox" target="_blank" rel="noopener noreferrer"
             aria-label="Espace client ODS, ouvrir les demandes dans un nouvel onglet" className="rg-ligne">
             <span className="rg-icone"><Clients size={20} /></span>
             <span className="mots"><b>Espace client</b><small>Les demandes du site ODS</small></span>
             <ArrowUpRight size={19} aria-hidden="true" />
           </a>
-        </Group>
-      )}
-      {admin && <Group><Row avant={<span className="rg-icone"><Settings2 size={20} /></span>} title="Plus de réglages" sub="Copie de tes données, affichage, démo" onClick={() => ouvre('suivi')} /></Group>}
-      <Button variant="ghost" className="w-full" onClick={onSignOut}>Se déconnecter</Button>
-
-      {/* ── Entrepôts ── */}
-      <Sheet full open={panel === 'depots'} title="Entrepôts" onClose={ferme}>
-        <AddButton label="Ajouter un entrepôt" onClick={() => openEdit({ kind: 'depot' })} />
-        <Group>
-          {depots.map((d) => (
-            <Row key={d.id} muted={!d.active} title={`${d.name}${d.active ? '' : ' (archivé)'}`}
-              sub={<>{n(rooms.filter((r) => r.depot_id === d.id).length, 'chambre')}{d.address && <><br />{d.address}</>}</>}
-              onClick={() => openEdit({ kind: 'depot', id: d.id })} />
-          ))}
-        </Group>
-      </Sheet>
-
-      {/* ── Chambres ── */}
-      <Sheet full open={panel === 'rooms'} title="Chambres" onClose={ferme}>
-        {activeDepots.length > 0
-          ? <AddButton label="Ajouter une chambre" onClick={() => openEdit({ kind: 'room' })} />
-          : <p className="rg-aide">Ajoute d’abord un entrepôt.</p>}
-        {activeDepots.map((d) => (
-          <div key={d.id} className="space-y-3">
-            <Group titre={d.name}>
-              {rooms.filter((r) => r.depot_id === d.id).map((r) => (
-                <Row key={r.room_id} title={r.room_name}
-                  sub={`${r.status === 'louee' ? `Louée à ${r.tenant}` : r.status === 'libre' ? 'Vide' : `Remplie à ${Math.round(Number(r.fill_pct ?? 0))} %`}, ${r.capacity_tonnes != null ? `${r.capacity_tonnes} tonnes` : `${r.capacity_cartons} cartons`}`}
-                  onClick={() => setRoom(r)} />
-              ))}
-              {rooms.filter((r) => r.depot_id === d.id).length === 0 && <p className="rg-faits text-text-secondary">Aucune chambre.</p>}
-            </Group>
+        )}
+        {/* ── Ce qu'on touche rarement ── */}
+        {admin && <Pli avant={<span className="rg-icone"><Settings2 size={20} /></span>} title="Plus de réglages" sub="Copie des données, affichage" ouvert={panel === 'suivi'} onToggle={() => bascule('suivi')}>
+          <div className="rg-carte">
+            <div className="p-4 space-y-3"><p className="font-semibold">Copie de tes données</p>
+              <p className="rg-aide !p-0">{lastBackup ? <>Dernière copie automatique {ago(lastBackup)}. </> : 'La première copie automatique se fait demain à 7 h. '}Tout est copié chaque matin et gardé 14 jours. Garde aussi une copie chez toi, une fois par semaine.</p>
+              <Button className="w-full" disabled={busy} onClick={downloadBackup}>{busy ? 'Préparation…' : 'Garder une copie maintenant'}</Button></div>
+            <label className="rg-interrupteur">
+              <span><b>Tout afficher</b><small>Montre aussi Pilotage, commerciaux, locations, études Excel et démo.</small></span>
+              <input type="checkbox" checked={full} onChange={(e) => setFullView(e.target.checked)} />
+            </label>
+            {!!onStartDemo && (full || demoInstalled) && <details className="rg-plie"><summary><span>Démo en direct<small>{demoInstalled ? 'Installée : relancer ou supprimer' : 'Une journée type jouée en direct'}</small></span><ChevronDown size={19} aria-hidden="true" /></summary>
+              <div className="space-y-3">
+                <p className="rg-aide !p-0">DEPOTEK joue une journée type avec ses vraies règles : conteneur reçu, vente FEFO, vente à perte et dépassement de crédit bloqués, encaissement Wave, perte, chambre qui se remplit, location d’une chambre entière.</p>
+                <p className="rg-aide !p-0">Tout est marqué « démo » et se supprime en un geste, sans toucher à tes vraies données ni à la numérotation des factures.</p>
+                <Button className="w-full" onClick={() => { setPanel(null); onStartDemo?.(); }}>Lancer la démo en direct</Button>
+                {demoInstalled && (
+                  <Button variant="ghost" className="w-full" disabled={busy} onClick={async () => {
+                    setBusy(true); setError(null);
+                    try { await rpc('demo_purge', {}); setDemoInstalled(false); setPanel(null); setDone('Données de démo supprimées.'); refresh(); }
+                    catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+                  }}>Supprimer les données de démo</Button>
+                )}
+              </div></details>}
+            <details className="rg-plie"><summary><span>Erreurs récentes<small>{!errors ? '…' : errors.length ? n(errors.length, 'erreur') : 'Aucune'}</small></span><ChevronDown size={19} aria-hidden="true" /></summary>
+              {!!errors?.length && <div className="bord">{errors.map((e) => <div key={e.id} className="px-4 py-3"><p className="text-caption break-words">{e.message}</p><p className="rg-aide !p-0">{e.place}, {ago(e.at)}</p></div>)}</div>}
+            </details>
           </div>
-        ))}
-      </Sheet>
-      <RoomSheet room={room} finance={finance} manage={manage} onClose={() => setRoom(null)}
-        onChanged={() => { setRoom(null); setDone('Chambre mise à jour.'); refresh(); }} />
+          <ErrorNote error={error} />
+        </Pli>}
+      </div>
+      <button type="button" className="rg-sortie" onClick={onSignOut}>Se déconnecter</button>
 
       {/* ── Produits ── */}
-      <Sheet full open={panel === 'products'} title="Produits" onClose={ferme}>
-        <AddButton label="Ajouter un produit" onClick={() => openEdit({ kind: 'product' })} />
-        <Group>
+      <Sheet full open={panel === 'products'} title="Produits" onClose={() => bascule(null)}>
+        <div className="rg-carte rg-liste">
+          <Pli {...fiche('product')} avant={PLUS} title="Ajouter un produit">{formProduit}</Pli>
           {products.map((p) => (
-            <Row key={p.id} muted={!p.active} title={`${p.name}${p.active ? '' : ' (archivé)'}`}
-              sub={p.default_price_xof ? fcfa(p.default_price_xof) : 'Prix à définir'}
-              onClick={() => openEdit({ kind: 'product', id: p.id })} />
+            <Pli key={p.id} {...fiche('product', p.id)} muted={!p.active} title={`${p.name}${p.active ? '' : ' (archivé)'}`} sub={p.default_price_xof ? fcfa(p.default_price_xof) : 'Prix à définir'}>{formProduit}</Pli>
           ))}
-        </Group>
+        </div>
       </Sheet>
 
       {/* ── Clients ── */}
-      <Sheet full open={panel === 'clients'} title="Clients" onClose={ferme}>
-        <AddButton label="Ajouter un client" onClick={() => openEdit({ kind: 'client' })} />
-        <Group>
+      <Sheet full open={panel === 'clients'} title="Clients" onClose={() => bascule(null)}>
+        <div className="rg-carte rg-liste">
+          <Pli {...fiche('client')} avant={PLUS} title="Ajouter un client">{formClient}</Pli>
           {clients.map((c) => (
-            <Row key={c.id} muted={!c.active} title={`${c.name}${c.active ? '' : ' (archivé)'}`}
-              sub={`${CLIENT_TYPES.find((t) => t.value === c.type)?.label ?? c.type}, ${c.credit_limit_xof ? `crédit ${fcfa(c.credit_limit_xof)}` : 'sans crédit'}`}
-              onClick={() => openEdit({ kind: 'client', id: c.id })} />
+            <Pli key={c.id} {...fiche('client', c.id)} muted={!c.active} title={`${c.name}${c.active ? '' : ' (archivé)'}`}
+              sub={`${CLIENT_TYPES.find((t) => t.value === c.type)?.label ?? c.type}, ${c.credit_limit_xof ? `crédit ${fcfa(c.credit_limit_xof)}` : 'sans crédit'}`}>{formClient}</Pli>
           ))}
-        </Group>
-      </Sheet>
-
-      {/* ── Formulaires création / modification ── */}
-      <Sheet full open={edit?.kind === 'room'} title="Nouvelle chambre" onClose={() => setEdit(null)}>
-        <RoomForm depots={activeDepots} onDone={(m) => { setDone(m); setEdit(null); refresh(); }} />
-      </Sheet>
-
-      <Sheet full open={edit?.kind === 'depot'} title={edit?.id ? 'Entrepôt' : 'Nouvel entrepôt'} onClose={() => setEdit(null)}>
-        <Group>
-          <Champ nom="Nom" value={v.name ?? ''} onChange={set('name')} placeholder="Entrepôt Almadies" />
-          <Champ nom="Adresse ou quartier" value={v.address ?? ''} onChange={set('address')} placeholder="Almadies, Sodida…" />
-          <Choix nom="Type" options={DEPOT_TYPES} value={v.type || 'frozen'} onChange={set('type')} />
-          <Champ nom="Code court" value={v.code ?? ''} onChange={set('code')} placeholder="ALM" />
-        </Group>
-        {pied('depots', 'l’entrepôt', !!v.code && !!v.name)}
-      </Sheet>
-
-      <Sheet full open={edit?.kind === 'product'} title={edit?.id ? 'Produit' : 'Nouveau produit'} onClose={() => setEdit(null)}>
-        <Group>
-          <Champ nom="Nom" value={v.name ?? ''} onChange={set('name')} placeholder="Foie de bœuf 20 kg" />
-          <Champ nom="Prix de vente (FCFA)" inputMode="numeric" value={v.price ?? ''} onChange={set('price')} placeholder="À définir" />
-          <Choix nom="Se vend par" options={UNITES} value={v.unit || 'carton'} onChange={set('unit')} />
-          {!edit?.id && <Champ nom="Référence" value={v.sku ?? ''} onChange={set('sku')} placeholder="BOE-FOI-20" />}
-        </Group>
-        {admin && firmes.length > 1 && <div className="rg-carte rg-coches"><CocherSocietes titre="Qui vend ce produit ? Son équipe le verra." value={siennes} onChange={setSiennes} disabled={busy} /></div>}
-        <div className="rg-carte"><details className="rg-plie"><summary><span>Plus de détails<small>{edit?.id && 'Référence, '}{edit?.id ? 'catégorie' : 'Catégorie'}, poids, alerte de stock, délai</small></span><ChevronRight size={19} aria-hidden="true" /></summary>
-          <div className="bord">
-            {edit?.id && <Champ nom="Référence" value={v.sku ?? ''} onChange={set('sku')} placeholder="BOE-FOI-20" />}
-            <Choix nom="Catégorie" options={CATEGORIES.map((x) => ({ value: x, label: x.charAt(0).toUpperCase() + x.slice(1) }))} value={v.category || 'viande'} onChange={set('category')} />
-            <Champ nom="Poids d’une unité (kg)" inputMode="decimal" value={v.weight ?? ''} onChange={set('weight')} placeholder="Facultatif" />
-            <Champ nom="M’alerter quand il en reste moins de" inputMode="decimal" value={v.min ?? ''} onChange={set('min')} placeholder="0" />
-            <Champ nom="Délai de livraison (jours)" inputMode="numeric" value={v.lead ?? ''} onChange={set('lead')} placeholder="45" />
-          </div>
-        </details></div>
-        {pied('products', 'le produit', !!v.sku && !!v.name)}
-      </Sheet>
-
-      <Sheet full open={edit?.kind === 'client'} title={edit?.id ? 'Client' : 'Nouveau client'} onClose={() => setEdit(null)}>
-        <Group>
-          <Champ nom="Nom" value={v.name ?? ''} onChange={set('name')} placeholder="Nom du client" />
-          <Champ nom="Téléphone" inputMode="tel" value={v.phone ?? ''} onChange={set('phone')} placeholder="77 000 00 00" />
-          <Choix nom="Type" options={CLIENT_TYPES} value={v.type || 'grossiste'} onChange={set('type')} />
-        </Group>
-        <Group titre="Crédit">
-          <Champ nom="Limite de crédit (FCFA)" inputMode="numeric" value={v.limit ?? ''} onChange={set('limit')} placeholder="0 : pas de crédit" />
-          <Champ nom="Délai pour payer (jours)" inputMode="numeric" value={v.terms ?? ''} onChange={set('terms')} placeholder="0" />
-        </Group>
-        {admin && firmes.length > 1 && <div className="rg-carte rg-coches"><CocherSocietes titre="Client de quelle société ? Son équipe le verra." value={siennes} onChange={setSiennes} disabled={busy} /></div>}
-        {pied('clients', 'le client', !!v.name)}
-      </Sheet>
-
-      {/* ── Mon profil ── */}
-      <Sheet full open={panel === 'profile'} title="Mon profil" onClose={ferme}>
-        <div className="rg-carte"><div className="rg-tete">
-          <Avatar name={profile.full_name} url={profile.avatar_url} size={72} />
-          <div className="min-w-0"><h3>{profile.full_name || 'Sans nom'}</h3><p>{label(profile.role)}</p></div>
-        </div></div>
-        <div className="rg-carte">
-          <label className="rg-champ"><span>Nom</span><input value={me.name} onChange={(e) => setMe({ ...me, name: e.target.value })} /></label>
-          <label className="rg-champ"><span>Téléphone</span><input inputMode="tel" value={me.phone} placeholder="77 000 00 00" onChange={(e) => setMe({ ...me, phone: e.target.value })} /></label>
         </div>
-        <div className="rg-carte"><dl className="rg-faits">
-          <div><dt>Email</dt><dd>{profile.email}</dd></div>
-          <div><dt>Connexion</dt><dd>{mine?.provider === 'google' ? 'Avec Google' : 'Par email'}</dd></div>
-          {mine?.last_sign_in_at && <div><dt>Dernière connexion</dt><dd>{ago(mine.last_sign_in_at)}</dd></div>}
-          {mine?.depot && <div><dt>Entrepôt</dt><dd>{mine.depot}</dd></div>}
-        </dl></div>
-        <p className="rg-aide">{label(profile.role)} : {ROLE_HELP[profile.role].charAt(0).toLowerCase() + ROLE_HELP[profile.role].slice(1)}{profile.role !== 'admin' && ' C’est la direction qui choisit ton rôle.'}</p>
-        <ErrorNote error={error} />
-        {(me.name.trim() !== (profile.full_name ?? '') || me.phone !== (profile.phone ?? '')) &&
-          <div className="rg-barre"><Button className="w-full" disabled={busy || !me.name.trim()} onClick={saveMe}>Enregistrer</Button></div>}
-      </Sheet>
-
-      {/* ── Équipe ── */}
-      <Sheet full open={panel === 'team'} title="Équipe" onClose={ferme}>
-        {admin && pending.length > 0 && <>
-          <h2 className="rg-titre">À valider</h2>
-          {pending.map((u) => (
-            <div key={u.id} className="rg-carte"><div className="p-4 space-y-3">
-              <div className="flex items-center gap-3">
-                <Avatar name={u.full_name} url={u.avatar_url} size={44} />
-                <div className="min-w-0"><p className="text-body font-semibold break-words">{u.full_name || 'Sans nom'}</p>
-                  <p className="rg-aide !p-0 break-words">{u.email}, demandé {ago(u.created_at)}</p></div>
-              </div>
-              <p className="rg-aide !p-0">Son rôle :</p>
-              <div className="flex gap-2">
-                {(profile.direction ? ['magasinier', 'cfo', ...(u.role === 'manager' ? ['manager'] : [])] : ['magasinier', 'manager', 'cfo']).map((r) => (
-                  <Button key={r} type="button" disabled={busy} onClick={() => setMember(u.id, { role: r, active: true })} className="flex-1 !px-2">{profile.direction && r === 'manager' ? 'CEO' : ROLE_LABEL[r]}</Button>
-                ))}
-              </div>
-              <p className="rg-aide !p-0">Un magasinier reçoit, range et vend sans voir les coûts. Finance s’occupe des factures, des créances et de la caisse.</p>
-            </div></div>
-          ))}
-        </>}
-        <Group>
-          {team.filter((u) => u.active).map((u) => {
-            const ligne = <><span><Avatar name={u.full_name} url={u.avatar_url} size={44} /></span>
-              <span className="mots"><b>{u.full_name || 'Sans nom'}{u.id === profile.id ? ' (toi)' : ''}</b>
-                <small>{label(u.role)}{firmes.length > 1 && admin && (u.role === 'admin' ? ', toutes les sociétés' : u.companies?.length ? ` chez ${u.companies.join(', ').replace(/, ([^,]*)$/, ' et $1')}` : ', aucune société')}</small></span></>;
-            return admin && u.id !== profile.id
-              ? <button type="button" key={u.id} className="rg-ligne" onClick={() => { setError(null); setSur(false); setMembre(u.id); }}>{ligne}<ChevronRight size={19} aria-hidden="true" /></button>
-              : <div key={u.id} className="rg-ligne">{ligne}</div>;
-          })}
-        </Group>
-        <p className="rg-aide">{admin ? 'Pour ajouter quelqu’un, demande-lui de créer son compte sur l’app. Sa demande arrive ici et personne n’entre sans ton accord.' : 'Les nouveaux comptes sont validés par la direction.'}</p>
-        {!personne && <ErrorNote error={error} />}
-      </Sheet>
-      <Sheet full open={!!personne && panel === 'team'} title="Membre de l’équipe" onClose={() => { setMembre(null); setSur(false); setError(null); }}>
-        {personne && <>
-          <div className="rg-carte"><div className="rg-tete">
-            <Avatar name={personne.full_name} url={personne.avatar_url} size={72} />
-            <div className="min-w-0"><h3>{personne.full_name || 'Sans nom'}</h3><p>{label(personne.role)}</p></div>
-          </div></div>
-          <Group>
-            {!profile.direction && <Choix nom="Rôle" options={Object.entries(ROLE_LABEL).map(([value, l]) => ({ value, label: l }))} value={personne.role} disabled={busy} onChange={(e) => setMember(personne.id, { role: e.target.value })} />}
-            <Choix nom="Entrepôt" options={[{ value: '', label: personne.depot ?? 'Choisir…' }, ...activeDepots.filter((d) => d.name !== personne.depot).map((d) => ({ value: d.id, label: d.name }))]}
-              value="" disabled={busy} onChange={(e) => e.target.value && setMember(personne.id, { depot: e.target.value })} />
-          </Group>
-          {firmes.length > 1 && (personne.role === 'admin' ? <p className="rg-aide">Voit toutes les sociétés.</p>
-            : <div className="rg-carte rg-coches"><CocherSocietes titre={personne.companies?.length ? 'Travaille chez' : 'Ne voit rien tant qu’aucune société n’est cochée'} value={personne.companies ?? []} onChange={(c) => void setSocietes(personne.id, c)} disabled={busy} /></div>)}
-          <div className="rg-carte"><dl className="rg-faits">
-            {personne.email && <div><dt>Email</dt><dd>{personne.email}</dd></div>}
-            <div><dt>Connexion</dt><dd>{personne.provider === 'google' ? 'Avec Google' : 'Par email'}</dd></div>
-            <div><dt>Dernière visite</dt><dd>{ago(personne.last_seen_at ?? personne.last_sign_in_at)}</dd></div>
-          </dl></div>
-          <ErrorNote error={error} />
-          {sur ? <div className="space-y-2"><p className="rg-aide">{personne.full_name || 'Cette personne'} ne pourra plus ouvrir l’app. Tu pourras valider son compte à nouveau.</p>
-            <Button variant="danger" className="w-full" disabled={busy} onClick={() => { void setMember(personne.id, { active: false }); setMembre(null); setSur(false); }}>Oui, retirer l’accès</Button></div>
-            : <div className="rg-carte"><button type="button" className="rg-danger" disabled={busy} onClick={() => setSur(true)}>Retirer l’accès</button></div>}
-        </>}
-      </Sheet>
-
-      {/* ── Une société ── */}
-      <Sheet full open={panel === 'company'} title={fiche ? 'Fiche de la société' : 'Nouvelle société'} onClose={ferme}>
-        {panel === 'company' && (fiche || societe === 'nouvelle'
-          ? <PageSociete key={page} fiche={fiche} retirees={fiches.filter((f) => !f.active)} onSaved={(msg) => { ferme(); setDone(msg); refresh(); }} />
-          : <><ErrorNote error={ficheError} />{!ficheError && <p className="rg-aide">Chargement…</p>}</>)}
-      </Sheet>
-
-      <Sheet full open={panel === 'notifications'} title="Notifications" onClose={ferme}>
-        <NotificationSettings profile={profile} onChange={onProfileChange} />
-      </Sheet>
-
-      {/* ── Plus de réglages : ce qu'on touche rarement ── */}
-      <Sheet full open={panel === 'suivi'} title="Plus de réglages" onClose={ferme}>
-        <h2 className="rg-titre">Copie de tes données</h2>
-        <div className="rg-carte"><div className="p-4 space-y-3">
-          <p className="rg-aide !p-0">{lastBackup ? <>Dernière copie automatique {ago(lastBackup)}. </> : 'La première copie automatique se fait demain à 7 h. '}Tout est copié chaque matin et gardé 14 jours. Garde aussi une copie chez toi, une fois par semaine.</p>
-          <Button className="w-full" disabled={busy} onClick={downloadBackup}>{busy ? 'Préparation…' : 'Garder une copie maintenant'}</Button>
-        </div></div>
-        <h2 className="rg-titre">Affichage</h2>
-        <div className="rg-carte"><label className="rg-interrupteur">
-          <span><b>Tout afficher</b><small>Montre aussi Pilotage, commerciaux, locations, études Excel et démo.</small></span>
-          <input type="checkbox" checked={full} onChange={(e) => setFullView(e.target.checked)} />
-        </label></div>
-        {!!onStartDemo && (full || demoInstalled) && <Group titre="Démo">
-          <Row title="Démo en direct" sub={demoInstalled ? 'Installée : relancer ou supprimer' : 'Une journée type jouée en direct'} onClick={() => ouvre('demo')} />
-        </Group>}
-        <div className="rg-carte"><details className="rg-plie"><summary><span>Erreurs récentes<small>{!errors ? '…' : errors.length ? n(errors.length, 'erreur') : 'Aucune'}</small></span><ChevronRight size={19} aria-hidden="true" /></summary>
-          {!!errors?.length && <div className="bord">{errors.map((e) => <div key={e.id} className="px-4 py-3"><p className="text-caption break-words">{e.message}</p><p className="rg-aide !p-0">{e.place}, {ago(e.at)}</p></div>)}</div>}
-        </details></div>
-        <ErrorNote error={error} />
-      </Sheet>
-
-      {/* ── Démo ── */}
-      <Sheet full open={panel === 'demo'} title="Démo en direct" onClose={ferme}>
-        <p className="text-body text-text-secondary">
-          DEPOTEK joue une journée type avec ses vraies règles : conteneur reçu, vente FEFO, vente à perte et dépassement de crédit
-          bloqués, encaissement Wave, perte, chambre qui se remplit, location d’une chambre entière.
-        </p>
-        <p className="text-caption text-text-muted">
-          Tout est marqué « démo » et se supprime en un geste, sans toucher à tes vraies données ni à la numérotation des factures.
-        </p>
-        <Button className="w-full" onClick={() => { setPanel(null); onStartDemo?.(); }}>Lancer la démo en direct</Button>
-        {demoInstalled && (
-          <Button variant="ghost" className="w-full" disabled={busy} onClick={async () => {
-            setBusy(true); setError(null);
-            try { await rpc('demo_purge', {}); setDemoInstalled(false); setPanel(null); setDone('Données de démo supprimées.'); refresh(); }
-            catch (e) { setError((e as Error).message); } finally { setBusy(false); }
-          }}>Supprimer les données de démo</Button>
-        )}
-        <ErrorNote error={error} />
       </Sheet>
     </Screen>
   );
+}
+
+/** Une chambre sous sa ligne : son contenu et ses actions, puis sa modification à la même place. */
+function Chambre(p: { room: Room; finance: boolean; manage: boolean; onChanged: () => void }) {
+  const [editing, setEditing] = useState(false);
+  return <RoomFiche {...p} editing={editing} setEditing={setEditing} />;
 }
