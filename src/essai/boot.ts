@@ -17,6 +17,8 @@ export const key = location.hash.match(/k=([0-9a-f]{48})/)?.[1] ?? (() => { try 
 if (key) try { sessionStorage.essai = key; } catch { /* rien */ }
 
 const one = async (t, s, p) => Object.values((await t.query(s, p)).rows[0] ?? {})[0];
+/** Chiffres de Vue groupe donnés dans l'adresse, après le # : ils restent dans le navigateur. */
+const vueDonnee = (() => { const g = location.hash.match(/g=([\w-]+)/)?.[1]; return g ? JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(g.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)))) : null; })();
 /** Les données de démonstration de l'app, telles que la conversation du 27 décembre les a trouvées. */
 const AWA = '00000000-0000-0000-0000-0000000000a1', BIN = '00000000-0000-0000-0000-0000000000b2';
 if (params.get('role') === 'awa') WHO = AWA;
@@ -78,6 +80,7 @@ export function fakeFetch(input, init = {}) {
     let body; try { body = raw ? JSON.parse(raw) : undefined; } catch { body = raw; }
     let claims = null; try { claims = JSON.parse(atob(headers.authorization.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); } catch { /* anonyme */ }
     try {
+      if (vueDonnee && url.pathname === '/rest/v1/rpc/group_view') return reply(200, vueDonnee);
       if (url.pathname.startsWith('/rest/v1/')) {
         const o = await handle({ method, headers }, url, body, claims);
         if (['POST', 'PATCH'].includes(method) && !/rpc\/(cash_day|sale_quote|operations_day|direction_mode|team|touch|rep_snapshot|demo_status|log_error)/.test(url.pathname)) line = line.then(() => db.query('select engine_scan()')).catch(() => {});
