@@ -62,10 +62,10 @@ function Pli({ ouvert, onToggle, garde, liste, children, ...l }: Ligne & { ouver
   useEffect(() => {
     if (!ouvert) return;
     setVu(true);
-    // Ce qui dépasse de l'écran remonte ; ce qui tient ne bouge pas
+    // La liste ne saute pas : on ne remonte que ce qui s'ouvre trop bas, ou déjà passé au-dessus
     const t = window.setTimeout(() => {
-      const e = ref.current;
-      if (e && e.getBoundingClientRect().bottom > window.innerHeight) e.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      const e = ref.current, b = e?.getBoundingClientRect();
+      if (e && b && (b.top < 50 || (b.top > window.innerHeight * 0.52 && b.bottom > window.innerHeight))) e.scrollIntoView({ block: 'start', behavior: 'smooth' });
     }, 30);
     return () => window.clearTimeout(t);
   }, [ouvert]);
@@ -257,7 +257,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
   const actives = fiches.filter((f) => f.active);
   const n = (x: number, mot: string) => `${x} ${mot}${x > 1 ? 's' : ''}`;
   const bascule = (p: Panel) => { setError(null); setEdit(null); setLigne(null); setSur(false); setPanel(panel === p ? null : p); };
-  const pli = (cle: string) => ({ ouvert: ligne === cle, onToggle: () => { setError(null); setSur(false); setLigne(ligne === cle ? null : cle); } });
+  const pli = (cle: string) => ({ ouvert: ligne === cle, onToggle: () => { openEdit(null); setSur(false); setLigne(ligne === cle ? null : cle); } });
   /** Une ligne qui s'ouvre sur son formulaire. */
   const fiche = (kind: 'depot' | 'product' | 'client', id?: string) => ({ ouvert: edit?.kind === kind && edit.id === id,
     onToggle: () => { setLigne(null); openEdit(edit?.kind === kind && edit.id === id ? null : { kind, id }); } });
@@ -399,7 +399,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
             <React.Fragment key={d.id}>
               <Pli {...fiche('depot', d.id)} muted={!d.active} icon={Depot} title={`${d.name}${d.active ? '' : ' (archivé)'}`} sub={d.address}>{formDepot}</Pli>
               {rooms.filter((r) => r.depot_id === d.id).map((r) => (
-                <Pli key={r.room_id} {...pli(`r${r.room_id}`)} className="rg-retrait" icon={Cold} title={r.room_name}
+                <Pli key={r.room_id} {...pli(`r${r.room_id}`)} className="rg-retrait" icon={r.kind === 'dry' ? Parcel : Cold} title={r.room_name}
                   sub={`${r.status === 'louee' ? `Louée à ${r.tenant}` : r.status === 'libre' ? 'Vide' : `Remplie à ${Math.round(Number(r.fill_pct ?? 0))} %`}, ${r.capacity_tonnes != null ? `${r.capacity_tonnes} tonnes` : `${r.capacity_cartons} cartons`}`}>
                   <Chambre room={r} finance={finance} manage={manage} onChanged={() => { setLigne(null); setDone('Chambre mise à jour.'); refresh(); }} />
                 </Pli>
