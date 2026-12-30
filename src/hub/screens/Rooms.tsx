@@ -101,26 +101,31 @@ export function RoomsView({ finance, manage = false }: { finance: boolean; manag
 
 interface RoomLot { lot_number: string; product_name: string; quantity: number; unit_type: string; expiry_date: string | null; fefo_status: string; owner_client: string | null }
 
+/** La même fiche, par-dessus l'écran. */
+export function RoomSheet({ room, onClose, ...p }: { room: Room | null; finance: boolean; manage: boolean; onClose: () => void; onChanged: () => void }) {
+  const [editing, setEditing] = useState(false);
+  useEffect(() => setEditing(false), [room?.room_id]);
+  if (!room) return null;
+  return <Sheet open full={editing} title={room.room_name} onClose={editing ? () => setEditing(false) : onClose}><RoomFiche room={room} editing={editing} setEditing={setEditing} {...p} /></Sheet>;
+}
+
 /** Fiche d'une chambre : contenu et actions utiles (recevoir, ranger, louer, modifier, archiver). */
-export function RoomSheet({ room, finance, manage, onClose, onChanged }: {
-  room: Room | null; finance: boolean; manage: boolean; onClose: () => void; onChanged: () => void;
+export function RoomFiche({ room, finance, manage, onChanged, editing, setEditing }: {
+  room: Room; finance: boolean; manage: boolean; onChanged: () => void; editing: boolean; setEditing: (x: boolean) => void;
 }) {
   const { openOp } = useNav();
   const [lots, setLots] = useState<RoomLot[]>([]);
-  const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [depots, setDepots] = useState<{ id: string; code: string; name: string }[]>([]);
 
   useEffect(() => {
-    setEditing(false); setError(null); setLots([]);
-    if (!room) return;
+    setError(null); setLots([]);
     supabase.from('v_stock_lots').select('lot_number,product_name,quantity,unit_type,expiry_date,fefo_status,owner_client')
       .eq('depot_code', room.depot_code).eq('room_code', room.room_code).order('expiry_date', { nullsFirst: false })
       .then(({ data }) => setLots((data ?? []) as RoomLot[]));
     supabase.from('depots').select('id,code,name').eq('active', true).order('code').then(({ data }) => setDepots(data ?? []));
-  }, [room?.room_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [room.room_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!room) return null;
   const rented = room.status === 'louee';
   const empty = Number(room.lots) === 0;
 
@@ -151,7 +156,7 @@ export function RoomSheet({ room, finance, manage, onClose, onChanged }: {
   ];
 
   return (
-    <Sheet open full={editing} title={room.room_name} onClose={editing ? () => setEditing(false) : onClose}>
+    <>
       {editing ? (
         <RoomForm depots={depots} room={room} onDone={() => onChanged()} />
       ) : (
@@ -203,7 +208,7 @@ export function RoomSheet({ room, finance, manage, onClose, onChanged }: {
           )}
         </>
       )}
-    </Sheet>
+    </>
   );
 }
 

@@ -55,7 +55,7 @@ function Long({ value, placeholder, onChange }: { value: string; placeholder: st
   return <textarea ref={ref} rows={1} value={value} placeholder={placeholder} onChange={(x) => onChange(x.target.value)} />;
 }
 
-/** La page d'une société : son logo, ses coordonnées, sa facture. Le bouton n'arrive que si quelque chose a changé. */
+/** Le détail d'une société, sous sa ligne : son logo, ses coordonnées, sa facture. Le bouton n'arrive que si quelque chose a changé. */
 export function PageSociete({ fiche, retirees, onSaved }: { fiche?: Fiche; retirees: Fiche[]; onSaved: (msg: string) => void }) {
   const [code, setCode] = useState(fiche?.code ?? '');
   const [v, setV] = useState<Record<string, string>>(() => ({ ...(fiche ? {} : { invoice_footer: 'Merci pour votre confiance.' }), ...fiche?.profile }));
@@ -96,7 +96,7 @@ export function PageSociete({ fiche, retirees, onSaved }: { fiche?: Fiche; retir
     <>
       <div className="rg-carte"><div className="rg-tete">
         <button type="button" className="image" onClick={() => file.current?.click()} disabled={busy} aria-label={e.logo ? 'Changer le logo' : 'Ajouter le logo'}>{e.logo ? <img src={e.logo} alt="Logo" /> : <ImagePlus size={28} />}</button>
-        <div className="min-w-0 flex-1"><h3>{nom || 'Nouvelle'}</h3>
+        <div className="min-w-0 flex-1">
           <p className={absent && fiche ? 'alerte' : undefined}>{!fiche ? 'Remplis ce que tu as, le reste peut attendre.' : absent ? `Pour facturer, il manque ${absent}.` : 'Prête à facturer'}</p>
           <button type="button" className="lien" onClick={() => file.current?.click()} disabled={busy}>{busy ? 'Un instant…' : e.logo ? 'Changer le logo' : 'Ajouter le logo'}</button>
           {e.logo && <button type="button" className="lien" onClick={() => { setDuLogo([]); setV({ ...v, company_logo: '' }); }}>Retirer</button>}</div>
