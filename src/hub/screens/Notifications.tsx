@@ -3,6 +3,7 @@ import { Send } from 'lucide-react';
 import { Alerts } from '../icons';
 import { supabase, rpc, type Profile } from '../supabase';
 import { Button, ErrorNote, Badge } from '../ui';
+import './reglages.css';
 
 const toKey = (base64url: string) => {
   const pad = '='.repeat((4 - (base64url.length % 4)) % 4);
@@ -34,7 +35,7 @@ export function NotificationSettings({ profile, onChange }: { profile: Profile; 
     setBusy(true); setError(null);
     try {
       const key = await rpc<string | null>('vapid_public_key', {});
-      if (!key) throw new Error('Le moteur prépare les clés de notification. Réessayez dans une minute.');
+      if (!key) throw new Error('Le moteur prépare les clés de notification. Réessaie dans une minute.');
       if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications refusées dans les réglages du téléphone.');
       const reg = await navigator.serviceWorker.ready;
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toKey(key) });
@@ -71,47 +72,32 @@ export function NotificationSettings({ profile, onChange }: { profile: Profile; 
   };
 
   return (
-    <div className="space-y-5">
-      <p className="text-body text-text-secondary">
-        Le moteur DEPOTEK surveille en continu (stock, lots, paiements, documents) et vous prévient sans ouvrir l’app.
-      </p>
-
-      <section className="space-y-2">
-        <div className="flex items-center justify-between">
-          <p className="text-body font-bold flex items-center gap-2"><Alerts size={18} /> Notifications iPhone</p>
-          {pushOn && <Badge tone="ok">Activées</Badge>}
-        </div>
+    <div className="space-y-4">
+      <p className="rg-aide">OURY surveille ton stock, tes lots et tes paiements, et te prévient même quand l’app est fermée.</p>
+      <div className="rg-carte"><div className="p-4 space-y-3">
+        <div className="flex items-center gap-3"><span className="rg-icone"><Alerts size={20} /></span><h3 className="flex-1 text-body font-bold">Sur ce téléphone</h3>{pushOn && <Badge tone="ok">Activées</Badge>}</div>
         {!pushSupported || (isIOS() && !isInstalled()) ? (
-          <p className="text-caption text-text-secondary bg-surface-subtle rounded-xl p-3">
-            Sur iPhone : ouvrez DEPOTEK dans Safari, bouton Partager → « Sur l’écran d’accueil », puis ouvrez l’app depuis
-            l’écran d’accueil et revenez ici.
-          </p>
+          <p className="rg-aide !p-0">Sur iPhone : ouvre DEPOTEK dans Safari, touche Partager puis « Sur l’écran d’accueil ». Ouvre ensuite l’app depuis l’écran d’accueil et reviens ici.</p>
         ) : pushOn ? (
-          <Button variant="ghost" className="w-full" onClick={disablePush}>Désactiver sur cet appareil</Button>
+          <Button variant="ghost" className="w-full" onClick={disablePush}>Ne plus me prévenir ici</Button>
         ) : (
-          <Button className="w-full" disabled={busy} onClick={enablePush}>{busy ? '…' : 'Activer sur cet appareil'}</Button>
+          <Button className="w-full" disabled={busy} onClick={enablePush}>{busy ? '…' : 'Me prévenir ici'}</Button>
         )}
-      </section>
-
-      <section className="space-y-2">
-        <div className="flex items-center justify-between">
-          <p className="text-body font-bold flex items-center gap-2"><Send size={18} /> Telegram</p>
-          {profile.telegram_chat_id && <Badge tone="ok">Lié</Badge>}
-        </div>
-        <p className="text-caption text-text-secondary">
-          Alertes avec boutons Valider / Refuser, et envoi de factures ou reçus en photo directement au bot.
-        </p>
+      </div></div>
+      <div className="rg-carte"><div className="p-4 space-y-3">
+        <div className="flex items-center gap-3"><span className="rg-icone"><Send size={19} /></span><h3 className="flex-1 text-body font-bold">Telegram</h3>{profile.telegram_chat_id && <Badge tone="ok">Relié</Badge>}</div>
+        <p className="rg-aide !p-0">Tes alertes avec les boutons Valider et Refuser, et l’envoi de factures ou reçus en photo.</p>
         {!bot ? (
-          <p className="text-caption text-text-muted bg-surface-subtle rounded-xl p-3">Le bot Telegram n’est pas encore configuré.</p>
+          <p className="rg-aide !p-0">Telegram n’est pas encore configuré.</p>
         ) : code ? (
           <a href={`https://t.me/${bot}?start=${code}`} target="_blank" rel="noreferrer" onClick={() => setTimeout(onChange, 15000)}
             className="block text-center w-full rounded-xl px-4 py-3 text-body font-bold bg-status-info text-white">
-            Ouvrir @{bot} et appuyer sur « Démarrer »
+            Ouvrir @{bot} et toucher « Démarrer »
           </a>
         ) : (
-          <Button className="w-full" onClick={linkTelegram}>{profile.telegram_chat_id ? 'Relier un autre compte Telegram' : 'Lier mon Telegram'}</Button>
+          <Button className="w-full" variant={profile.telegram_chat_id ? 'ghost' : 'primary'} onClick={linkTelegram}>{profile.telegram_chat_id ? 'Relier un autre compte' : 'Relier mon Telegram'}</Button>
         )}
-      </section>
+      </div></div>
       <ErrorNote error={error} />
     </div>
   );
