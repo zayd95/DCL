@@ -26,7 +26,7 @@ export function Groupe({ vue }: { vue: VueGroupe }) {
       const demo = MONTANTS.filter(([k]) => k !== 'cash_xof' && (c.demo?.[k as 'stock_xof'] ?? 0) > 0);
       return <section key={c.code} aria-label={c.code}><h3>{c.code}{vide && <small>Tout est à 0</small>}</h3>
         {!vide && cases(v)}
-        {sf && sf.qty > 0 && <p className="apart"><span>Vendu sans facture<small>{qty(sf.qty)} pièces, dates pas encore notées</small></span><b>{nombre(sf.xof)}</b></p>}
+        {sf && sf.qty > 0 && <p className="apart"><span>Vendu sans facture<small>{qty(sf.qty)} pièces, dates à noter</small></span><b>{nombre(sf.xof)}</b></p>}
         {demo.length > 0 && <p className="demo"><b>Démo, pas compté.</b> {demo.map(([k, titre], i) => <span key={k}>{(i ? titre.toLowerCase() : titre).replace(' du mois', '')} {uni(c.demo![k as 'stock_xof']).replace('\u00a0FCFA', '')}{i < demo.length - 1 ? ', ' : '.'}</span>)}</p>}
       </section>;
     })}

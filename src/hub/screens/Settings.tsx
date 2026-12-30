@@ -247,7 +247,7 @@ export function Settings({ profile, onSignOut, onProfileChange, onStartDemo, ini
           <ChevronRight size={19} aria-hidden="true" />
         </button>
       </Group>
-      {admin && <Group titre={actives.length > 1 ? 'Tes sociétés' : 'Ta société'}>
+      {admin && <Group titre="Sociétés et factures">
         {actives.map((f) => { const m = manqueA(f, f.profile); return <Row key={f.id} avant={<Logo profile={f.profile} code={f.code} />} title={f.code} alerte={!!m}
           sub={m ? 'Fiche à compléter' : f.profile.company_name} onClick={() => { setSociete(f.id); ouvre('company'); }} />; })}
         <Row avant={<span className="rg-icone"><Plus size={20} /></span>} title="Ajouter une société" onClick={() => { setSociete('nouvelle'); ouvre('company'); }} />
