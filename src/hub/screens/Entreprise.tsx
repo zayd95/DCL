@@ -12,7 +12,7 @@ import './reglages.css';
 
 type Champ = [cle: string, nom: string, exemple: string, clavier?: 'tel' | 'email'];
 const COORDONNEES: Champ[] = [['company_name', 'Raison sociale', 'Nom complet de la société'], ['company_address', 'Adresse', 'Immeuble, rue, ville'],
-  ['company_phone', 'Téléphone', '33 000 00 00', 'tel'], ['company_email', 'Email', 'contact@entreprise.sn', 'email']];
+  ['company_phone', 'Téléphone', '33 000 00 00', 'tel'], ['company_email', 'Email', 'Facultatif', 'email']];
 const LEGAL: Champ[] = [['company_ninea', 'NINEA', 'À remplir'], ['company_rccm', 'RCCM', 'SN DKR …'], ['company_capital', 'Capital social', 'Facultatif']];
 const BAS: Champ[] = [['company_payment', 'Comment te payer', 'Facultatif : Wave, Orange Money, banque'], ['invoice_footer', 'Mot de fin', 'Merci pour votre confiance.']];
 const CHAMPS = [...COORDONNEES, ...LEGAL, ...BAS];
@@ -91,7 +91,7 @@ export function PageSociete({ fiche, retirees, onSaved }: { fiche?: Fiche; retir
   const champs = (l: Champ[]) => <div className="rg-carte">{l.map(([k, label, ph, clavier]) => <label key={k} className="rg-champ"><span>{label}</span>{LONGS.includes(k)
     ? <Long value={v[k] ?? ''} placeholder={ph} onChange={(x) => set(k, k === 'company_name' ? x.replace(/\n/g, ' ') : x)} />
     : <input value={v[k] ?? ''} placeholder={ph} inputMode={clavier} autoCapitalize={clavier === 'email' ? 'off' : undefined} onChange={(x) => set(k, x.target.value)} />}</label>)}</div>;
-  const court = <label className="rg-champ"><span>Nom court, sur les boutons et les numéros de facture</span><input value={code} placeholder="BOXUS" maxLength={10} autoCapitalize="characters" onChange={(x) => setCode(x.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} /></label>;
+  const court = <label className="rg-champ"><span>Nom court, sur les boutons et les numéros de facture</span><input value={code} placeholder="Par exemple BOXUS" maxLength={10} autoCapitalize="characters" onChange={(x) => setCode(x.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} /></label>;
   return (
     <>
       <div className="rg-carte"><div className="rg-tete">
