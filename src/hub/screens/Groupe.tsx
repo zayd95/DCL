@@ -16,7 +16,7 @@ const uni = (n: number) => fcfa(n).replace(/ /g, '\u00a0');
 export function Groupe({ vue }: { vue: VueGroupe }) {
   const tout = ensemble(vue);
   const cases = (de: { [K in (typeof MONTANTS)[number][0]]: number } & { overdue_xof: number }) => <dl>{MONTANTS.map(([k, titre]) => <div key={k}><dt>{titre}</dt><dd>{nombre(de[k])}</dd>
-    {k === 'due_xof' && de.overdue_xof > 0 && <dd className="retard">{nombre(de.overdue_xof)} en retard</dd>}</div>)}</dl>;
+    {k === 'due_xof' && de.overdue_xof > 0 && <dd className="retard">Retard {nombre(de.overdue_xof)}</dd>}</div>)}</dl>;
   return <div className="vue-groupe">
     <section className="ensemble"><h3>Les {vue.companies.length} ensemble<small>en FCFA{tout.demo && ', sans la démo'}</small></h3>{cases(tout)}
       {tout.sansFacture.xof > 0 && <p className="apart"><span>Vendu sans facture</span><b>{nombre(tout.sansFacture.xof)}</b></p>}

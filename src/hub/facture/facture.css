@@ -125,7 +125,7 @@
 .vue-groupe dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 142px), 1fr)); gap: 10px 14px; }
 .vue-groupe dt { font-size: 14px; color: var(--color-text-secondary); }
 .vue-groupe dd { font-size: 19px; font-weight: 680; line-height: 1.3; letter-spacing: -.02em; white-space: nowrap; }
-.vue-groupe .retard { font-size: 14px; font-weight: 600; letter-spacing: 0; color: var(--color-status-danger); white-space: normal; }
+.vue-groupe .retard { font-size: 14px; font-weight: 600; letter-spacing: 0; color: var(--color-status-danger); }
 .vue-groupe .apart { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--color-border-default); font-size: 15px; }
 .vue-groupe h3 + .apart { margin-top: 0; }
 .vue-groupe .apart b { font-size: 17px; font-weight: 680; white-space: nowrap; }
