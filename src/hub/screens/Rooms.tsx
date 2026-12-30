@@ -2,9 +2,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Zap, Archive, ChevronRight } from 'lucide-react';
 import { Cold, Receive, Relocate, Rental, RoomExit, EditMark, type HubIcon } from '../icons';
 import { supabase } from '../supabase';
-import { Card, Badge, Empty, ErrorNote, Field, Input, Select, Button, Sheet, fcfa, qty, shortDate } from '../ui';
+import { Card, Badge, Empty, ErrorNote, Button, Sheet, fcfa, qty, shortDate } from '../ui';
 import { useNav } from '../nav';
 import { cx } from '../cx';
+import { Champ, Choix } from './champs';
 
 export interface Room {
   room_id: string; room_code: string; room_name: string; kind: string; temp_min_c: number | null; temp_max_c: number | null;
@@ -100,26 +101,31 @@ export function RoomsView({ finance, manage = false }: { finance: boolean; manag
 
 interface RoomLot { lot_number: string; product_name: string; quantity: number; unit_type: string; expiry_date: string | null; fefo_status: string; owner_client: string | null }
 
+/** La même fiche, par-dessus l'écran. */
+export function RoomSheet({ room, onClose, ...p }: { room: Room | null; finance: boolean; manage: boolean; onClose: () => void; onChanged: () => void }) {
+  const [editing, setEditing] = useState(false);
+  useEffect(() => setEditing(false), [room?.room_id]);
+  if (!room) return null;
+  return <Sheet open full={editing} title={room.room_name} onClose={editing ? () => setEditing(false) : onClose}><RoomFiche room={room} editing={editing} setEditing={setEditing} {...p} /></Sheet>;
+}
+
 /** Fiche d'une chambre : contenu et actions utiles (recevoir, ranger, louer, modifier, archiver). */
-export function RoomSheet({ room, finance, manage, onClose, onChanged }: {
-  room: Room | null; finance: boolean; manage: boolean; onClose: () => void; onChanged: () => void;
+export function RoomFiche({ room, finance, manage, onChanged, editing, setEditing }: {
+  room: Room; finance: boolean; manage: boolean; onChanged: () => void; editing: boolean; setEditing: (x: boolean) => void;
 }) {
   const { openOp } = useNav();
   const [lots, setLots] = useState<RoomLot[]>([]);
-  const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [depots, setDepots] = useState<{ id: string; code: string; name: string }[]>([]);
 
   useEffect(() => {
-    setEditing(false); setError(null); setLots([]);
-    if (!room) return;
+    setError(null); setLots([]);
     supabase.from('v_stock_lots').select('lot_number,product_name,quantity,unit_type,expiry_date,fefo_status,owner_client')
       .eq('depot_code', room.depot_code).eq('room_code', room.room_code).order('expiry_date', { nullsFirst: false })
       .then(({ data }) => setLots((data ?? []) as RoomLot[]));
     supabase.from('depots').select('id,code,name').eq('active', true).order('code').then(({ data }) => setDepots(data ?? []));
-  }, [room?.room_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [room.room_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!room) return null;
   const rented = room.status === 'louee';
   const empty = Number(room.lots) === 0;
 
@@ -145,12 +151,12 @@ export function RoomSheet({ room, finance, manage, onClose, onChanged }: {
       show: finance && rented && !!room.contract_id, run: () => openOp('fin_location', { contract: room.contract_id! }) },
     { label: 'Modifier la chambre', sub: 'Nom, capacité, températures, produits', icon: EditMark,
       show: manage, run: () => setEditing(true) },
-    { label: 'Archiver la chambre', sub: empty && !rented ? 'Elle disparaît des listes' : 'Videz-la et terminez la location d’abord', icon: Archive,
+    { label: 'Archiver la chambre', sub: empty && !rented ? 'Elle disparaît des listes' : 'Vide-la et termine la location d’abord', icon: Archive,
       show: manage, run: () => { if (empty && !rented) archive(); else setError('Impossible : la chambre doit être vide et non louée.'); } },
   ];
 
   return (
-    <Sheet open title={room.room_name} onClose={onClose}>
+    <>
       {editing ? (
         <RoomForm depots={depots} room={room} onDone={() => onChanged()} />
       ) : (
@@ -188,13 +194,13 @@ export function RoomSheet({ room, finance, manage, onClose, onChanged }: {
 
           <p className="text-caption text-text-secondary px-1">Contenu ({lots.length} lot{lots.length > 1 ? 's' : ''})</p>
           {lots.length === 0 ? (
-            <p className="text-caption text-text-muted px-1">Chambre vide. Utilisez « Réception dans cette chambre » ou « Ranger un lot ici ».</p>
+            <p className="text-caption text-text-muted px-1">Chambre vide. Touche « Réception dans cette chambre » ou « Ranger un lot ici ».</p>
           ) : (
             <div className="bg-surface-card border border-border-default rounded-2xl divide-y divide-border-default">
               {lots.map((l) => (
                 <div key={l.lot_number} className="px-4 py-3">
                   <p className="text-body text-text-primary">{l.product_name}</p>
-                  <p className="text-caption text-text-muted">Lot {l.lot_number} · {qty(l.quantity)} {l.unit_type} · {l.expiry_date ? `exp. ${shortDate(l.expiry_date)}` : 'DLC à saisir'}
+                  <p className="text-caption text-text-muted">Lot {l.lot_number} · {qty(l.quantity)} {l.unit_type === 'piece' ? 'pièce' : l.unit_type}{['carton', 'piece', 'sac'].includes(l.unit_type) && Number(l.quantity) > 1 ? 's' : ''} · {l.expiry_date ? `exp. ${shortDate(l.expiry_date)}` : 'DLC à saisir'}
                     {l.owner_client ? ` · à ${l.owner_client}` : ''}</p>
                 </div>
               ))}
@@ -202,7 +208,7 @@ export function RoomSheet({ room, finance, manage, onClose, onChanged }: {
           )}
         </>
       )}
-    </Sheet>
+    </>
   );
 }
 
@@ -235,34 +241,29 @@ export function RoomForm({ depots, onDone, room }: { depots: { id: string; code:
   };
 
   return (
-    <div className="space-y-3">
-      {!room && depots.length > 1 && (
-        <Field label="Entrepôt"><Select options={depots.map((d) => ({ value: d.id, label: `${d.code} — ${d.name}` }))} value={v.depot} onChange={set('depot')} /></Field>
-      )}
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Code"><Input value={v.code ?? ''} onChange={set('code')} placeholder="CF1" /></Field>
-        <Field label="Type"><Select options={[{ value: 'frozen', label: 'Congelé' }, { value: 'chilled', label: 'Frais' }]} value={v.kind} onChange={set('kind')} /></Field>
+    <div className="space-y-4">
+      <div className="rg-carte">
+        <Champ nom="Nom" value={v.name ?? ''} onChange={set('name')} placeholder="Grand frigo viande" />
+        {!room && depots.length > 1 && <Choix nom="Entrepôt" options={depots.map((d) => ({ value: d.id, label: d.name }))} value={v.depot} onChange={set('depot')} />}
+        <Choix nom="Type" options={[{ value: 'frozen', label: 'Congelé' }, { value: 'chilled', label: 'Frais' }]} value={v.kind} onChange={set('kind')} />
+        <Champ nom="Code court" value={v.code ?? ''} onChange={set('code')} placeholder="CF1" />
       </div>
-      <Field label="Nom"><Input value={v.name ?? ''} onChange={set('name')} placeholder="Grand frigo viande" /></Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Capacité (tonnes)"><Input inputMode="decimal" value={v.tonnes ?? ''} onChange={set('tonnes')} placeholder="ex. 40" /></Field>
-        <Field label="ou (cartons)"><Input inputMode="numeric" value={v.cartons ?? ''} onChange={set('cartons')} /></Field>
-        <Field label="T° min (°C)"><Input inputMode="decimal" value={v.tmin ?? ''} onChange={set('tmin')} placeholder="-25" /></Field>
-        <Field label="T° max (°C)"><Input inputMode="decimal" value={v.tmax ?? ''} onChange={set('tmax')} placeholder="-18" /></Field>
+      <h2 className="rg-titre">Capacité, en tonnes ou en cartons</h2>
+      <div className="rg-carte">
+        <Champ nom="Tonnes" inputMode="decimal" value={v.tonnes ?? ''} onChange={set('tonnes')} placeholder="Par exemple 40" />
+        <Champ nom="Cartons" inputMode="numeric" value={v.cartons ?? ''} onChange={set('cartons')} placeholder="Facultatif" />
       </div>
-      <Field label="Produits autorisés (aucun = tous)">
-        <div className="flex flex-wrap gap-2">
-          {CATEGORIES.map((c) => (
-            <button key={c} type="button" onClick={() => setCats(cats.includes(c) ? cats.filter((x) => x !== c) : [...cats, c])}
-              className={cx('rounded-full px-3 py-1.5 text-caption font-bold border',
-                cats.includes(c) ? 'bg-brand text-white border-brand' : 'bg-surface-card text-text-secondary border-border-strong')}>
-              {c}
-            </button>
-          ))}
-        </div>
-      </Field>
+      <h2 className="rg-titre">Température</h2>
+      <div className="rg-carte">
+        <Champ nom="Minimum (°C)" inputMode="text" value={v.tmin ?? ''} onChange={set('tmin')} placeholder="-25" />
+        <Champ nom="Maximum (°C)" inputMode="text" value={v.tmax ?? ''} onChange={set('tmax')} placeholder="-18" />
+      </div>
+      <div className="rg-carte rg-coches"><div className="coches" role="group" aria-label="Produits autorisés">
+        <p>Produits autorisés{cats.length ? '' : ' : tous'}</p>
+        {CATEGORIES.map((c) => { const on = cats.includes(c); return <button key={c} type="button" aria-pressed={on} onClick={() => setCats(on ? cats.filter((x) => x !== c) : [...cats, c])}>{on ? '✓ ' : ''}{c}</button>; })}
+      </div></div>
       <ErrorNote error={error} />
-      <Button className="w-full" disabled={busy || !v.code || !v.name || (!v.tonnes && !v.cartons)} onClick={save}>{room ? 'Enregistrer' : 'Ajouter la chambre'}</Button>
+      <div className="rg-barre"><Button className="w-full" disabled={busy || !v.code || !v.name || (!v.tonnes && !v.cartons)} onClick={save}>{room ? 'Enregistrer' : 'Ajouter'}</Button></div>
     </div>
   );
 }

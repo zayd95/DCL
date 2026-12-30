@@ -198,7 +198,7 @@ export default function HubApp() {
                 <span key={i} className={cn('h-1 flex-1 rounded-full', i <= demo.step ? 'bg-brand' : 'bg-surface-subtle')} />
               ))}
             </div>
-            {demo.done && <p className="text-caption text-text-muted mt-2">Données de démo supprimables dans Réglages › Démo en direct.</p>}
+            {demo.done && <p className="text-caption text-text-muted mt-2">Données de démo supprimables dans Réglages, Plus de réglages.</p>}
           </div>
         )}
 

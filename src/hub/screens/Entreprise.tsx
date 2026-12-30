@@ -1,21 +1,22 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ImagePlus, Plus, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ImagePlus } from 'lucide-react';
 import { rpc, supabase } from '../supabase';
-import { Button, ErrorNote, Field, Input } from '../ui';
+import { Button, ErrorNote } from '../ui';
 import { cx } from '../cx';
 import { oublier, preparerLogo, versEntreprise } from '../facture/entreprise';
 import { dessiner, MODELES, type Facture } from '../facture/modeles';
 import { Papier } from '../facture/Papier';
 import { oublierSocietes } from '../facture/societes';
 import '../facture/facture.css';
+import './reglages.css';
 
-const CHAMPS: [string, string, string, string?][] = [
-  ['company_name', 'Raison sociale', 'Nom complet de la société'], ['company_address', 'Adresse', 'Immeuble, rue, ville'],
-  ['company_phone', 'Téléphone', '33 000 00 00', 'tel'], ['company_email', 'Email', 'contact@entreprise.sn', 'email'],
-  ['company_rccm', 'RCCM', 'SN DKR …'], ['company_ninea', 'NINEA', ''], ['company_capital', 'Capital social (facultatif)', ''],
-  ['company_payment', 'Comment vous payer (facultatif)', 'Wave, Orange Money ou compte bancaire'], ['invoice_footer', 'Mot de fin', 'Merci pour votre confiance.'],
-];
-const LONGS = ['company_address', 'company_payment'];
+type Champ = [cle: string, nom: string, exemple: string, clavier?: 'tel' | 'email'];
+const COORDONNEES: Champ[] = [['company_name', 'Raison sociale', 'Nom complet de la société'], ['company_address', 'Adresse', 'Immeuble, rue, ville'],
+  ['company_phone', 'Téléphone', '33 000 00 00', 'tel'], ['company_email', 'Email', 'Facultatif', 'email']];
+const LEGAL: Champ[] = [['company_ninea', 'NINEA', 'À remplir'], ['company_rccm', 'RCCM', 'SN DKR …'], ['company_capital', 'Capital social', 'Facultatif']];
+const BAS: Champ[] = [['company_payment', 'Comment te payer', 'Facultatif : Wave, Orange Money, banque'], ['invoice_footer', 'Mot de fin', 'Merci pour votre confiance.']];
+const CHAMPS = [...COORDONNEES, ...LEGAL, ...BAS];
+const LONGS = ['company_name', 'company_address', 'company_payment', 'invoice_footer'];
 const COULEURS = ['#184572', '#1b6b45', '#8a2432', '#7a4a12', '#4b2e83', '#2b2f36'];
 const CLES = [...CHAMPS.map((c) => c[0]), 'company_logo', 'invoice_template', 'invoice_color'];
 const jours = (n: number) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
@@ -24,35 +25,38 @@ const EXEMPLE: Facture = {
   lignes: [{ nom: 'Premier produit', detail: 'Lot A-01', qte: '50 cartons', pu: 24000, total: 1200000 }, { nom: 'Deuxième produit', qte: '10 cartons', pu: 15000, total: 150000 }], paiements: [], total: 1350000, paye: 0,
 };
 
-interface Fiche { id: string; code: string; profile: Record<string, string>; is_default: boolean; active: boolean; ready: boolean }
+export interface Fiche { id: string; code: string; profile: Record<string, string>; is_default: boolean; active: boolean; ready: boolean }
 
-/** Une société : le formulaire seul. Plusieurs : on touche celle à régler. */
-export function Entreprise({ onSaved }: { onSaved: (msg: string) => void }) {
-  const [liste, setListe] = useState<Fiche[] | null>(null);
-  const [choix, setChoix] = useState<string>();
+/** Les fiches des sociétés, avec logo et coordonnées. Réservé à la direction. */
+export function useFiches(on: boolean) {
+  const [fiches, setFiches] = useState<Fiche[]>([]);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { supabase.from('companies').select('id,code,profile,is_default,active,ready').order('is_default', { ascending: false }).order('code').then(({ data, error: e }) => {
-    if (e) return setError(e.message);
-    const l = (data ?? []) as Fiche[]; setListe(l);
-    // Un profil à compléter s'ouvre en premier : c'est pour lui qu'on vient d'une vente
-    setChoix((l.find((x) => x.active && !x.ready && !x.is_default) ?? l[0])?.id ?? 'nouvelle');
-  }); }, []);
-  if (!liste || !choix) return <><ErrorNote error={error} /><p className="text-caption text-text-muted">{error ? '' : 'Chargement…'}</p></>;
-  const actives = liste.filter((x) => x.active), retirees = liste.filter((x) => !x.active);
-  return (
-    <div className="space-y-4">
-      <div className="choix-societe"><p>Chaque société a son logo, ses coordonnées et ses numéros de facture.</p>
-        <div role="group" aria-label="Société à régler">
-          {actives.map((x) => <button type="button" key={x.id} aria-pressed={choix === x.id} onClick={() => setChoix(x.id)}>{x.code}{!x.ready && !x.is_default && <small style={choix === x.id ? { color: 'inherit' } : undefined}>À compléter</small>}</button>)}
-          <button type="button" aria-pressed={choix === 'nouvelle'} onClick={() => setChoix('nouvelle')}><Plus size={16} className="inline -mt-0.5" aria-hidden="true" /> Ajouter</button>
-        </div></div>
-      <Profil key={choix} fiche={liste.find((x) => x.id === choix)} retirees={retirees} onSaved={onSaved} />
-    </div>
-  );
+  const reload = useCallback(async () => {
+    const { data, error: e } = await supabase.from('companies').select('id,code,profile,is_default,active,ready').order('is_default', { ascending: false }).order('code');
+    setError(e?.message ?? null); if (!e) setFiches((data ?? []) as Fiche[]);
+  }, []);
+  useEffect(() => { if (on) void reload(); }, [on, reload]);
+  return { fiches, error, reload };
+}
+const MANQUE: [string, string][] = [['company_name', 'la raison sociale'], ['company_address', 'l’adresse'], ['company_ninea', 'le NINEA'], ['company_rccm', 'le RCCM']];
+const liste = (x: string[]) => (x.length > 1 ? `${x.slice(0, -1).join(', ')} et ${x.at(-1)}` : x[0] ?? '');
+/** Ce qui empêche une société de facturer, en clair. Rien pour celle par défaut. */
+export const manqueA = (f: { is_default?: boolean; ready?: boolean } | undefined, v: Record<string, string>) =>
+  f?.is_default ? '' : liste(MANQUE.filter(([k]) => !(v[k] ?? '').trim()).map((x) => x[1]));
+export const Logo = ({ profile, code }: { profile: Record<string, string>; code: string }) => {
+  const src = versEntreprise(profile).logo;
+  return <span className="rg-logo">{src ? <img src={src} alt="" /> : <b className="text-caption">{code.slice(0, 2)}</b>}</span>;
+};
+
+/** Un texte long se lit en entier : la case grandit avec lui. */
+function Long({ value, placeholder, onChange }: { value: string; placeholder: string; onChange: (x: string) => void }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => { const t = ref.current; if (t) { t.style.height = 'auto'; t.style.height = `${t.scrollHeight}px`; } }, [value]);
+  return <textarea ref={ref} rows={1} value={value} placeholder={placeholder} onChange={(x) => onChange(x.target.value)} />;
 }
 
-/** Tout ce qui figure sur une facture, réglé une fois : logo, coordonnées, modèle, couleur. */
-function Profil({ fiche, retirees, onSaved }: { fiche?: Fiche; retirees: Fiche[]; onSaved: (msg: string) => void }) {
+/** Le détail d'une société, sous sa ligne : son logo, ses coordonnées, sa facture. Le bouton n'arrive que si quelque chose a changé. */
+export function PageSociete({ fiche, retirees, onSaved }: { fiche?: Fiche; retirees: Fiche[]; onSaved: (msg: string) => void }) {
   const [code, setCode] = useState(fiche?.code ?? '');
   const [v, setV] = useState<Record<string, string>>(() => ({ ...(fiche ? {} : { invoice_footer: 'Merci pour votre confiance.' }), ...fiche?.profile }));
   const first = fiche?.profile ?? {};
@@ -82,41 +86,41 @@ function Profil({ fiche, retirees, onSaved }: { fiche?: Fiche; retirees: Fiche[]
     catch (x) { setError((x as Error).message); } finally { setBusy(false); }
   };
   const exemple = { ...EXEMPLE, numero: `${!fiche || fiche.is_default ? (fiche ? 'FAC' : nom || 'BOXUS') : nom}-${new Date().getFullYear()}-00001` };
-  const absent = [['company_name', 'la raison sociale'], ['company_address', 'l’adresse'], ['company_ninea', 'le NINEA'], ['company_rccm', 'le RCCM']].filter(([k]) => !(v[k] ?? '').trim()).map((x) => x[1]);
-  const color = v.invoice_color || COULEURS[0], modele = v.invoice_template || 'classique';
+  const absent = manqueA(fiche, v), color = v.invoice_color || COULEURS[0], modele = v.invoice_template || 'classique';
+  const change = !fiche || nom !== fiche.code || CLES.some((k) => (v[k] ?? '').trim() !== (first[k] ?? ''));
+  const champs = (l: Champ[]) => <div className="rg-carte">{l.map(([k, label, ph, clavier]) => <label key={k} className="rg-champ"><span>{label}</span>{LONGS.includes(k)
+    ? <Long value={v[k] ?? ''} placeholder={ph} onChange={(x) => set(k, k === 'company_name' ? x.replace(/\n/g, ' ') : x)} />
+    : <input value={v[k] ?? ''} placeholder={ph} inputMode={clavier} autoCapitalize={clavier === 'email' ? 'off' : undefined} onChange={(x) => set(k, x.target.value)} />}</label>)}</div>;
+  const court = <label className="rg-champ"><span>Nom court, sur les boutons et les numéros de facture</span><input value={code} placeholder="Par exemple BOXUS" maxLength={10} autoCapitalize="characters" onChange={(x) => setCode(x.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} /></label>;
   return (
-    <div className="space-y-4">
-      <Field label="Nom court, sur les boutons et les numéros de facture"><Input value={code} placeholder="BOXUS" maxLength={10} autoCapitalize="characters" onChange={(x) => setCode(x.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} /></Field>
-      <p className="text-caption text-text-secondary">Un champ vide n’apparaît pas. Les factures déjà faites gardent leurs coordonnées : seul ce qui leur manquait s’y ajoute.</p>
-      <div className="flex items-center gap-3 rounded-2xl bg-surface-subtle p-3">
-        <button type="button" onClick={() => file.current?.click()} disabled={busy} aria-label={e.logo ? 'Changer le logo' : 'Ajouter le logo'} className="w-24 h-24 shrink-0 rounded-xl bg-white border border-border-default flex items-center justify-center overflow-hidden">
-          {e.logo ? <img src={e.logo} alt="Logo" className="max-w-full max-h-full object-contain p-1" /> : <ImagePlus size={26} className="text-brand" />}
-        </button>
-        <div className="flex-1 min-w-0">
-          <button type="button" onClick={() => file.current?.click()} disabled={busy} className="min-h-11 text-body font-semibold text-brand">{busy ? 'Préparation…' : e.logo ? 'Changer le logo' : 'Ajouter votre logo'}</button>
-          <p className="text-caption text-text-muted">PNG, JPG ou SVG. Les couleurs de la facture suivent le logo.</p>
-        </div>
-        {e.logo && <button type="button" aria-label="Retirer le logo" onClick={() => { setDuLogo([]); setV({ ...v, company_logo: '' }); }} className="min-h-11 min-w-11 flex items-center justify-center text-text-muted"><Trash2 size={18} /></button>}
-        <input ref={file} hidden type="file" accept="image/*" onChange={(x) => { const f = x.target.files?.[0]; x.target.value = ''; void logo(f); }} />
+    <>
+      <div className="rg-carte"><div className="rg-tete">
+        <button type="button" className="image" onClick={() => file.current?.click()} disabled={busy} aria-label={e.logo ? 'Changer le logo' : 'Ajouter le logo'}>{e.logo ? <img src={e.logo} alt="Logo" /> : <ImagePlus size={28} />}</button>
+        <div className="min-w-0 flex-1">
+          <p className={absent && fiche ? 'alerte' : undefined}>{!fiche ? 'Remplis ce que tu as, le reste peut attendre.' : absent ? `Pour facturer, il manque ${absent}.` : 'Prête à facturer'}</p>
+          <button type="button" className="lien" onClick={() => file.current?.click()} disabled={busy}>{busy ? 'Un instant…' : e.logo ? 'Changer le logo' : 'Ajouter le logo'}</button>
+          {e.logo && <button type="button" className="lien" onClick={() => { setDuLogo([]); setV({ ...v, company_logo: '' }); }}>Retirer</button>}</div>
+        <input ref={file} hidden type="file" accept="image/*" onChange={(x) => { const f = x.target.files?.[0]; x.target.value = ''; void logo(f); }} /></div>
+        {!fiche && court}</div>
+      <h3 className="rg-titre">Coordonnées</h3>{champs(COORDONNEES)}
+      <h3 className="rg-titre">Numéros officiels</h3>{champs(LEGAL)}
+      <h3 className="rg-titre">Factures</h3>
+      {champs(BAS)}
+      <div className="rg-carte">
+        <details className="rg-plie"><summary><span>Modèle et couleur<small>{MODELES.find((m) => m.value === modele)?.label}</small></span><ChevronDown size={19} aria-hidden="true" /></summary>
+          <div className="space-y-4">
+            <div role="group" aria-label="Modèle de facture" className="modeles-grille">{MODELES.map((m) => <button key={m.value} type="button" aria-pressed={modele === m.value} onClick={() => set('invoice_template', m.value)}>
+              <span className="vue"><Papier page={dessiner(e, exemple, m.value)[0]} className={m.value === 'ticket' ? 'ticket' : undefined} /></span><b>{m.label}</b><small>{m.sub}</small></button>)}</div>
+            <div role="group" aria-label="Couleur" className="flex flex-wrap gap-2">{[...duLogo, ...COULEURS].map((c, i) => { const [a, b] = c.split(','); return <button key={c + i} type="button" aria-pressed={color === c} aria-label={i < duLogo.length ? 'Couleurs du logo' : `Couleur ${i - duLogo.length + 1}`} onClick={() => set('invoice_color', c)}
+              className={cx('w-11 h-11 rounded-full border-4', color === c ? 'border-brand' : 'border-surface-subtle')} style={{ background: b ? `linear-gradient(135deg, ${a} 50%, ${b} 50%)` : a }} />; })}</div>
+          </div></details>
+        {fiche && <details className="rg-plie"><summary><span>Nom court{fiche.is_default ? '' : ' et retrait'}<small>{fiche.code}</small></span><ChevronDown size={19} aria-hidden="true" /></summary>
+          <div className="bord">{court}{!fiche.is_default && <button type="button" disabled={busy} onClick={() => void save(false)} className="rg-danger">Retirer {fiche.code} de l’app</button>}</div></details>}
       </div>
-      {CHAMPS.map(([k, label, ph, mode]) => <Field key={k} label={label}>{LONGS.includes(k)
-        ? <textarea rows={2} value={v[k] ?? ''} placeholder={ph} onChange={(x) => set(k, x.target.value)} className="w-full rounded-xl border border-border-strong bg-surface-card px-3 py-3 text-body text-text-primary" />
-        : <Input value={v[k] ?? ''} placeholder={ph} inputMode={mode as 'tel' | 'email' | undefined} autoCapitalize={mode === 'email' ? 'off' : undefined} onChange={(x) => set(k, x.target.value)} />}</Field>)}
-      <div role="group" aria-label="Modèle de facture">
-        <p className="text-caption font-semibold text-text-secondary mb-2">Modèle de facture</p>
-        <div className="modeles-grille">{MODELES.map((m) => <button key={m.value} type="button" aria-pressed={modele === m.value} onClick={() => set('invoice_template', m.value)}>
-          <span className="vue"><Papier page={dessiner(e, exemple, m.value)[0]} className={m.value === 'ticket' ? 'ticket' : undefined} /></span><b>{m.label}</b><small>{m.sub}</small></button>)}</div>
-      </div>
-      <div role="group" aria-label="Couleur">
-        <p className="text-caption font-semibold text-text-secondary mb-2">Couleur</p>
-        <div className="flex flex-wrap gap-2">{[...duLogo, ...COULEURS].map((c, i) => { const [a, b] = c.split(','); return <button key={c + i} type="button" aria-pressed={color === c} aria-label={i < duLogo.length ? 'Couleurs du logo' : `Couleur ${i - duLogo.length + 1}`} onClick={() => set('invoice_color', c)}
-          className={cx('w-11 h-11 rounded-full border-4', color === c ? 'border-brand' : 'border-surface-subtle')} style={{ background: b ? `linear-gradient(135deg, ${a} 50%, ${b} 50%)` : a }} />; })}</div>
-      </div>
+      <p className="rg-aide">Un champ vide n’apparaît pas sur la facture. Les factures déjà faites gardent leurs coordonnées : seul ce qui leur manquait s’y ajoute.</p>
+      {!fiche && retirees.map((r) => <Button type="button" variant="ghost" key={r.id} disabled={busy} onClick={() => void remettre(r)} className="w-full">Remettre {r.code}</Button>)}
       <ErrorNote error={error} />
-      {!fiche?.is_default && absent.length > 0 && absent.length < 4 && <p className="text-caption text-text-secondary">Pour facturer au nom de {nom || 'cette société'}, il manque encore {absent.length > 1 ? absent.slice(0, -1).join(', ') + ' et ' + absent.at(-1) : absent[0]}. Tu peux déjà enregistrer.</p>}
-      <Button className="w-full" disabled={busy || nom.length < 2 || !(v.company_name ?? '').trim()} onClick={() => void save()}>{busy ? 'Un instant…' : 'Enregistrer'}</Button>
-      {fiche && !fiche.is_default && <button type="button" disabled={busy} onClick={() => void save(false)} className="w-full min-h-11 text-caption font-semibold text-status-danger">Retirer {fiche.code}</button>}
-      {!fiche && retirees.map((r) => <button type="button" key={r.id} disabled={busy} onClick={() => void remettre(r)} className="w-full min-h-11 text-caption font-semibold text-brand">Remettre {r.code}</button>)}
-    </div>
+      {change && <div className="rg-barre"><Button className="w-full" disabled={busy || nom.length < 2 || !(v.company_name ?? '').trim()} onClick={() => void save()}>{busy ? 'Un instant…' : 'Enregistrer'}</Button></div>}
+    </>
   );
 }
