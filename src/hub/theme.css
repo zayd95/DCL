@@ -43,7 +43,7 @@
 .hub-stage {
   background: var(--color-surface-page);
 }
-.hub-stage > div,
+.hub-stage > div:not(:where(.hub-overlay)),
 .hub-settings,
 .hub-gate {
   background: var(--hub-sky);
@@ -195,6 +195,26 @@
 .hub-sheet > div:first-child {
   gap: 12px;
 }
+.hub-shell .hub-sheet.hub-sheet-full {
+  height: 100%;
+  padding-top: 0;
+  border-radius: 0;
+  background: var(--color-surface-page);
+}
+.hub-sheet-full > div:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin-inline: -20px;
+  margin-bottom: 4px;
+  padding: max(6px, env(safe-area-inset-top)) 20px 4px;
+  background: var(--color-surface-page);
+}
+.hub-shell.office-shell .hub-sheet.hub-sheet-full {
+  height: auto;
+  max-height: 88dvh;
+  border-radius: 24px;
+}
 .hub-button {
   min-height: 46px;
   border-radius: 15px;
@@ -246,8 +266,8 @@
     padding-inline: 7px;
   }
 }
-/* Fade scrolling content under the dock, leaving the touch surface free. */
-.hub-stage > div::after {
+/* Fade scrolling content under the dock, leaving the touch surface free. Never on a sheet. */
+.hub-stage > div:not(:where(.hub-overlay))::after {
   content: '';
   pointer-events: none;
   position: absolute;
