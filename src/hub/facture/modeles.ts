@@ -5,7 +5,7 @@ import { francs } from './lettres';
 export type Modele = 'classique' | 'moderne' | 'sobre' | 'ticket';
 export const MODELES: { value: Modele; label: string; sub: string }[] = [
   { value: 'classique', label: 'Classique', sub: 'Tableau encadré, place pour le cachet' },
-  { value: 'moderne', label: 'Moderne', sub: 'Aux couleurs de votre logo' },
+  { value: 'moderne', label: 'Moderne', sub: 'Aux couleurs de ton logo' },
   { value: 'sobre', label: 'Sobre', sub: 'Peu d’encre, très lisible' },
   { value: 'ticket', label: 'Ticket', sub: 'Imprimante de caisse 80 mm' },
 ];
