@@ -88,11 +88,12 @@ export function Badge({ tone, children }: { tone: 'ok' | 'warn' | 'danger' | 'in
 export const fefoTone = (s?: string | null) =>
   s === 'EXPIRE' || s === 'CRITIQUE' ? 'danger' : s === 'ATTENTION' ? 'warn' : s === 'OK' ? 'ok' : 'muted';
 
-export function Sheet({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: React.ReactNode }) {
+/** `full` : tout l'écran, pour ce qui se lit comme une page. */
+export function Sheet({ open, title, onClose, children, full }: { open: boolean; title: string; onClose: () => void; children: React.ReactNode; full?: boolean }) {
   if (!open) return null;
   return (
     <div className="hub-overlay fixed inset-0 z-[600] flex items-end justify-center" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={title} className="hub-sheet w-full max-w-[480px] max-h-[88dvh] overflow-y-auto bg-surface-card rounded-t-3xl p-5 pb-10 space-y-4"
+      <div role="dialog" aria-modal="true" aria-label={title} className={cn('hub-sheet w-full max-w-[480px] overflow-y-auto bg-surface-card rounded-t-3xl p-5 pb-10 space-y-4', full ? 'hub-sheet-full' : 'max-h-[88dvh]')}
         onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h2 className="text-title font-bold text-brand-ink">{title}</h2>

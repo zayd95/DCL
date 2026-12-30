@@ -84,6 +84,15 @@ await assert.rejects(vendre('Hôtel Essai', [{ product: 'BUF', qty: 10 }]), /BOX
 // Vue groupe : le total laisse de côté ce que les sociétés se vendent et se doivent
 const g = await O('select group_view()'), de = (x, k) => x.companies.find((y) => y.code === k); assert.equal(de(g, 'ODS').due_xof - de(g0, 'ODS').due_xof, 2250000); assert.equal(g.total.due_xof - g0.total.due_xof, 650000); assert.equal(g.total.sales_xof - g0.total.sales_xof, 650000); assert.deepEqual(g.between, [{ from: 'BOXUS', to: 'ODS', balance_xof: 2250000, invoices: 1 }]);
 assert.equal(g0.total.stock_xof - g.total.stock_xof, rev.picks.reduce((x, y) => x + y.qty, 0) * 40000, 'le stock du groupe reste au coût d’origine'); assert.equal(de(g, 'BOXUS').cash_xof, 300000);
+// Vue groupe : la démo et le vendu sans facture se lisent à part, sans changer les montants
+await db.exec('begin'); { const av = await O('select group_view()'), m = de(av, 'BOXUS');
+  assert.deepEqual([m.demo.stock_xof, m.demo.due_xof, m.unbilled.qty, m.unbilled.xof], [0, 0, 0, 0]);
+  await db.exec(`alter table products disable trigger user; alter table clients disable trigger user; alter table stock_movements disable trigger user; update products set demo=true where sku='FOIE'; update clients set demo=true where name='Moussa Traders';
+    insert into stock_movements(lot_id,depot_id,type,qty,reason) select b.lot_id,b.depot_id,'adjustment',-12,'Vente sans facture : 12 × 21 000 = 252 000 F. Note : « x »' from stock_balances b join lots l on l.id=b.lot_id where l.lot_number='F1' limit 1;
+    insert into stock_movements(lot_id,depot_id,type,qty,reason) select b.lot_id,b.depot_id,'adjustment',-1,'Inventaire' from stock_balances b join lots l on l.id=b.lot_id where l.lot_number='F1' limit 1`);
+  const ap = await O('select group_view()'), n = de(ap, 'BOXUS'); assert.deepEqual([Number(n.unbilled.qty), n.unbilled.xof], [12, 252000]); assert.equal(de(ap, 'ODS').unbilled.xof, 0);
+  assert.ok(n.demo.stock_xof > 0 && n.demo.stock_xof <= n.stock_xof); assert.equal(n.demo.due_xof, 650000); assert.equal(n.due_xof, m.due_xof); assert.equal(ap.total.due_xof, av.total.due_xof); }
+await db.exec('rollback');
 const jour = await O('select operations_day()'), somme = await O('select sales_summary(current_date,current_date)'); assert.equal(jour.sales_xof, Number(g.total.sales_xof)); assert.equal(somme.revenue_xof, jour.sales_xof); assert.equal(Number(somme.margin_xof), Number(jour.margin_xof));
 // Payer ODS : entre dans sa caisse, sort de celle de BOXUS, le groupe ne bouge pas
 await O('select cancel_payment(id,$1) from payments limit 0', ['x']); await O(`select record_payment($1,250000,'virement')`, [inter.invoice_number]); c = await O('select cash_day()'); const v3 = (x) => c.companies.find((y) => y.company === x).by_method.virement ?? 0; assert.deepEqual([v3('ODS'), v3('BOXUS')], [250000, -250000]);
